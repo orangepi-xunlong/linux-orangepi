@@ -93,6 +93,12 @@
 /* send status config 1 */
 #define CQHCI_SSC1			0x40
 #define CQHCI_SSC1_CBC_MASK		GENMASK(19, 16)
+/*
+ * Value n means CQE would send CMD13 during the transfer of data block
+ * BLOCK_CNT-n
+ */
+#define SEND_QSR_INTERVAL 0x70001
+
 
 /* send status config 2 */
 #define CQHCI_SSC2			0x44
@@ -157,6 +163,8 @@
 #define CQHCI_DAT_LENGTH(x)		(((x) & 0xFFFF) << 16)
 #define CQHCI_DAT_ADDR_LO(x)		(((x) & 0xFFFFFFFF) << 32)
 #define CQHCI_DAT_ADDR_HI(x)		(((x) & 0xFFFFFFFF) << 0)
+
+#define SYNOPSYS_DMA_LIMIT		0x8000000
 
 /* CCAP - Crypto Capability 100h */
 union cqhci_crypto_capabilities {
@@ -239,6 +247,7 @@ struct cqhci_host {
 
 	u32 quirks;
 #define CQHCI_QUIRK_SHORT_TXFR_DESC_SZ	0x1
+#define CQHCI_QUIRK_TXFR_DESC_SZ_SPLIT	0x2
 
 	bool enabled;
 	bool halted;

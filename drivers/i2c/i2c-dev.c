@@ -31,6 +31,10 @@
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
+#ifdef CONFIG_ARCH_BSP
+#include "vendor/vendor_i2c_dev.h"
+#endif
+
 /*
  * An i2c_dev represents an i2c_adapter ... an I2C or SMBus master, not a
  * slave (i2c_client) with which messages will be exchanged.  It's coupled
@@ -484,6 +488,12 @@ static long i2cdev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		 */
 		client->adapter->timeout = msecs_to_jiffies(arg * 10);
 		break;
+#ifdef CONFIG_ARCH_BSP
+	case I2C_CONFIG_FLAGS:
+		return i2c_config_flags(client, arg);
+	case I2C_CONFIG_MUL_REG:
+		return i2c_config_mul_reg(client, arg);
+#endif
 	default:
 		/* NOTE:  returning a fault code here could cause trouble
 		 * in buggy userspace code.  Some old kernel bugs returned

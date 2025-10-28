@@ -228,7 +228,11 @@ static void usb_wwan_indat_callback(struct urb *urb)
 			__func__, status, endpoint);
 
 		/* don't resubmit on fatal errors */
+#ifdef CONFIG_ARCH_BSP
+		if (status == -ESHUTDOWN || status == -ENOENT || status == -EPROTO)
+#else
 		if (status == -ESHUTDOWN || status == -ENOENT)
+#endif
 			return;
 	} else {
 		if (urb->actual_length) {

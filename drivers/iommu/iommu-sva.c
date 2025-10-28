@@ -148,6 +148,9 @@ EXPORT_SYMBOL_GPL(iommu_sva_get_pasid);
 /*
  * I/O page fault handler for SVA
  */
+#if defined(CONFIG_VENDOR_NPU)
+int svm_flush_cache(struct mm_struct *mm, unsigned long addr, size_t size);
+#endif
 enum iommu_page_response_code
 iommu_sva_handle_iopf(struct iommu_fault *fault, void *data)
 {
@@ -195,7 +198,12 @@ iommu_sva_handle_iopf(struct iommu_fault *fault, void *data)
 	ret = handle_mm_fault(vma, prm->addr, fault_flags, NULL);
 	status = ret & VM_FAULT_ERROR ? IOMMU_PAGE_RESP_INVALID :
 		IOMMU_PAGE_RESP_SUCCESS;
-
+#if defined(CONFIG_VENDOR_NPU)
+	if (status == IOMMU_PAGE_RESP_SUCCESS) {
+		unsigned long aligned_addr = prm->addr & PAGE_MASK;
+		svm_flush_cache(vma->vm_mm, aligned_addr, PAGE_SIZE);
+	}
+#endif
 out_put_mm:
 	mmap_read_unlock(mm);
 	mmput(mm);

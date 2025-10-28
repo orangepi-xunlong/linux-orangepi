@@ -81,6 +81,9 @@ DEFINE_MUTEX(arm_smmu_asid_lock);
 struct arm_smmu_ctx_desc quiet_cd = { 0 };
 
 static struct arm_smmu_option_prop arm_smmu_options[] = {
+#ifdef CONFIG_VENDOR_NPU
+	{ ARM_SMMU_OPT_SKIP_PREFETCH, "vendor,broken-prefetch-cmd" },
+#endif
 	{ ARM_SMMU_OPT_SKIP_PREFETCH, "hisilicon,broken-prefetch-cmd" },
 	{ ARM_SMMU_OPT_PAGE0_REGS_ONLY, "cavium,cn9900-broken-page1-regspace"},
 	{ 0, NULL},
@@ -1716,11 +1719,55 @@ static irqreturn_t arm_smmu_combined_irq_thread(int irq, void *dev)
 	return IRQ_HANDLED;
 }
 
+#ifndef CONFIG_VENDOR_NPU
 static irqreturn_t arm_smmu_combined_irq_handler(int irq, void *dev)
 {
 	arm_smmu_gerror_handler(irq, dev);
 	return IRQ_WAKE_THREAD;
 }
+#else
+static irqreturn_t arm_smmu_evtq_handler(int irq, void *dev)
+{
+	return IRQ_WAKE_THREAD;
+}
+
+static irqreturn_t arm_smmu_cmdq_sync_handler(int irq, void *dev)
+{
+	struct arm_smmu_device *smmu = dev;
+	/* We don't actually use CMD_SYNC interrupts for anything */
+	dev_warn(smmu->dev, "Receive cmdq_sync interrupt=======================>\n");
+	return IRQ_HANDLED;
+}
+
+static irqreturn_t arm_smmu_combined_irq_handler(int irq, void *dev)
+{
+	irqreturn_t ret = IRQ_NONE;
+	u32 irq_status = 0;
+	u32 raw_irq_status = 0;
+	u32 reg = (TCU_EVENT_Q_IRQ_CLR | TCU_CMD_SYNC_IRQ_CLR |
+		   TCU_GERROR_IRQ_CLR | TCU_EVENTTO_CLR);
+	struct arm_smmu_device *smmu = (struct arm_smmu_device *)dev;
+
+	irq_status = readl_relaxed(smmu->base + SMMU_IRPT_STAT_NS);
+	raw_irq_status = readl_relaxed(smmu->base + SMMU_IRPT_RAW_NS);
+	dev_dbg(smmu->dev, "irq info: status:0x%x,raw_status:0x%x\n", irq_status, raw_irq_status);
+	writel_relaxed(reg, smmu->base + SMMU_IRPT_CLR_NS);
+
+	if (irq_status & TCU_EVENT_Q_IRQ)
+		ret = arm_smmu_evtq_handler(irq, smmu);
+
+	if (irq_status & TCU_CMD_SYNC_IRQ)
+		ret |= arm_smmu_cmdq_sync_handler(irq, dev);
+
+	if (irq_status & TCU_GERROR_IRQ)
+		ret |= arm_smmu_gerror_handler(irq, dev);
+
+	if (ret & IRQ_WAKE_THREAD)
+		return IRQ_WAKE_THREAD;
+	else
+		return ret;
+}
+#endif
 
 static void
 arm_smmu_atc_inv_to_cmd(int ssid, unsigned long iova, size_t size,
@@ -2859,6 +2906,10 @@ static void arm_smmu_remove_dev_pasid(struct device *dev, ioasid_t pasid)
 	arm_smmu_sva_remove_dev_pasid(domain, dev, pasid);
 }
 
+#ifdef CONFIG_VENDOR_NPU
+void arm_smmu_sva_mm_invalidate_range(struct iommu_domain *domain,
+		struct mm_struct *mm, unsigned long start, unsigned long size);
+#endif
 static struct iommu_ops arm_smmu_ops = {
 	.capable		= arm_smmu_capable,
 	.domain_alloc		= arm_smmu_domain_alloc,
@@ -2879,6 +2930,9 @@ static struct iommu_ops arm_smmu_ops = {
 		.map_pages		= arm_smmu_map_pages,
 		.unmap_pages		= arm_smmu_unmap_pages,
 		.flush_iotlb_all	= arm_smmu_flush_iotlb_all,
+#ifdef CONFIG_VENDOR_NPU
+		.inv_iotlb_range	= arm_smmu_sva_mm_invalidate_range,
+#endif
 		.iotlb_sync		= arm_smmu_iotlb_sync,
 		.iova_to_phys		= arm_smmu_iova_to_phys,
 		.enable_nesting		= arm_smmu_enable_nesting,
@@ -3242,7 +3296,11 @@ static void arm_smmu_setup_unique_irqs(struct arm_smmu_device *smmu)
 	}
 }
 
+#ifdef CONFIG_VENDOR_NPU
+static int arm_smmu_setup_irqs(struct arm_smmu_device *smmu, bool for_suspend)
+#else
 static int arm_smmu_setup_irqs(struct arm_smmu_device *smmu)
+#endif
 {
 	int ret, irq;
 	u32 irqen_flags = IRQ_CTRL_EVTQ_IRQEN | IRQ_CTRL_GERROR_IRQEN;
@@ -3254,6 +3312,11 @@ static int arm_smmu_setup_irqs(struct arm_smmu_device *smmu)
 		dev_err(smmu->dev, "failed to disable irqs\n");
 		return ret;
 	}
+
+#ifdef CONFIG_VENDOR_NPU
+	if (for_suspend)
+		goto irq_requested;
+#endif
 
 	irq = smmu->combined_irq;
 	if (irq) {
@@ -3273,13 +3336,18 @@ static int arm_smmu_setup_irqs(struct arm_smmu_device *smmu)
 
 	if (smmu->features & ARM_SMMU_FEAT_PRI)
 		irqen_flags |= IRQ_CTRL_PRIQ_IRQEN;
-
+#ifdef CONFIG_VENDOR_NPU
+irq_requested:
+#endif
 	/* Enable interrupt generation on the SMMU */
 	ret = arm_smmu_write_reg_sync(smmu, irqen_flags,
 				      ARM_SMMU_IRQ_CTRL, ARM_SMMU_IRQ_CTRLACK);
 	if (ret)
 		dev_warn(smmu->dev, "failed to enable irqs\n");
-
+#ifdef CONFIG_VENDOR_NPU
+	writel_relaxed(VENDOR_VAL_MASK, smmu->base + SMMU_IRPT_CLR_NS);
+	writel_relaxed(TCU_EVENT_TO_MASK, smmu->base + SMMU_IRPT_MASK_NS);
+#endif
 	return 0;
 }
 
@@ -3294,7 +3362,11 @@ static int arm_smmu_device_disable(struct arm_smmu_device *smmu)
 	return ret;
 }
 
+#ifdef CONFIG_VENDOR_NPU
+static int arm_smmu_device_reset(struct arm_smmu_device *smmu, bool for_suspend)
+#else
 static int arm_smmu_device_reset(struct arm_smmu_device *smmu, bool bypass)
+#endif
 {
 	int ret;
 	u32 reg, enables;
@@ -3401,8 +3473,11 @@ static int arm_smmu_device_reset(struct arm_smmu_device *smmu, bool bypass)
 			return ret;
 		}
 	}
-
+#ifdef CONFIG_VENDOR_NPU
+	ret = arm_smmu_setup_irqs(smmu, for_suspend);
+#else
 	ret = arm_smmu_setup_irqs(smmu);
+#endif
 	if (ret) {
 		dev_err(smmu->dev, "failed to setup irqs\n");
 		return ret;
@@ -3412,7 +3487,11 @@ static int arm_smmu_device_reset(struct arm_smmu_device *smmu, bool bypass)
 		enables &= ~(CR0_EVTQEN | CR0_PRIQEN);
 
 	/* Enable the SMMU interface, or ensure bypass */
+#ifdef CONFIG_VENDOR_NPU
+	if (!smmu->bypass || disable_bypass) {
+#else
 	if (!bypass || disable_bypass) {
+#endif
 		enables |= CR0_SMMUEN;
 	} else {
 		ret = arm_smmu_update_gbpa(smmu, 0, GBPA_ABORT);
@@ -3475,13 +3554,14 @@ static int arm_smmu_device_hw_probe(struct arm_smmu_device *smmu)
 	/* IDR0 */
 	reg = readl_relaxed(smmu->base + ARM_SMMU_IDR0);
 
+#ifndef CONFIG_VENDOR_NPU
 	/* 2-level structures */
 	if (FIELD_GET(IDR0_ST_LVL, reg) == IDR0_ST_LVL_2LVL)
 		smmu->features |= ARM_SMMU_FEAT_2_LVL_STRTAB;
 
 	if (reg & IDR0_CD2L)
 		smmu->features |= ARM_SMMU_FEAT_2_LVL_CDTAB;
-
+#endif
 	/*
 	 * Translation table endianness.
 	 * We currently require the same endianness as the CPU, but this
@@ -3601,7 +3681,10 @@ static int arm_smmu_device_hw_probe(struct arm_smmu_device *smmu)
 	smmu->ssid_bits = FIELD_GET(IDR1_SSIDSIZE, reg);
 	smmu->sid_bits = FIELD_GET(IDR1_SIDSIZE, reg);
 	smmu->iommu.max_pasids = 1UL << smmu->ssid_bits;
-
+#ifdef CONFIG_VENDOR_NPU
+	smmu->sid_bits = 6;   /* set sid to 6 bits */
+	smmu->ssid_bits = 6;  /* set ssid to 6 bits */
+#endif
 	/*
 	 * If the SMMU supports fewer bits than would fill a single L2 stream
 	 * table, use a linear table instead.
@@ -3681,13 +3764,15 @@ static int arm_smmu_device_hw_probe(struct arm_smmu_device *smmu)
 
 	if (arm_smmu_sva_supported(smmu))
 		smmu->features |= ARM_SMMU_FEAT_SVA;
-
+#ifdef CONFIG_VENDOR_NPU
+	if (smmu->features & ARM_SMMU_FEAT_SVA)
+		printk("support SVA===================>\n");
+#endif
 	dev_info(smmu->dev, "ias %lu-bit, oas %lu-bit (features 0x%08x)\n",
 		 smmu->ias, smmu->oas, smmu->features);
 	return 0;
 }
 
-#ifdef CONFIG_ACPI
 static void acpi_smmu_get_options(u32 model, struct arm_smmu_device *smmu)
 {
 	switch (model) {
@@ -3721,13 +3806,6 @@ static int arm_smmu_device_acpi_probe(struct platform_device *pdev,
 
 	return 0;
 }
-#else
-static inline int arm_smmu_device_acpi_probe(struct platform_device *pdev,
-					     struct arm_smmu_device *smmu)
-{
-	return -ENODEV;
-}
-#endif
 
 static int arm_smmu_device_dt_probe(struct platform_device *pdev,
 				    struct arm_smmu_device *smmu)
@@ -3758,6 +3836,70 @@ static unsigned long arm_smmu_resource_size(struct arm_smmu_device *smmu)
 	else
 		return SZ_128K;
 }
+
+#ifdef CONFIG_VENDOR_NPU
+#define ARM_SMMMU_DEVICE_MAX 2
+#define ARM_SMMMU_DEVICE_NAME_LEN 64
+struct smmu_dev_wl_mng {
+	char   smmu_name[ARM_SMMMU_DEVICE_NAME_LEN];
+	void  *pdev;
+	bool   is_probe;
+	bool   is_poweron;
+};
+
+static struct smmu_dev_wl_mng smmu_dev_white_list[ARM_SMMMU_DEVICE_MAX] = {
+		{ "smmu_npu", NULL, false, false},
+#if defined(CONFIG_ARCH_SD3491V100)
+		{ "smmu_svp_npu", NULL, false, false}
+#elif defined(CONFIG_ARCH_SS928V100) || defined(CONFIG_ARCH_SS927V100)
+		{ "smmu_pqp", NULL, false, false}
+#endif
+};
+
+static int smmu_device_wl_process(struct platform_device *pdev)
+{
+	int i;
+
+	for (i = 0; i < ARM_SMMMU_DEVICE_MAX; i++) {
+		if (strnstr(pdev->name, smmu_dev_white_list[i].smmu_name, strlen(pdev->name)) != NULL) {
+			smmu_dev_white_list[i].pdev = (void *)pdev;
+			return 0;
+		}
+	}
+	return -1;
+}
+
+static void arm_smmu_rmr_install_bypass_ste(struct arm_smmu_device *smmu);
+static int arm_smmu_device_poweron_probe(struct arm_smmu_device *smmu, struct device *dev)
+{
+	int ret;
+
+	/* Probe the h/w */
+	ret = arm_smmu_device_hw_probe(smmu);
+	if (ret)
+		return ret;
+
+	/* Initialise in-memory data structures */
+	ret = arm_smmu_init_structures(smmu);
+	if (ret)
+		goto err_free_iopf;
+
+	/* Check for RMRs and install bypass STEs if any */
+	arm_smmu_rmr_install_bypass_ste(smmu);
+
+	/* Reset the device */
+	ret = arm_smmu_device_reset(smmu, false);
+	if (ret)
+		goto err_disable;
+
+	return 0;
+err_disable:
+	arm_smmu_device_disable(smmu);
+err_free_iopf:
+	iopf_queue_free(smmu->evtq.iopf);
+	return ret;
+}
+#endif
 
 static void __iomem *arm_smmu_ioremap(struct device *dev, resource_size_t start,
 				      resource_size_t size)
@@ -3804,7 +3946,9 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	resource_size_t ioaddr;
 	struct arm_smmu_device *smmu;
 	struct device *dev = &pdev->dev;
+#ifndef CONFIG_VENDOR_NPU
 	bool bypass;
+#endif
 
 	smmu = devm_kzalloc(dev, sizeof(*smmu), GFP_KERNEL);
 	if (!smmu)
@@ -3820,7 +3964,11 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	}
 
 	/* Set bypass mode according to firmware probing result */
+#ifdef CONFIG_VENDOR_NPU
+	smmu->bypass = !!ret;
+#else
 	bypass = !!ret;
+#endif
 
 	/* Base address */
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
@@ -3836,10 +3984,12 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	 * Don't map the IMPLEMENTATION DEFINED regions, since they may contain
 	 * the PMCG registers which are reserved by the PMU driver.
 	 */
-	smmu->base = arm_smmu_ioremap(dev, ioaddr, ARM_SMMU_REG_SZ);
+	smmu->base = arm_smmu_ioremap(dev, ioaddr, resource_size(res));
 	if (IS_ERR(smmu->base))
 		return PTR_ERR(smmu->base);
-
+#ifdef CONFIG_VENDOR_NPU
+	smmu->page1 = smmu->base + SZ_64K;
+#else
 	if (arm_smmu_resource_size(smmu) > SZ_64K) {
 		smmu->page1 = arm_smmu_ioremap(dev, ioaddr + SZ_64K,
 					       ARM_SMMU_REG_SZ);
@@ -3848,7 +3998,7 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	} else {
 		smmu->page1 = smmu->base;
 	}
-
+#endif
 	/* Interrupt lines */
 
 	irq = platform_get_irq_byname_optional(pdev, "combined");
@@ -3867,6 +4017,7 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 		if (irq > 0)
 			smmu->gerr_irq = irq;
 	}
+#ifndef CONFIG_VENDOR_NPU
 	/* Probe the h/w */
 	ret = arm_smmu_device_hw_probe(smmu);
 	if (ret)
@@ -3887,7 +4038,16 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	ret = arm_smmu_device_reset(smmu, bypass);
 	if (ret)
 		goto err_disable;
+#else
+	/* Record our private device structure */
+	platform_set_drvdata(pdev, smmu);
 
+	if (0 != smmu_device_wl_process(pdev)) {
+		ret = arm_smmu_device_poweron_probe(smmu, dev);
+		if (ret)
+			return ret;
+	}
+#endif
 	/* And we're up. Go go go! */
 	ret = iommu_device_sysfs_add(&smmu->iommu, dev, NULL,
 				     "smmu3.%pa", &ioaddr);
@@ -3905,28 +4065,171 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 err_free_sysfs:
 	iommu_device_sysfs_remove(&smmu->iommu);
 err_disable:
+#ifndef CONFIG_VENDOR_NPU
 	arm_smmu_device_disable(smmu);
 err_free_iopf:
 	iopf_queue_free(smmu->evtq.iopf);
+#endif
 	return ret;
 }
+
+#ifdef CONFIG_VENDOR_NPU
+int arm_smmu_device_post_probe(const char *device_name)
+{
+	int ret, i;
+	struct platform_device *pdev = NULL;
+	struct arm_smmu_device *smmu = NULL;
+
+	for (i = 0; i < ARM_SMMMU_DEVICE_MAX; i++) {
+		if (strnstr(device_name, smmu_dev_white_list[i].smmu_name, strlen(device_name)) != NULL) {
+			if (smmu_dev_white_list[i].is_probe == true)
+				return 0;
+
+			pdev = (struct platform_device *)smmu_dev_white_list[i].pdev;
+			break;
+		}
+	}
+
+	if (pdev == NULL) {
+		dev_err(&pdev->dev, "fail to find smmu device in white list \n");
+		return -1;
+	}
+
+	smmu = platform_get_drvdata(pdev);
+	if (smmu == NULL)
+		return -1;
+	ret = arm_smmu_device_poweron_probe(smmu, &pdev->dev);
+	if (ret) {
+		dev_err(&pdev->dev, "Fail to do smmu post probe\n");
+		return ret;
+	}
+	smmu_dev_white_list[i].is_probe = true;
+	smmu_dev_white_list[i].is_poweron = true;
+	return 0;
+}
+EXPORT_SYMBOL_GPL(arm_smmu_device_post_probe);
+
+static bool arm_smmu_device_is_in_wl(const char *device_name)
+{
+	int i;
+
+	for (i = 0; i < ARM_SMMMU_DEVICE_MAX; i++) {
+		if (strnstr(device_name, smmu_dev_white_list[i].smmu_name, strlen(device_name)) != NULL)
+			return true;
+	}
+	return false;
+}
+
+int arm_smmu_device_suspend(const char *device_name)
+{
+	int i;
+
+	for (i = 0; i < ARM_SMMMU_DEVICE_MAX; i++) {
+		if (strnstr(device_name, smmu_dev_white_list[i].smmu_name, strlen(device_name)) != NULL) {
+			smmu_dev_white_list[i].is_poweron = false;
+			return 0;
+		}
+	}
+	return -1;
+}
+EXPORT_SYMBOL_GPL(arm_smmu_device_suspend);
+
+static struct arm_smmu_device *get_smmu_device_data(const char *device_name, int *index)
+{
+	int i;
+	struct platform_device *pdev = NULL;
+	struct arm_smmu_device *smmu = NULL;
+
+	for (i = 0; i < ARM_SMMMU_DEVICE_MAX; i++) {
+		if (strnstr(device_name, smmu_dev_white_list[i].smmu_name, strlen(device_name)) != NULL) {
+			if (smmu_dev_white_list[i].is_probe == false)
+				return 0;
+
+			pdev = (struct platform_device *)smmu_dev_white_list[i].pdev;
+			break;
+		}
+	}
+
+	if (i >= ARM_SMMMU_DEVICE_MAX || pdev == NULL) {
+		dev_err(&pdev->dev, "fail to find smmu device in white list \n");
+		return NULL;
+	}
+
+	*index = i;
+
+	smmu = platform_get_drvdata(pdev);
+	if (smmu == NULL)
+		return NULL;
+
+	return smmu;
+}
+
+int arm_smmu_device_resume(const char *device_name)
+{
+	int ret;
+	int index = 0;
+	struct arm_smmu_device *smmu = NULL;
+
+	smmu = get_smmu_device_data(device_name, &index);
+	if (smmu == NULL)
+		return -1;
+
+	if (index < ARM_SMMMU_DEVICE_MAX)
+		smmu_dev_white_list[index].is_poweron = true;
+
+	ret = arm_smmu_device_reset(smmu, true);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(arm_smmu_device_resume);
+
+int arm_smmu_device_reset_ex(const char *device_name)
+{
+	int ret = -1;
+	int index = 0;
+	struct arm_smmu_device *smmu = NULL;
+
+	smmu = get_smmu_device_data(device_name, &index);
+	if (smmu == NULL)
+		return -1;
+
+	if (index < ARM_SMMMU_DEVICE_MAX && smmu_dev_white_list[index].is_poweron == true)
+		ret = arm_smmu_device_reset(smmu, true);
+
+	return ret;
+}
+EXPORT_SYMBOL_GPL(arm_smmu_device_reset_ex);
+
+const char *arm_smmu_get_device_name(struct iommu_domain *domain)
+{
+	struct arm_smmu_domain *smmu_domain = to_smmu_domain(domain);
+	struct arm_smmu_device *smmu = smmu_domain->smmu;
+	return dev_name(smmu->dev);
+}
+EXPORT_SYMBOL_GPL(arm_smmu_get_device_name);
+#endif
 
 static void arm_smmu_device_remove(struct platform_device *pdev)
 {
 	struct arm_smmu_device *smmu = platform_get_drvdata(pdev);
+#ifdef CONFIG_VENDOR_NPU
+	const char *device_name = dev_name(smmu->dev);
 
+	iopf_queue_free(smmu->evtq.iopf);
+	if (arm_smmu_device_is_in_wl(device_name)) {
+		return;
+	}
+#else
 	iommu_device_unregister(&smmu->iommu);
 	iommu_device_sysfs_remove(&smmu->iommu);
 	arm_smmu_device_disable(smmu);
 	iopf_queue_free(smmu->evtq.iopf);
 	ida_destroy(&smmu->vmid_map);
+#endif
 }
 
 static void arm_smmu_device_shutdown(struct platform_device *pdev)
 {
-	struct arm_smmu_device *smmu = platform_get_drvdata(pdev);
-
-	arm_smmu_device_disable(smmu);
+	arm_smmu_device_remove(pdev);
 }
 
 static const struct of_device_id arm_smmu_of_match[] = {

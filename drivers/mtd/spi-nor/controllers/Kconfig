@@ -6,6 +6,16 @@ config SPI_HISI_SFC
 	help
 	  This enables support for HiSilicon FMC SPI NOR flash controller.
 
+if ARCH_BSP
+config SPI_BSP_SFC
+	tristate "Vendor FMCV100 SPI-NOR Flash Controller(SFC)"
+	depends on ARCH_BSP || COMPILE_TEST
+	depends on HAS_IOMEM && HAS_DMA
+	help
+	  This enables support for vendor flash memory contrller ver100
+	  (FMCV100)- SPI-NOR flash controller.
+endif
+
 config SPI_NXP_SPIFI
 	tristate "NXP SPI Flash Interface (SPIFI)"
 	depends on OF && (ARCH_LPC18XX || COMPILE_TEST)
@@ -16,3 +26,34 @@ config SPI_NXP_SPIFI
 	  SPIFI is a specialized controller for connecting serial SPI
 	  Flash. Enable this option if you have a device with a SPIFI
 	  controller and want to access the Flash as a mtd device.
+
+if ARCH_BSP
+config MTD_SPI_IDS
+    bool "SPI Flash Timing Cycles Probe Function"
+    default n
+    help
+      This option enables sfc300/sfc350 used spi flash timing cylces
+      probe function.
+      If your use sfc300 and sfc350, this function should be select.
+
+config CLOSE_SPI_8PIN_4IO
+	bool "Close SPI device Quad SPI mode for some 8PIN chip"
+	default y if ARCH_BSP
+	help
+	fmcv100 and sfcv350 support Quad SPI mode and Quad&addr SPI mode.
+	But some 8PIN chip does not support this mode when HOLD/IO3 PIN
+	was used by reset operation.
+	Usually, your should not config this option.
+
+config BSP_SPI_BLOCK_PROTECT
+	bool "Vendor Spi Nor Device BP(Block Protect) Support"
+	depends on SPI_BSP_SFC
+	default y if SPI_BSP_SFC
+	help
+	  SFC supports BP(Block Protect) feature to preestablish a series
+	  area to avoid writing and erasing, except to reading. With this macro
+	  definition we can get the BP info which was setted before. The
+	  BOTTOM/TOP bit is setted to BOTTOM, it means the lock area starts
+	  from 0 address.
+endif
+

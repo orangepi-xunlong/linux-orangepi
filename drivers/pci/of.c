@@ -410,6 +410,16 @@ failed:
 	return err;
 }
 
+#if defined(CONFIG_ARCH_BSP) && defined(CONFIG_BSP_PCIE)
+int bsp_of_pci_get_host_bridge_resources(struct device *dev,
+			unsigned char busno, unsigned char bus_max,
+			struct list_head *resources, resource_size_t *io_base)
+{
+	return devm_of_pci_get_host_bridge_resources(dev, busno, bus_max,
+			resources, NULL, io_base);
+}
+#endif
+
 #if IS_ENABLED(CONFIG_OF_IRQ)
 /**
  * of_irq_parse_pci - Resolve the interrupt for a PCI device

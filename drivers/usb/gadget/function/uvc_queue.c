@@ -63,7 +63,11 @@ static int uvc_queue_setup(struct vb2_queue *vq,
 	 */
 	nreq = DIV_ROUND_UP(DIV_ROUND_UP(sizes[0], 2), req_size);
 	nreq = clamp(nreq, 4U, 64U);
+#ifdef CONFIG_ARCH_BSP
+	video->uvc_num_requests = 1;
+#else
 	video->uvc_num_requests = nreq;
+#endif
 
 	return 0;
 }
@@ -85,6 +89,9 @@ static int uvc_buffer_prepare(struct vb2_buffer *vb)
 
 	buf->state = UVC_BUF_STATE_QUEUED;
 	if (queue->use_sg) {
+#ifdef CONFIG_ARCH_BSP
+		buf->mem = vb2_plane_vaddr(vb, 0);
+#endif
 		buf->sgt = vb2_dma_sg_plane_desc(vb, 0);
 		buf->sg = buf->sgt->sgl;
 	} else {

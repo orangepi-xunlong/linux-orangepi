@@ -21,6 +21,9 @@
 #include <linux/sizes.h>
 #include <linux/slab.h>
 #include <linux/spi/flash.h>
+#ifdef CONFIG_ARCH_BSP
+#include <linux/securec.h>
+#endif
 
 #include "core.h"
 
@@ -435,6 +438,10 @@ int spi_nor_read_id(struct spi_nor *nor, u8 naddr, u8 ndummy, u8 *id,
 		ret = nor->controller_ops->read_reg(nor, SPINOR_OP_RDID, id,
 						    SPI_NOR_MAX_ID_LEN);
 	}
+#ifdef CONFIG_ARCH_BSP
+	if (ret)
+		dev_dbg(nor->dev, "error %d reading SR\n", ret);
+#endif
 	return ret;
 }
 
@@ -1818,7 +1825,15 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
 	ret = spi_nor_prep_and_lock_pe(nor, instr->addr, instr->len);
 	if (ret)
 		return ret;
-
+#ifdef CONFIG_ARCH_BSP
+#ifdef CONFIG_BSP_SPI_BLOCK_PROTECT
+	if ((nor->level) && (addr < nor->end_addr)) {
+		dev_err(nor->dev, "Error: The erase area was locked\n");
+		spi_nor_unlock_and_unprep_pe(nor, instr->addr, instr->len);
+		return -EINVAL;
+	}
+#endif
+#endif
 	/* whole-chip erase? */
 	if (len == mtd->size && !(nor->flags & SNOR_F_NO_OP_CHIP_ERASE)) {
 		unsigned long timeout;
@@ -2060,6 +2075,14 @@ static const struct flash_info *spi_nor_detect(struct spi_nor *nor)
 		return ERR_PTR(ret);
 	}
 
+#ifdef CONFIG_ARCH_BSP
+	if ((id[0] == 0xff) || (id[0] == 0x00)) {
+		dev_err(nor->dev, "unrecognized Manufacturer ID\n");
+		return ERR_PTR(-ENODEV);
+	}
+	printk("cmd read ID 0x%x 0x%x 0x%x\n", id[0], id[1], id[2]);
+#endif /* CONFIG_ARCH_BSP */
+
 	/* Cache the complete flash ID. */
 	nor->id = devm_kmemdup(nor->dev, id, SPI_NOR_MAX_ID_LEN, GFP_KERNEL);
 	if (!nor->id)
@@ -2142,6 +2165,15 @@ static int spi_nor_write(struct mtd_info *mtd, loff_t to, size_t len,
 	ret = spi_nor_prep_and_lock_pe(nor, to, len);
 	if (ret)
 		return ret;
+#ifdef CONFIG_ARCH_BSP
+#ifdef CONFIG_BSP_SPI_BLOCK_PROTECT
+	if (nor->level && (to < nor->end_addr)) {
+		dev_err(nor->dev, "Error: The DMA write area was locked\n");
+		spi_nor_unlock_and_unprep(nor);
+		return -EINVAL;
+	}
+#endif
+#endif
 
 	for (i = 0; i < len; ) {
 		ssize_t written;
@@ -2189,9 +2221,150 @@ static int spi_nor_write(struct mtd_info *mtd, loff_t to, size_t len,
 
 write_err:
 	spi_nor_unlock_and_unprep_pe(nor, to, len);
+	return ret;
+}
+
+#ifdef CONFIG_ARCH_BSP
+#ifdef CONFIG_BSP_SPI_BLOCK_PROTECT
+static void spi_lock_update_address(struct spi_nor *nor, const struct flash_info *info)
+{
+	unsigned int lock_level_max, sectorsize, chipsize;
+	unsigned char mfr_id;
+
+	if (!nor->level) {
+		nor->end_addr = 0;
+		dev_warn(nor->dev, "all blocks is unlocked.\n");
+		return;
+	}
+
+	sectorsize = info->sector_size;
+	chipsize = sectorsize * info->n_sectors;
+	lock_level_max = nor->lock_level_max;
+
+	mfr_id = JEDEC_MFR(info);
+
+	/* general case */
+	nor->end_addr = chipsize >> (lock_level_max - nor->level);
+}
+
+__maybe_unused static unsigned char bsp_bp_to_level(struct spi_nor *nor,
+		const struct flash_info *info, unsigned int bp_num)
+{
+	int ret;
+	unsigned char val;
+	unsigned char level;
+	unsigned int chipsize;
+
+	ret = spi_nor_wait_till_ready(nor);
+	BUG_ON(ret);
+
+	ret = nor->controller_ops->read_reg(nor, SPINOR_OP_RDSR, &val, 1);
+	if (ret < 0) {
+		dev_err(nor->dev, "error %d reading SR\n", ret);
+		return ret;
+	}
+
+	if (bp_num == BP_NUM_3)
+		level = (val & SPI_NOR_SR_BP_MASK_3) >> SPI_NOR_SR_BP0_SHIFT;
+	else
+		level = (val & SPI_NOR_SR_BP_MASK_4) >> SPI_NOR_SR_BP0_SHIFT;
+
+	dev_dbg(nor->dev, "the current level[%d]\n", level);
+
+	if (bp_num == BP_NUM_4) {
+		/* 9-15:(256 blocks, protected all) */
+		nor->lock_level_max = LOCK_LEVEL_MAX(bp_num) - 5; /* level 10 = 16 - 5*/
+		chipsize = info->sector_size * info->n_sectors;
+	} else {
+		nor->lock_level_max = LOCK_LEVEL_MAX(bp_num);
+	}
+	dev_dbg(nor->dev, "Get the max bp level: [%d]\n",
+	   nor->lock_level_max);
+
+	return level;
+}
+
+static void bsp_get_spi_lock_info(struct spi_nor *nor, const struct flash_info *info)
+{
+	unsigned int chipsize;
+	struct device *dev = nor->dev;
+
+	chipsize = info->sector_size * info->n_sectors;
+
+	spi_lock_update_address(nor, info);
+	if (nor->end_addr)
+		dev_info(dev, "Address range [0 => %#x] is locked.\n",
+		nor->end_addr);
+	return;
+}
+#endif/* CONFIG_BSP_SPI_BLOCK_PROTECT */
+
+__maybe_unused static int spi_nor_sr3_to_reset(struct spi_nor *nor)
+{
+	int ret;
+	unsigned char val;
+
+	ret = nor->controller_ops->read_reg(nor, SPINOR_OP_RDSR3, &val, 1);
+	if (ret < 0) {
+		dev_err(nor->dev, "error %d reading Status Reg 3.\n", ret);
+		return ret;
+	}
+
+	if (SPI_NOR_GET_RST(val)) {
+		dev_dbg(nor->dev, "Device has worked on RESET#.\n");
+		return 0;
+	}
+
+	dev_dbg(nor->dev, "Start to enable RESET# function.\n");
+	val = SPI_NOR_SET_RST(val);
+
+	nor->controller_ops->write_reg(nor, SPINOR_OP_WRSR3, &val, 1);
+	if (ret < 0) {
+		dev_err(nor->dev, "error while writing Status Reg 3.\n");
+		return ret;
+	}
+
+	dev_dbg(nor->dev, "Enable RESET# function success.\n");
+
+	return 0;
+}
+
+static int spi_nor_reset_pin_enable(struct spi_nor *nor,
+		const struct flash_info *info)
+{
+	switch (JEDEC_MFR(info)) {
+	default:
+		return 0;
+	}
+}
+
+static int spi_nor_clear_dtr_mode(struct spi_nor *nor,const struct flash_info *info)
+{
+	int ret = 0;
 
 	return ret;
 }
+
+int spi_nor_dtrclear_pinreset(struct spi_nor *nor, const struct flash_info *info, const struct spi_nor_hwcaps *hwcaps)
+{
+	int ret;
+
+	ret = spi_nor_clear_dtr_mode(nor, info);
+	if (ret) {
+		dev_err(nor->dev, "Clear Dtr Mode Fail.\n");
+		return ret;
+	}
+
+	if (!(hwcaps->mask & (SNOR_HWCAPS_READ_1_1_4 | SNOR_HWCAPS_READ_1_4_4))) {
+		ret = spi_nor_reset_pin_enable(nor, info);
+		if (ret) {
+			dev_err(nor->dev, "Enable RESET# Fail.\n");
+			return ret;
+		}
+	}
+	return 0;
+}
+#endif /*CONFIG_ARCH_BSP*/
 
 static int spi_nor_check(struct spi_nor *nor)
 {
@@ -3370,6 +3543,107 @@ static const struct flash_info *spi_nor_match_name(struct spi_nor *nor,
 	return NULL;
 }
 
+#ifdef CONFIG_ARCH_BSP
+
+static int bsp_spi_nor_init_params(struct spi_nor *nor)
+{
+	errno_t err = -1;
+
+	nor->params = devm_kzalloc(nor->dev, sizeof(*nor->params), GFP_KERNEL);
+	if (!nor->params)
+		return -ENOMEM;
+
+	err = memcpy_s(nor->params, sizeof(struct spi_nor_flash_parameter),
+			                        nor->info->params, sizeof(*nor->params));
+	if (err != EOK) {
+		devm_kfree(nor->dev, nor->params);
+		dev_dbg(nor->dev, "nor params memory copy fail\n");
+		return err;
+	}
+
+	spi_nor_init_default_params(nor);
+
+	spi_nor_manufacturer_init_params(nor);
+
+	spi_nor_late_init_params(nor);
+
+	return 0;
+}
+
+void spi_nor_driver_shutdown(struct spi_nor *nor)
+{
+	/* disable 4-byte addressing if the device exceeds 16MiB */
+	if (nor->addr_nbytes == 4)
+		nor->params->set_4byte_addr_mode(nor, false);
+
+	return;
+}
+
+#ifdef CONFIG_PM
+int bsp_spi_nor_suspend(struct spi_nor *nor, pm_message_t state)
+{
+	return spi_nor_wait_till_ready(nor);
+}
+int bsp_spi_nor_resume(struct spi_nor *nor)
+{
+	int ret;
+	const struct flash_info *info = NULL;
+
+	struct spi_nor_hwcaps hwcaps = {
+		.mask = SNOR_HWCAPS_READ |
+			SNOR_HWCAPS_READ_FAST |
+			SNOR_HWCAPS_READ_1_1_2 |
+#ifdef CONFIG_ARCH_BSP
+			SNOR_HWCAPS_READ_1_2_2 |
+#else
+
+			SNOR_HWCAPS_READ_1_1_4 |
+#endif
+			SNOR_HWCAPS_PP,
+	};
+#ifndef CONFIG_CLOSE_SPI_8PIN_4IO
+	hwcaps.mask |= SNOR_HWCAPS_READ_1_1_4 |
+		SNOR_HWCAPS_READ_1_4_4 |
+		SNOR_HWCAPS_PP_1_1_4 |
+		SNOR_HWCAPS_PP_1_4_4;
+#endif
+
+	if (!info)
+		info = spi_nor_detect(nor);
+
+	/* Quad mode takes precedence over fast/normal */
+#ifdef CONFIG_ARCH_BSP
+	if (info->params)
+	{
+		bsp_spi_nor_init_params(nor);
+
+	}else
+#endif /* CONFIG_ARCH_BSP */
+	{
+		ret = spi_nor_init_params(nor);
+		if (ret)
+			return ret;
+	}
+	ret = spi_nor_setup(nor, &hwcaps);
+	if (ret)
+		return ret;
+#ifdef CONFIG_ARCH_BSP
+	ret = spi_nor_dtrclear_pinreset(nor, info, &hwcaps);
+	if (ret) {
+		dev_err(nor->dev, "Clear Dtr Mode or Enable RESET Fail.\n");
+		return ret;
+	}
+#endif
+	/* enable 4-byte addressing if the device exceeds 16MiB */
+	if (nor->addr_nbytes == 4) {
+		nor->params->set_4byte_addr_mode(nor, true);
+	}
+
+	return 0;
+}
+#endif /* End of CONFIG_PM */
+#endif /* CONFIG_ARCH_BSP */
+
 static const struct flash_info *spi_nor_get_flash_info(struct spi_nor *nor,
 						       const char *name)
 {
@@ -3378,9 +3652,14 @@ static const struct flash_info *spi_nor_get_flash_info(struct spi_nor *nor,
 	if (name)
 		info = spi_nor_match_name(nor, name);
 	/* Try to auto-detect if chip name wasn't specified or not found */
-	if (!info)
+#ifdef CONFIG_ARCH_BSP
+	if (!info) {
+		dev_info(nor->dev, "SPI Nor ID Table Version %s\n", SPI_NOR_IDS_VER);
 		return spi_nor_detect(nor);
-
+	}
+	if (IS_ERR_OR_NULL(info))
+		return ERR_PTR(-ENOENT);
+#endif
 	/*
 	 * If caller has specified name of flash model that can normally be
 	 * detected using JEDEC, let's verify it.
@@ -3506,10 +3785,23 @@ int spi_nor_scan(struct spi_nor *nor, const char *name,
 
 	mutex_init(&nor->lock);
 
+#ifdef CONFIG_BSP_SPI_BLOCK_PROTECT
+	/* NOR block protection support */
+	bsp_get_spi_lock_info(nor, info);
+#endif /* CONFIG_BSP_SPI_BLOCK_PROTECT */
 	/* Init flash parameters based on flash_info struct and SFDP */
-	ret = spi_nor_init_params(nor);
-	if (ret)
-		return ret;
+#ifdef CONFIG_ARCH_BSP
+	if (info->params)
+	{
+		bsp_spi_nor_init_params(nor);
+	} else
+#endif /* CONFIG_ARCH_BSP */
+	{
+		ret = spi_nor_init_params(nor);
+		if (ret) {
+			return ret;
+		}
+	}
 
 	if (spi_nor_use_parallel_locking(nor))
 		init_waitqueue_head(&nor->rww.wait);
@@ -3525,6 +3817,22 @@ int spi_nor_scan(struct spi_nor *nor, const char *name,
 	if (ret)
 		return ret;
 
+#ifdef CONFIG_ARCH_BSP
+	ret = spi_nor_dtrclear_pinreset(nor, info, hwcaps);
+	if (ret) {
+		dev_err(nor->dev, "Clear Dtr Mode or Enable RESET Fail.\n");
+		return ret;
+	}
+
+	/* choose the suitable clockrate */
+	if ((info->flags & (SPI_NOR_DUAL_READ | SPI_NOR_QUAD_READ)) /* device supports dual or quad */
+		&& (hwcaps->mask & (~SNOR_HWCAPS_READ)) /* controller supports fast mode */
+		&& info->clkrate)
+		nor->clkrate = info->clkrate;
+	else
+		nor->clkrate = 24000000;
+#endif /* CONFIG_ARCH_BSP */
+
 	/* Send all the required SPI flash commands to initialize device */
 	ret = spi_nor_init(nor);
 	if (ret)
@@ -3532,7 +3840,9 @@ int spi_nor_scan(struct spi_nor *nor, const char *name,
 
 	/* No mtd_info fields should be used up to this point. */
 	spi_nor_set_mtd_info(nor);
-
+#ifdef CONFIG_ARCH_BSP
+	mtd->erasesize = info->sector_size;
+#endif
 	dev_info(dev, "%s (%lld Kbytes)\n", info->name,
 			(long long)mtd->size >> 10);
 

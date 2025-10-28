@@ -162,6 +162,9 @@ vmlinuz.efi: Image
 Image vmlinuz.efi: vmlinux
 	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
 
+uImage: Image dtbs
+	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
+
 Image.%: Image
 	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
 

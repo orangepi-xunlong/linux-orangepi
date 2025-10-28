@@ -196,6 +196,58 @@ uvc_video_encode_isoc_sg(struct usb_request *req, struct uvc_video *video,
 	}
 }
 
+#ifdef CONFIG_ARCH_BSP
+static void
+uvc_video_encode_isoc_sgs(struct usb_request *req, struct uvc_video *video,
+		struct uvc_buffer *buf)
+{
+	int ret;
+	int len;
+	int ttllen = 0;
+	unsigned int sg_idx;
+	u8 *mem = NULL;
+	u8 *ownn = NULL;
+	struct uvc_request *ureq = req->context;
+
+	for (sg_idx = 0; sg_idx < video->num_sgs; sg_idx++) {
+		mem = sg_virt(&req->sg[sg_idx]);
+		len = video->req_size;
+		ownn = mem;
+
+		/* Add the header. */
+		ret = uvc_video_encode_header(video, buf, mem, len);
+		mem += ret;
+		len -= ret;
+
+		/* Process video data. */
+		ret = uvc_video_encode_data(video, buf, mem, len);
+		len -= ret;
+
+		/* Sync sg buffer len , default is 1024 or 3072 */
+		sg_set_buf(&req->sg[sg_idx], sg_virt(&req->sg[sg_idx]),
+				video->req_size - len);
+		ttllen += video->req_size - len;
+
+		if (buf->bytesused == video->queue.buf_used) {
+			video->queue.buf_used = 0;
+			buf->state = UVC_BUF_STATE_DONE;
+			list_del(&buf->queue);
+			video->fid ^= UVC_STREAM_FID;
+			uvcg_complete_buffer(&video->queue, buf);
+			ureq->last_buf = NULL;
+			break;
+		}
+	}
+	req->num_sgs = sg_idx + 1;
+	if (req->num_sgs > video->num_sgs) {
+		uvcg_dbg(&video->uvc->func, "Frame size is larger than available buffer size!\n");
+		req->num_sgs = video->num_sgs;
+	}
+	sg_mark_end(&req->sg[req->num_sgs - 1]);
+	req->length = ttllen;
+}
+#endif
+
 static void
 uvc_video_encode_isoc(struct usb_request *req, struct uvc_video *video,
 		struct uvc_buffer *buf)
@@ -265,7 +317,9 @@ uvc_video_complete(struct usb_ep *ep, struct usb_request *req)
 
 	case -EXDEV:
 		uvcg_dbg(&video->uvc->func, "VS request missed xfer.\n");
+#ifndef CONFIG_ARCH_BSP
 		queue->flags |= UVC_QUEUE_DROP_INCOMPLETE;
+#endif
 		break;
 
 	case -ESHUTDOWN:	/* disconnect from host. */
@@ -297,10 +351,26 @@ static int
 uvc_video_free_requests(struct uvc_video *video)
 {
 	unsigned int i;
+#ifdef CONFIG_ARCH_BSP
+	unsigned int sg_idx;
+#endif
 
 	if (video->ureq) {
 		for (i = 0; i < video->uvc_num_requests; ++i) {
+#ifdef CONFIG_ARCH_BSP
+			for (sg_idx = 0; sg_idx < video->num_sgs; sg_idx++)
+				if (sg_page(&video->ureq[i].req->sg[sg_idx])) {
+					kfree(sg_virt(&video->ureq[i].req->sg[sg_idx]));
+					video->ureq[i].req->num_mapped_sgs = 0;
+				}
+
+			if (video->ureq[i].req->sg) {
+				kfree(video->ureq[i].req->sg);
+				video->ureq[i].req->sg = NULL;
+			}
+#else
 			sg_free_table(&video->ureq[i].sgt);
+#endif
 
 			if (video->ureq[i].req) {
 				usb_ep_free_request(video->ep, video->ureq[i].req);
@@ -339,6 +409,40 @@ uvc_video_alloc_requests(struct uvc_video *video)
 	if (video->ureq == NULL)
 		return -ENOMEM;
 
+#ifdef CONFIG_ARCH_BSP
+	struct scatterlist  *sg;
+	unsigned int num_sgs;
+	unsigned int sg_idx;
+	num_sgs = ((video->imagesize / (req_size - 0x8)) + 0x2) ;
+	video->num_sgs = num_sgs;
+
+	for (i = 0; i < video->uvc_num_requests; ++i) {
+		sg = kmalloc(num_sgs * sizeof(struct scatterlist), GFP_ATOMIC);
+		if (sg == NULL)
+			goto error;
+		sg_init_table(sg, num_sgs);
+
+		video->ureq[i].req = usb_ep_alloc_request(video->ep, GFP_KERNEL);
+		if (video->ureq[i].req == NULL)
+			goto error;
+
+		for (sg_idx = 0 ; sg_idx < num_sgs ; sg_idx++) {
+			video->sg_buf = kmalloc(req_size, GFP_KERNEL);
+			if (video->sg_buf == NULL)
+				goto error;
+			sg_set_buf(&sg[sg_idx], video->sg_buf, req_size);
+		}
+		video->ureq[i].req->sg = sg;
+		video->ureq[i].req->num_sgs = num_sgs;
+		video->ureq[i].req->length = 0;
+		video->ureq[i].req->complete = uvc_video_complete;
+		video->ureq[i].req->context = &video->ureq[i];
+		video->ureq[i].video = video;
+		video->ureq[i].last_buf = NULL;
+
+		list_add_tail(&video->ureq[i].req->list, &video->req_free);
+	}
+#else
 	for (i = 0; i < video->uvc_num_requests; ++i) {
 		video->ureq[i].req_buffer = kmalloc(req_size, GFP_KERNEL);
 		if (video->ureq[i].req_buffer == NULL)
@@ -361,6 +465,7 @@ uvc_video_alloc_requests(struct uvc_video *video)
 			       DIV_ROUND_UP(req_size - UVCG_REQUEST_HEADER_LEN,
 					    PAGE_SIZE) + 2, GFP_KERNEL);
 	}
+#endif
 
 	video->req_size = req_size;
 
@@ -393,6 +498,11 @@ static void uvcg_video_pump(struct work_struct *work)
 	bool buf_done;
 	int ret;
 
+#ifdef CONFIG_ARCH_BSP
+	if (!video->is_streaming)
+		return;
+#endif
+
 	while (video->ep->enabled) {
 		/*
 		 * Retrieve the first available USB request, protected by the
@@ -416,6 +526,9 @@ static void uvcg_video_pump(struct work_struct *work)
 		buf = uvcg_queue_head(queue);
 
 		if (buf != NULL) {
+#ifdef CONFIG_ARCH_BSP
+			sg_unmark_end(&req->sg[req->num_sgs - 1]);
+#endif
 			video->encode(req, video, buf);
 			buf_done = buf->state == UVC_BUF_STATE_DONE;
 		} else if (!(queue->flags & UVC_QUEUE_DISCONNECTED) && !is_bulk) {
@@ -426,6 +539,10 @@ static void uvcg_video_pump(struct work_struct *work)
 			 */
 			req->length = 0;
 			buf_done = false;
+#ifdef CONFIG_ARCH_BSP
+			spin_unlock_irqrestore(&queue->irqlock, flags);
+			break;
+#endif
 		} else {
 			/*
 			 * Either the queue has been disconnected or no video buffer
@@ -481,6 +598,9 @@ static void uvcg_video_pump(struct work_struct *work)
 		return;
 
 	spin_lock_irqsave(&video->req_lock, flags);
+#ifdef CONFIG_ARCH_BSP
+	sg_unmark_end(&req->sg[req->num_sgs - 1]);
+#endif
 	list_add_tail(&req->list, &video->req_free);
 	spin_unlock_irqrestore(&video->req_lock, flags);
 	return;
@@ -503,6 +623,9 @@ int uvcg_video_enable(struct uvc_video *video, int enable)
 	if (!enable) {
 		cancel_work_sync(&video->pump);
 		uvcg_queue_cancel(&video->queue, 0);
+#ifdef CONFIG_ARCH_BSP
+		video->is_streaming = false;
+#endif
 
 		for (i = 0; i < video->uvc_num_requests; ++i)
 			if (video->ureq && video->ureq[i].req)
@@ -523,8 +646,15 @@ int uvcg_video_enable(struct uvc_video *video, int enable)
 		video->encode = uvc_video_encode_bulk;
 		video->payload_size = 0;
 	} else
+#ifndef CONFIG_ARCH_BSP
 		video->encode = video->queue.use_sg ?
 			uvc_video_encode_isoc_sg : uvc_video_encode_isoc;
+#else
+		video->encode = video->queue.use_sg ?
+			uvc_video_encode_isoc_sgs : uvc_video_encode_isoc;
+
+	video->is_streaming = true;
+#endif
 
 	video->req_int_count = 0;
 
@@ -553,6 +683,9 @@ int uvcg_video_init(struct uvc_video *video, struct uvc_device *uvc)
 	video->width = 320;
 	video->height = 240;
 	video->imagesize = 320 * 240 * 2;
+#ifdef CONFIG_ARCH_BSP
+	video->is_streaming = false;
+#endif
 
 	/* Initialize the video buffers queue. */
 	uvcg_queue_init(&video->queue, uvc->v4l2_dev.dev->parent,

@@ -426,6 +426,27 @@
 #define MSI_IOVA_BASE			0x8000000
 #define MSI_IOVA_LENGTH			0x100000
 
+#if defined(CONFIG_VENDOR_NPU)
+#define VENDOR_TOP_CTL_BASE (0x30000)
+
+#define SMMU_IRPT_MASK_NS (VENDOR_TOP_CTL_BASE + 0x70)
+#define TCU_EVENT_TO_MASK BIT(5)
+#define VENDOR_VAL_MASK 0xffffffff
+
+#define SMMU_IRPT_RAW_NS (VENDOR_TOP_CTL_BASE + 0x74)
+
+#define SMMU_IRPT_STAT_NS (VENDOR_TOP_CTL_BASE + 0x78)
+#define TCU_EVENT_Q_IRQ BIT(0)
+#define TCU_CMD_SYNC_IRQ BIT(1)
+#define TCU_GERROR_IRQ BIT(2)
+
+#define SMMU_IRPT_CLR_NS (VENDOR_TOP_CTL_BASE + 0x7c)
+#define TCU_EVENT_Q_IRQ_CLR BIT(0)
+#define TCU_CMD_SYNC_IRQ_CLR BIT(1)
+#define TCU_GERROR_IRQ_CLR BIT(2)
+#define TCU_EVENTTO_CLR BIT(5)
+#endif
+
 enum pri_resp {
 	PRI_RESP_DENY = 0,
 	PRI_RESP_FAIL = 1,
@@ -682,6 +703,9 @@ struct arm_smmu_device {
 
 	struct rb_root			streams;
 	struct mutex			streams_mutex;
+#if defined(CONFIG_VENDOR_NPU)
+	bool				bypass;
+#endif
 };
 
 struct arm_smmu_stream {

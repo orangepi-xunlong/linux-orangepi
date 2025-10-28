@@ -29,6 +29,11 @@
 #include "uvc_v4l2.h"
 #include "uvc_video.h"
 
+#ifdef CONFIG_ARCH_BSP
+#define SS_EP_BURST				10
+#define SS_STREAMING_MAXACKET	3072
+#endif
+
 unsigned int uvc_gadget_trace_param;
 module_param_named(trace, uvc_gadget_trace_param, uint, 0644);
 MODULE_PARM_DESC(trace, "Trace level bitmask");
@@ -949,7 +954,12 @@ static struct usb_function_instance *uvc_alloc_inst(void)
 	INIT_LIST_HEAD(&opts->extension_units);
 
 	opts->streaming_interval = 1;
+#ifdef CONFIG_ARCH_BSP
+	opts->streaming_maxpacket = SS_STREAMING_MAXACKET;
+	opts->streaming_maxburst = SS_EP_BURST;
+#else
 	opts->streaming_maxpacket = 1024;
+#endif
 	snprintf(opts->function_name, sizeof(opts->function_name), "UVC Camera");
 
 	ret = uvcg_attach_configfs(opts);

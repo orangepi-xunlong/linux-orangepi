@@ -33,3 +33,8 @@ subdir-y += tesla
 subdir-y += ti
 subdir-y += toshiba
 subdir-y += xilinx
+subdir-y += vendor
+ 
+dtbs: $(addprefix $(obj)/, $(DTB_LIST))
+ 
+clean-files := dts/*.dtb *.dtb

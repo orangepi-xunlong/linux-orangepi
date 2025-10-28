@@ -279,6 +279,9 @@ struct fsg_common {
 	unsigned int		bad_lun_okay:1;
 	unsigned int		running:1;
 	unsigned int		sysfs:1;
+#ifdef CONFIG_ARCH_BSP
+	unsigned int		actived:1;
+#endif
 
 	struct completion	thread_notifier;
 	struct task_struct	*thread_task;
@@ -1403,7 +1406,11 @@ static int do_start_stop(struct fsg_common *common)
 
 	up_read(&common->filesem);
 	down_write(&common->filesem);
+#ifdef CONFIG_ARCH_BSP
+	common->actived = 0;
+#else
 	fsg_lun_close(curlun);
+#endif
 	up_write(&common->filesem);
 	down_read(&common->filesem);
 
@@ -1840,7 +1847,11 @@ static int check_command(struct fsg_common *common, int cmnd_size,
 
 	/* If the medium isn't mounted and the command needs to access
 	 * it, return an error. */
+#ifdef CONFIG_ARCH_BSP
+	if (curlun && !common->actived && needs_medium) {
+#else
 	if (curlun && !fsg_lun_is_open(curlun) && needs_medium) {
+#endif
 		curlun->sense_data = SS_MEDIUM_NOT_PRESENT;
 		return -EINVAL;
 	}
@@ -2340,6 +2351,9 @@ reset:
 	}
 
 	common->running = 0;
+#ifdef CONFIG_ARCH_BSP
+	common->actived = 0;
+#endif
 	if (!new_fsg || rc)
 		return rc;
 
@@ -2385,6 +2399,9 @@ reset:
 	}
 
 	common->running = 1;
+#ifdef CONFIG_ARCH_BSP
+	common->actived = 1;
+#endif
 	for (i = 0; i < ARRAY_SIZE(common->luns); ++i)
 		if (common->luns[i])
 			common->luns[i]->unit_attention_data =

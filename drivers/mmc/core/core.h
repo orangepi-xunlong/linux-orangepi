@@ -59,6 +59,10 @@ void mmc_power_off(struct mmc_host *host);
 void mmc_power_cycle(struct mmc_host *host, u32 ocr);
 void mmc_set_initial_state(struct mmc_host *host);
 u32 mmc_vddrange_to_ocrmask(int vdd_min, int vdd_max);
+#ifdef CONFIG_MMC_QUICKBOOT
+int mmc_quick_init_card(struct mmc_host *host, u32 ocr,
+	struct mmc_card *oldcard);
+#endif
 
 static inline void mmc_delay(unsigned int ms)
 {

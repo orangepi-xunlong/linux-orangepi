@@ -34,6 +34,10 @@
 #define NAND_MFR_TOSHIBA	0x98
 #define NAND_MFR_WINBOND	0xef
 
+#ifdef CONFIG_ARCH_BSP
+#define NAND_MFR_ALL_FLASH      0xc1
+#endif
+
 /**
  * struct nand_manufacturer_ops - NAND Manufacturer operations
  * @detect: detect the NAND memory organization and capabilities

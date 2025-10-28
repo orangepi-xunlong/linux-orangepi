@@ -572,7 +572,17 @@ config MFD_HI655X_PMIC
 	select REGMAP_IRQ
 	help
 	  Select this option to enable Hisilicon hi655x series pmic driver.
-
+if ARCH_BSP
+config MFD_BSP_FMC
+	tristate "Vendor Flash Memory Controller"
+	depends on OF
+	depends on ARCH_BSP
+	select MFD_CORE
+	select REGMAP_MMIO
+	help
+	  Select this option to enable the Vendor Flash Memory
+	  Controller(FMC) driver.
+endif
 config MFD_INTEL_QUARK_I2C_GPIO
 	tristate "Intel Quark MFD I2C GPIO"
 	depends on PCI

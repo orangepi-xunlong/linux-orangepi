@@ -33,6 +33,20 @@
 #define FUOUT_EN(_opts) ((_opts)->c_mute_present \
 			|| (_opts)->c_volume_present)
 
+#ifdef CONFIG_ARCH_BSP
+#define F_AUDIO_ALL_INTERFACES_COUNT 3
+
+static struct usb_interface_assoc_descriptor uac_iad = {
+	.bLength = sizeof(uac_iad),
+	.bDescriptorType = USB_DT_INTERFACE_ASSOCIATION,
+	.bFirstInterface = 0,
+	.bInterfaceCount = F_AUDIO_ALL_INTERFACES_COUNT,
+	.bFunctionClass = USB_CLASS_AUDIO,
+	.bFunctionSubClass = 0,
+	.bFunctionProtocol = UAC_VERSION_1,
+};
+#endif
+
 struct f_uac1 {
 	struct g_audio g_audio;
 	u8 ac_intf, as_in_intf, as_out_intf;
@@ -258,7 +272,28 @@ static struct uac_iso_endpoint_descriptor as_iso_in_desc = {
 	.wLockDelay =		0,
 };
 
+#ifdef CONFIG_ARCH_BSP
+static struct usb_ss_ep_comp_descriptor as_ss_ep_comp = {
+	.bLength =		USB_DT_SS_EP_COMP_SIZE,
+	.bDescriptorType =	USB_DT_SS_ENDPOINT_COMP,
+	.bMaxBurst =		0,
+	.bmAttributes =		0,
+	.wBytesPerInterval =	cpu_to_le16(UAC1_OUT_EP_MAX_PACKET_SIZE),
+};
+
+static struct usb_ss_ep_comp_descriptor ac_ss_int_ep_comp = {
+	.bLength =		USB_DT_SS_EP_COMP_SIZE,
+	.bDescriptorType =	USB_DT_SS_ENDPOINT_COMP,
+	.bMaxBurst =		0,
+	.bmAttributes =		0,
+	.wBytesPerInterval =	cpu_to_le16(0x40),
+};
+#endif
+
 static struct usb_descriptor_header *f_audio_desc[] = {
+#ifdef CONFIG_ARCH_BSP
+	(struct usb_descriptor_header *)&uac_iad,
+#endif
 	(struct usb_descriptor_header *)&ac_interface_desc,
 	(struct usb_descriptor_header *)&ac_header_desc,
 
@@ -291,6 +326,46 @@ static struct usb_descriptor_header *f_audio_desc[] = {
 	(struct usb_descriptor_header *)&as_iso_in_desc,
 	NULL,
 };
+
+#ifdef CONFIG_ARCH_BSP
+static struct usb_descriptor_header *f_audio_ss_desc[] = {
+	(struct usb_descriptor_header *)&uac_iad,
+	(struct usb_descriptor_header *)&ac_interface_desc,
+	(struct usb_descriptor_header *)&ac_header_desc,
+
+	(struct usb_descriptor_header *)&usb_out_it_desc,
+	(struct usb_descriptor_header *)&io_out_ot_desc,
+	(struct usb_descriptor_header *)&out_feature_unit_desc,
+
+	(struct usb_descriptor_header *)&io_in_it_desc,
+	(struct usb_descriptor_header *)&usb_in_ot_desc,
+	(struct usb_descriptor_header *)&in_feature_unit_desc,
+
+	(struct usb_descriptor_header *)&ac_int_ep_desc,
+	(struct usb_descriptor_header *)&ac_ss_int_ep_comp,
+
+	(struct usb_descriptor_header *)&as_out_interface_alt_0_desc,
+	(struct usb_descriptor_header *)&as_out_interface_alt_1_desc,
+	(struct usb_descriptor_header *)&as_out_header_desc,
+
+	(struct usb_descriptor_header *)&as_out_type_i_desc,
+
+	(struct usb_descriptor_header *)&as_out_ep_desc,
+	(struct usb_descriptor_header *)&as_ss_ep_comp,
+	(struct usb_descriptor_header *)&as_iso_out_desc,
+
+	(struct usb_descriptor_header *)&as_in_interface_alt_0_desc,
+	(struct usb_descriptor_header *)&as_in_interface_alt_1_desc,
+	(struct usb_descriptor_header *)&as_in_header_desc,
+
+	(struct usb_descriptor_header *)&as_in_type_i_desc,
+
+	(struct usb_descriptor_header *)&as_in_ep_desc,
+	(struct usb_descriptor_header *)&as_ss_ep_comp,
+	(struct usb_descriptor_header *)&as_iso_in_desc,
+	NULL,
+};
+#endif
 
 enum {
 	STR_AC_IF,
@@ -1024,6 +1099,56 @@ uac1_ac_header_descriptor *build_ac_header_desc(struct f_uac1_opts *opts)
 /* Use macro to overcome line length limitation */
 #define USBDHDR(p) (struct usb_descriptor_header *)(p)
 
+#ifdef CONFIG_ARCH_BSP
+static void build_audio_ss_desc(struct f_uac1_opts *opts)
+{
+	int i = 0;
+
+	f_audio_ss_desc[i++] = USBDHDR(&uac_iad);
+	f_audio_ss_desc[i++] = USBDHDR(&ac_interface_desc);
+	f_audio_ss_desc[i++] = USBDHDR(ac_header_desc);
+
+	if (EPOUT_EN(opts)) {
+		f_audio_ss_desc[i++] = USBDHDR(&usb_out_it_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&io_out_ot_desc);
+		if (FUOUT_EN(opts))
+			f_audio_ss_desc[i++] = USBDHDR(out_feature_unit_desc);
+	}
+
+	if (EPIN_EN(opts)) {
+		f_audio_ss_desc[i++] = USBDHDR(&io_in_it_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&usb_in_ot_desc);
+		if (FUIN_EN(opts))
+			f_audio_ss_desc[i++] = USBDHDR(in_feature_unit_desc);
+	}
+
+	if (FUOUT_EN(opts) || FUIN_EN(opts)) {
+		f_audio_ss_desc[i++] = USBDHDR(&ac_int_ep_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&ac_ss_int_ep_comp);
+	}
+
+	if (EPOUT_EN(opts)) {
+		f_audio_ss_desc[i++] = USBDHDR(&as_out_interface_alt_0_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_out_interface_alt_1_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_out_header_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_out_type_i_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_out_ep_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_ss_ep_comp);
+		f_audio_ss_desc[i++] = USBDHDR(&as_iso_out_desc);
+	}
+	if (EPIN_EN(opts)) {
+		f_audio_ss_desc[i++] = USBDHDR(&as_in_interface_alt_0_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_in_interface_alt_1_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_in_header_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_in_type_i_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_in_ep_desc);
+		f_audio_ss_desc[i++] = USBDHDR(&as_ss_ep_comp);
+		f_audio_ss_desc[i++] = USBDHDR(&as_iso_in_desc);
+	}
+	f_audio_ss_desc[i] = NULL;
+}
+#endif
+
 static void setup_descriptor(struct f_uac1_opts *opts)
 {
 	/* patch descriptors */
@@ -1080,6 +1205,9 @@ static void setup_descriptor(struct f_uac1_opts *opts)
 	}
 
 	i = 0;
+#ifdef CONFIG_ARCH_BSP
+	f_audio_desc[i++] = USBDHDR(&uac_iad);
+#endif
 	f_audio_desc[i++] = USBDHDR(&ac_interface_desc);
 	f_audio_desc[i++] = USBDHDR(ac_header_desc);
 
@@ -1117,6 +1245,9 @@ static void setup_descriptor(struct f_uac1_opts *opts)
 		f_audio_desc[i++] = USBDHDR(&as_iso_in_desc);
 	}
 	f_audio_desc[i] = NULL;
+#ifdef CONFIG_ARCH_BSP
+	build_audio_ss_desc(opts);
+#endif
 }
 
 static int f_audio_validate_opts(struct g_audio *audio, struct device *dev)
@@ -1217,6 +1348,9 @@ static int f_audio_bind(struct usb_configuration *c, struct usb_function *f)
 		}
 	}
 
+#ifdef CONFIG_ARCH_BSP
+	uac_iad.iFunction = us[STR_AC_IF].id;
+#endif
 	ac_interface_desc.iInterface = us[STR_AC_IF].id;
 	usb_out_it_desc.iTerminal = us[STR_USB_OUT_IT].id;
 	usb_out_it_desc.iChannelNames = us[STR_USB_OUT_IT_CH_NAMES].id;
@@ -1302,6 +1436,9 @@ static int f_audio_bind(struct usb_configuration *c, struct usb_function *f)
 	status = usb_interface_id(c, f);
 	if (status < 0)
 		goto err_free_fu;
+#ifdef CONFIG_ARCH_BSP
+	uac_iad.bFirstInterface = status;
+#endif
 	ac_interface_desc.bInterfaceNumber = status;
 	uac1->ac_intf = status;
 	uac1->ac_alt = 0;
@@ -1367,8 +1504,12 @@ static int f_audio_bind(struct usb_configuration *c, struct usb_function *f)
 	setup_descriptor(audio_opts);
 
 	/* copy descriptors, and track endpoint copies */
+#ifdef CONFIG_ARCH_BSP
+	status = usb_assign_descriptors(f, f_audio_desc, f_audio_desc, f_audio_ss_desc, NULL);
+#else
 	status = usb_assign_descriptors(f, f_audio_desc, f_audio_desc, NULL,
 					NULL);
+#endif
 	if (status)
 		goto err_free_fu;
 

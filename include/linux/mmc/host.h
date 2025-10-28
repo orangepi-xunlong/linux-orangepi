@@ -218,6 +218,7 @@ struct mmc_host_ops {
 
 	/* Initialize an SD express card, mandatory for MMC_CAP2_SD_EXP. */
 	int	(*init_sd_express)(struct mmc_host *host, struct mmc_ios *ios);
+	int	(*card_info_save)(struct mmc_host *host);
 };
 
 struct mmc_cqe_ops {
@@ -477,6 +478,10 @@ struct mmc_host {
 
 	struct delayed_work	detect;
 	int			detect_change;	/* card detect flag */
+	u32         card_status;
+#define MMC_CARD_UNINIT     0
+#define MMC_CARD_INIT       1
+#define MMC_CARD_INIT_FAIL  2
 	struct mmc_slot		slot;
 
 	const struct mmc_bus_ops *bus_ops;	/* current bus driver */

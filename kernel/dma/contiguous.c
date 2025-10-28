@@ -215,6 +215,11 @@ static inline void __init dma_numa_cma_reserve(void)
  * has been activated and all other subsystems have already allocated/reserved
  * memory.
  */
+ #if defined(CONFIG_ARCH_BSP) && defined(CONFIG_VENDOR_CMA)
+#ifdef CONFIG_64BIT
+extern __init int declare_heap_memory(void);
+#endif
+#endif
 void __init dma_contiguous_reserve(phys_addr_t limit)
 {
 	phys_addr_t selected_size = 0;
@@ -225,6 +230,12 @@ void __init dma_contiguous_reserve(phys_addr_t limit)
 	dma_numa_cma_reserve();
 
 	pr_debug("%s(limit %08lx)\n", __func__, (unsigned long)limit);
+
+#if defined(CONFIG_ARCH_BSP) && defined(CONFIG_VENDOR_CMA)
+#ifdef CONFIG_64BIT
+	declare_heap_memory();
+#endif
+#endif
 
 	if (size_cmdline != -1) {
 		selected_size = size_cmdline;
@@ -316,6 +327,10 @@ struct page *dma_alloc_from_contiguous(struct device *dev, size_t count,
 	return cma_alloc(dev_get_cma_area(dev), count, align, no_warn);
 }
 
+#ifdef CONFIG_ARCH_BSP
+EXPORT_SYMBOL(dma_alloc_from_contiguous);
+#endif
+
 /**
  * dma_release_from_contiguous() - release allocated pages
  * @dev:   Pointer to device for which the pages were allocated.
@@ -331,6 +346,10 @@ bool dma_release_from_contiguous(struct device *dev, struct page *pages,
 {
 	return cma_release(dev_get_cma_area(dev), pages, count);
 }
+
+#ifdef CONFIG_ARCH_BSP
+EXPORT_SYMBOL(dma_release_from_contiguous);
+#endif
 
 static struct page *cma_alloc_aligned(struct cma *cma, size_t size, gfp_t gfp)
 {

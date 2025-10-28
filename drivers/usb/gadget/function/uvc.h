@@ -100,6 +100,12 @@ struct uvc_video {
 
 	unsigned int uvc_num_requests;
 
+#ifdef CONFIG_ARCH_BSP
+	unsigned int num_sgs;
+	__u8 *sg_buf;
+	volatile bool is_streaming;
+#endif
+
 	/* Requests */
 	unsigned int req_size;
 	struct uvc_request *ureq;

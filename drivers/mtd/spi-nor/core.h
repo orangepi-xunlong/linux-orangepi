@@ -540,9 +540,37 @@ struct flash_info {
 
 	u8 mfr_flags;
 
+#ifdef CONFIG_ARCH_BSP
+	const struct spi_nor_flash_parameter *params;
+	u32 clkrate;
+#endif /*CONFIG_ARCH_BSP*/
 	const struct spi_nor_otp_organization otp_org;
 	const struct spi_nor_fixups *fixups;
 };
+
+#ifdef CONFIG_ARCH_BSP
+
+#define JEDEC_MFR(info)	((info)->id[0])
+
+#define SNOR_RD_MODES			\
+	(SNOR_HWCAPS_READ |			\
+	 SNOR_HWCAPS_READ_FAST |			\
+	 SNOR_HWCAPS_READ_1_1_2 |			\
+	 SNOR_HWCAPS_READ_1_2_2 |			\
+	 SNOR_HWCAPS_READ_1_1_4 |			\
+	 SNOR_HWCAPS_READ_1_4_4)
+
+#define SNOR_WR_MODES			\
+	(SNOR_HWCAPS_PP |			\
+	 SNOR_HWCAPS_PP_1_1_4)
+
+#define PARAMS(_name) .params = &_name##_params
+
+/* Different from spi-max-frequency in DTS, the clk here stands for the clock
+ * rate on SPI interface, it is half of the FMC CRG configuration */
+#define CLK_MHZ_2X(clk)  .clkrate = (clk * 2000000),
+#define SPI_NOR_IDS_VER     "1.2"
+#endif /*CONFIG_ARCH_BSP*/
 
 #define SPI_NOR_ID_2ITEMS(_id) ((_id) >> 8) & 0xff, (_id) & 0xff
 #define SPI_NOR_ID_3ITEMS(_id) ((_id) >> 16) & 0xff, SPI_NOR_ID_2ITEMS(_id)

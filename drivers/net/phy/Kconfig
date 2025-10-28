@@ -411,6 +411,13 @@ config XILINX_GMII2RGMII
 
 endif # PHYLIB
 
+config MDIO_BSP_GEMAC
+	tristate "Vendor GEMAC MDIO bus controller"
+	depends on HAS_IOMEM && OF_MDIO
+	help
+	This module provides a driver for the MDIO busses found in the
+	Vendor SoC that have an Gigabit Ethernet MAC.
+
 config MICREL_KS8995MA
 	tristate "Micrel KS8995MA 5-ports 10/100 managed Ethernet switch"
 	depends on SPI

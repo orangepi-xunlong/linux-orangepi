@@ -1,0 +1,15 @@
+config COMMON_CLK_SS928V100
+	tristate "SS928V100 Clock Driver"
+	depends on ARCH_SS928V100 || ARCH_SS927V100 || COMPILE_TEST
+	select RESET_BSP
+	default ARCH_BSP
+	help
+	  Build the clock driver for ss928v100.
+	  
+config RESET_BSP
+	bool "Vendor Reset Controller Driver"
+	depends on ARCH_BSP || COMPILE_TEST || ARCH_BSP
+	select RESET_CONTROLLER
+	help
+	  Build reset controller driver for Vendor device chipsets.
+

@@ -15,6 +15,9 @@
 #include <linux/videodev2.h>
 #include <linux/vmalloc.h>
 #include <linux/wait.h>
+#ifdef CONFIG_ARCH_BSP
+#include <linux/securec.h>
+#endif
 
 #include <media/v4l2-dev.h>
 #include <media/v4l2-event.h>
@@ -39,6 +42,16 @@ static const struct uvc_format_desc *to_uvc_format(struct uvcg_format *uformat)
 			return ERR_PTR(-EINVAL);
 
 		memcpy(guid, unc->desc.guidFormat, sizeof(guid));
+#ifdef CONFIG_ARCH_BSP
+	} else if (uformat->type == UVCG_FRAMEBASED) {
+		struct uvcg_framebased *unc;
+
+		unc = to_uvcg_framebased(&uformat->group.cg_item);
+		if (!unc)
+			return ERR_PTR(-EINVAL);
+
+		memcpy_s(guid, sizeof(guid), unc->desc.guidFormat, sizeof(guid));
+#endif
 	}
 
 	format = uvc_format_by_guid(guid);

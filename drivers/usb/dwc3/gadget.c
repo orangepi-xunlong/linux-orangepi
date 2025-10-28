@@ -165,7 +165,11 @@ static void dwc3_ep0_reset_state(struct dwc3 *dwc)
  * if it is point to the link TRB, wrap around to the beginning. The
  * link TRB is always at the last TRB entry.
  */
+#ifdef CONFIG_ARCH_BSP
+static void dwc3_ep_inc_trb(u16 *index)
+#else
 static void dwc3_ep_inc_trb(u8 *index)
+#endif
 {
 	(*index)++;
 	if (*index == (DWC3_TRB_NUM - 1))
@@ -1195,9 +1199,15 @@ static void dwc3_gadget_ep_free_request(struct usb_ep *ep,
  * index is 0, we will wrap backwards, skip the link TRB, and return
  * the one just before that.
  */
+#ifdef CONFIG_ARCH_BSP
+static struct dwc3_trb *dwc3_ep_prev_trb(struct dwc3_ep *dep, u16 index)
+{
+	u16 tmp = index;
+#else
 static struct dwc3_trb *dwc3_ep_prev_trb(struct dwc3_ep *dep, u8 index)
 {
 	u8 tmp = index;
+#endif
 
 	if (!tmp)
 		tmp = DWC3_TRB_NUM - 1;
@@ -1207,7 +1217,11 @@ static struct dwc3_trb *dwc3_ep_prev_trb(struct dwc3_ep *dep, u8 index)
 
 static u32 dwc3_calc_trbs_left(struct dwc3_ep *dep)
 {
+#ifdef CONFIG_ARCH_BSP
+	u16			trbs_left;
+#else
 	u8			trbs_left;
+#endif
 
 	/*
 	 * If the enqueue & dequeue are equal then the TRB ring is either full
@@ -1261,6 +1275,9 @@ static void dwc3_prepare_one_trb(struct dwc3_ep *dep,
 	struct dwc3		*dwc = dep->dwc;
 	struct usb_gadget	*gadget = dwc->gadget;
 	enum usb_device_speed	speed = gadget->speed;
+#ifdef CONFIG_ARCH_BSP
+	unsigned int chain_skip = 0;
+#endif
 
 	if (use_bounce_buffer)
 		dma = dep->dwc->bounce_addr;
@@ -1289,6 +1306,7 @@ static void dwc3_prepare_one_trb(struct dwc3_ep *dep,
 		break;
 
 	case USB_ENDPOINT_XFER_ISOC:
+#ifndef CONFIG_ARCH_BSP
 		if (!node) {
 			trb->ctrl = DWC3_TRBCTL_ISOCHRONOUS_FIRST;
 
@@ -1330,6 +1348,30 @@ static void dwc3_prepare_one_trb(struct dwc3_ep *dep,
 		} else {
 			trb->ctrl = DWC3_TRBCTL_ISOCHRONOUS;
 		}
+#else
+		if (!node) {
+			trb->ctrl = DWC3_TRBCTL_ISOCHRONOUS_FIRST;
+			if (speed == USB_SPEED_HIGH) {
+				struct usb_ep *ep = &dep->endpoint;
+				unsigned int mult = 0x2;
+				unsigned int maxp = usb_endpoint_maxp(ep->desc);
+
+				if (trb_length <= (0x2 * maxp))
+					mult--;
+
+				if (trb_length <= maxp)
+					mult--;
+
+				trb->size |= DWC3_TRB_SIZE_PCM1(mult);
+				chain_skip = 1;
+			}
+			if (speed == USB_SPEED_SUPER)
+				chain_skip = 1;
+		} else {
+			chain_skip = 1;
+			trb->ctrl = DWC3_TRBCTL_ISOCHRONOUS;
+		}
+#endif
 
 		if (!no_interrupt && !chain)
 			trb->ctrl |= DWC3_TRB_CTRL_ISP_IMI;
@@ -1367,7 +1409,11 @@ static void dwc3_prepare_one_trb(struct dwc3_ep *dep,
 	if ((!no_interrupt && !chain) || must_interrupt)
 		trb->ctrl |= DWC3_TRB_CTRL_IOC;
 
+#ifdef CONFIG_ARCH_BSP
+	if ((!chain_skip) && chain)
+#else
 	if (chain)
+#endif
 		trb->ctrl |= DWC3_TRB_CTRL_CHN;
 	else if (dep->stream_capable && is_last &&
 		 !DWC3_MST_CAPABLE(&dwc->hwparams))
@@ -1435,9 +1481,20 @@ static int dwc3_prepare_last_sg(struct dwc3_ep *dep,
 	req->needs_extra_trb = num_trbs > 1;
 
 	/* Prepare a normal TRB */
+#ifdef CONFIG_ARCH_BSP
+	if (req->direction || req->request.length) {
+		if (usb_endpoint_xfer_isoc(dep->endpoint.desc))
+			dwc3_prepare_one_trb(dep, req, entry_length,
+				req->needs_extra_trb, 0, false, false);
+		else
+			dwc3_prepare_one_trb(dep, req, entry_length,
+				req->needs_extra_trb, node, false, false);
+	}
+#else
 	if (req->direction || req->request.length)
 		dwc3_prepare_one_trb(dep, req, entry_length,
 				req->needs_extra_trb, node, false, false);
+#endif
 
 	/* Prepare extra TRBs for ZLP and MPS OUT transfer alignment */
 	if ((!req->direction && !req->request.length) || req->needs_extra_trb)
@@ -1515,8 +1572,17 @@ static int dwc3_prepare_trbs_sg(struct dwc3_ep *dep,
 				}
 			}
 
+#ifdef CONFIG_ARCH_BSP
+			if (usb_endpoint_xfer_isoc(dep->endpoint.desc))
+				dwc3_prepare_one_trb(dep, req, trb_length, 1, 0, false,
+					must_interrupt);
+			else
+				dwc3_prepare_one_trb(dep, req, trb_length, 1, i, false,
+					must_interrupt);
+#else
 			dwc3_prepare_one_trb(dep, req, trb_length, 1, i, false,
 					must_interrupt);
+#endif
 		}
 
 		/*
@@ -1641,6 +1707,23 @@ static int dwc3_prepare_trbs(struct dwc3_ep *dep)
 
 static void dwc3_gadget_ep_cleanup_cancelled_requests(struct dwc3_ep *dep);
 
+#ifdef CONFIG_ARCH_BSP
+#define DWC3_EVENT_PRAM_MAX_SOFFN   0x3fff
+static int __dwc3_gadget_get_frame(struct dwc3 *dwc);
+
+static bool __dwc3_gadget_target_frame_elapsed(struct dwc3_ep *dep)
+{
+	u16 cframe =  __dwc3_gadget_get_frame(dep->dwc);
+	u16 eframe = dep->frame_number & DWC3_EVENT_PRAM_MAX_SOFFN;
+
+	if (eframe == cframe)
+		return true;
+
+	return (((eframe - cframe) & DWC3_EVENT_PRAM_MAX_SOFFN)
+		> DWC3_EVENT_PRAM_MAX_SOFFN / 0x2); // we use half of DWC3_EVENT_PRAM_MAX_SOFFN for calc, so divided by 2
+}
+#endif
+
 static int __dwc3_gadget_kick_transfer(struct dwc3_ep *dep)
 {
 	struct dwc3_gadget_ep_cmd_params params;
@@ -1678,6 +1761,14 @@ static int __dwc3_gadget_kick_transfer(struct dwc3_ep *dep)
 	if (starting) {
 		params.param0 = upper_32_bits(req->trb_dma);
 		params.param1 = lower_32_bits(req->trb_dma);
+#ifdef CONFIG_ARCH_BSP
+		if (usb_endpoint_xfer_isoc(dep->endpoint.desc)) {
+			while (__dwc3_gadget_target_frame_elapsed(dep))
+				dep->frame_number = DWC3_ALIGN_FRAME(dep, 1);
+
+			dep->frame_number = DWC3_ALIGN_FRAME(dep, 1);
+		}
+#endif
 		cmd = DWC3_DEPCMD_STARTTRANSFER;
 
 		if (dep->stream_capable)
@@ -2002,6 +2093,29 @@ static int __dwc3_gadget_ep_queue(struct dwc3_ep *dep, struct dwc3_request *req)
 	 * Without this trick, we are very, very likely gonna get Bus Expiry
 	 * errors which will force us issue EndTransfer command.
 	 */
+#ifdef CONFIG_ARCH_BSP
+	if (usb_endpoint_xfer_isoc(dep->endpoint.desc)) {
+		if (!(dep->flags & DWC3_EP_PENDING_REQUEST) &&
+				!(dep->flags & DWC3_EP_TRANSFER_STARTED)) {
+			return 0;
+		}
+
+		if (req->request.num_sgs) { // UVC
+			if (dep->resource_index && list_empty(&dep->started_list)) {
+				dwc3_stop_active_transfer(dep, true, true);
+				return 0;
+			}
+		}
+
+		if (!(dep->flags & DWC3_EP_TRANSFER_STARTED)) {
+			if ((dep->flags & DWC3_EP_PENDING_REQUEST)) {
+				return __dwc3_gadget_start_isoc(dep);
+			}
+		}
+		if (req->request.num_sgs)
+			return 0;
+	}
+#else
 	if (usb_endpoint_xfer_isoc(dep->endpoint.desc)) {
 		if (!(dep->flags & DWC3_EP_TRANSFER_STARTED)) {
 			if ((dep->flags & DWC3_EP_PENDING_REQUEST))
@@ -2010,6 +2124,7 @@ static int __dwc3_gadget_ep_queue(struct dwc3_ep *dep, struct dwc3_request *req)
 			return 0;
 		}
 	}
+#endif
 
 	__dwc3_gadget_kick_transfer(dep);
 

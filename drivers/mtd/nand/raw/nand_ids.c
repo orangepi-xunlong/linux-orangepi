@@ -195,6 +195,9 @@ static const struct nand_manufacturer_desc nand_manufacturer_descs[] = {
 	{NAND_MFR_STMICRO, "ST Micro"},
 	{NAND_MFR_TOSHIBA, "Toshiba", &toshiba_nand_manuf_ops},
 	{NAND_MFR_WINBOND, "Winbond"},
+#ifdef CONFIG_ARCH_BSP
+	{NAND_MFR_ALL_FLASH,	"All-flash"},
+#endif
 };
 
 /**

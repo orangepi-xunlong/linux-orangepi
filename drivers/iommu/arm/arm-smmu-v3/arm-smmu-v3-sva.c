@@ -392,6 +392,7 @@ bool arm_smmu_sva_supported(struct arm_smmu_device *smmu)
 	unsigned long reg, fld;
 	unsigned long oas;
 	unsigned long asid_bits;
+#ifndef CONFIG_VENDOR_NPU
 	u32 feat_mask = ARM_SMMU_FEAT_COHERENCY;
 
 	if (vabits_actual == 52)
@@ -399,7 +400,7 @@ bool arm_smmu_sva_supported(struct arm_smmu_device *smmu)
 
 	if ((smmu->features & feat_mask) != feat_mask)
 		return false;
-
+#endif
 	if (!(smmu->pgsize_bitmap & PAGE_SIZE))
 		return false;
 
@@ -595,3 +596,15 @@ struct iommu_domain *arm_smmu_sva_domain_alloc(void)
 
 	return domain;
 }
+
+#if defined(CONFIG_VENDOR_NPU)
+void arm_smmu_sva_mm_invalidate_range(struct iommu_domain *domain,
+		struct mm_struct *mm, unsigned long start, unsigned long size)
+{
+	unsigned long asid = arm64_mm_context_get(mm);
+	struct arm_smmu_domain *smmu_domain = to_smmu_domain(domain);
+	arm_smmu_tlb_inv_range_asid(start, size, asid,
+			PAGE_SIZE, false, smmu_domain);
+	arm64_mm_context_put(mm);
+}
+#endif

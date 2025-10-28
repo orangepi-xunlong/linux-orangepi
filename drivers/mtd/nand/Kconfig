@@ -6,6 +6,34 @@ config MTD_NAND_CORE
 	tristate
 
 source "drivers/mtd/nand/onenand/Kconfig"
+
+if ARCH_BSP
+config MTD_SPI_NAND_BSP
+    tristate "Support for SPI NAND controller on Vendor SoCs"
+    depends on MTD_RAW_NAND
+    help
+      Enables support for the SPI NAND device drivers.
+
+config BSP_NAND_ECC_STATUS_REPORT
+	tristate "Report the ecc status to MTD for Nand Driver"
+	depends on MTD_RAW_NAND && ARCH_BSP
+	default n
+	help
+	  Flash Memory Controller reports the ecc status include ECC error
+	  and ECC corrected to MTD to monitor the aging of devices.
+
+config BSP_NAND_FS_MAY_NO_YAFFS2
+    bool "Remove the restraintion of 16bit ecc type on yaffs2 to Vendor"
+	depends on MFD_BSP_FMC
+    default n
+    help
+      The ecc type: 16bit is limited by the Vendor flash memory controller,
+      as the yaffs2 tag of rootfs limits the min size of CTRL len is 28.
+
+source "drivers/mtd/nand/fmc100/Kconfig"
+source "drivers/mtd/nand/fmc100_nand/Kconfig"
+endif
+
 source "drivers/mtd/nand/raw/Kconfig"
 source "drivers/mtd/nand/spi/Kconfig"
 

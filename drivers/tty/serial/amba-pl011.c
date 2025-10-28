@@ -42,6 +42,10 @@
 #include <linux/io.h>
 #include <linux/acpi.h>
 
+#ifdef CONFIG_ARCH_BSP
+#include <linux/reset.h>
+#endif
+
 #define UART_NR			14
 
 #define SERIAL_AMBA_MAJOR	204
@@ -52,6 +56,8 @@
 
 #define UART_DR_ERROR		(UART011_DR_OE|UART011_DR_BE|UART011_DR_PE|UART011_DR_FE)
 #define UART_DUMMY_DR_RX	(1 << 16)
+
+#define PL011_DMA_BUFFER_SIZE (PAGE_SIZE * 4)
 
 enum {
 	REG_DR,
@@ -2794,6 +2800,19 @@ static const struct serial_rs485 pl011_rs485_supported = {
 	.delay_rts_after_send = 1,
 };
 
+#ifdef CONFIG_ARCH_BSP
+static void try_deassert_uart_reset(struct amba_device *adev)
+{
+	struct reset_control *uart_rst = NULL;
+	uart_rst = devm_reset_control_get(&adev->dev, "bsp_uart_rst");
+	if (IS_ERR_OR_NULL(uart_rst))
+		return;
+	/* deassert reset if "resets" property is set */
+	dev_info(&adev->dev, "deassert reset\n");
+	reset_control_deassert(uart_rst);
+}
+#endif
+
 static int pl011_probe(struct amba_device *dev, const struct amba_id *id)
 {
 	struct uart_amba_port *uap;
@@ -2822,6 +2841,10 @@ static int pl011_probe(struct amba_device *dev, const struct amba_id *id)
 	uap->port.ops = &amba_pl011_pops;
 	uap->port.rs485_config = pl011_rs485_config;
 	uap->port.rs485_supported = pl011_rs485_supported;
+
+#ifdef CONFIG_ARCH_BSP
+	try_deassert_uart_reset(dev);
+#endif
 	snprintf(uap->type, sizeof(uap->type), "PL011 rev%u", amba_rev(dev));
 
 	if (device_property_read_u32(&dev->dev, "reg-io-width", &val) == 0) {

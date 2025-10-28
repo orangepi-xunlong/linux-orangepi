@@ -153,6 +153,32 @@ config ARCH_KEEMBAY
 	help
 	  This enables support for Intel Movidius SoC code-named Keem Bay.
 
+config ARCH_BSP
+	bool "Vendor SoC Family"
+	select ARM_TIMER_SP804
+	select PINCTRL
+	help
+	  This enables support for Vendor ARMv8 SoC family
+ 
+ 
+config ARCH_SS928V100
+    bool "Vendor ss928v100 family"
+    depends on ARCH_BSP
+	select ARM_TIMER_SP804
+	select HISILICON_IRQ_MBIGEN if PCI
+	select PINCTRL
+        help
+          Support for Vendor SS928V100 Soc family
+
+config ARCH_SS927V100
+    bool "Vendor ss927v100 family"
+    depends on ARCH_BSP
+	select ARM_TIMER_SP804
+	select HISILICON_IRQ_MBIGEN if PCI
+	select PINCTRL
+	help
+	  Support for Vendor SS927V100 Soc family
+		  
 config ARCH_MEDIATEK
 	bool "MediaTek SoC Family"
 	select ARM_GIC

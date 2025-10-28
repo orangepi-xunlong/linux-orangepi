@@ -236,11 +236,14 @@ source "drivers/interconnect/Kconfig"
 source "drivers/counter/Kconfig"
 
 source "drivers/most/Kconfig"
+source "drivers/edmac/Kconfig"
 
 source "drivers/peci/Kconfig"
 
 source "drivers/hte/Kconfig"
 
 source "drivers/cdx/Kconfig"
+
+source "drivers/vendor/Kconfig"
 
 endmenu

@@ -26,8 +26,14 @@ obj-$(CONFIG_MTD_SWAP)		+= mtdswap.o
 nftl-objs		:= nftlcore.o nftlmount.o
 inftl-objs		:= inftlcore.o inftlmount.o
 
+ifdef CONFIG_ARCH_BSP
+obj-$(CONFIG_MTD_SPI_NOR)	+= spi-nor/
+obj-y		+= chips/ lpddr/ maps/ devices/ nand/ tests/
+else
 obj-y		+= chips/ lpddr/ maps/ devices/ nand/ tests/
 
+obj-$(CONFIG_MTD_SPI_NOR)	+= spi-nor/
+endif
 obj-$(CONFIG_MTD_SPI_NOR)	+= spi-nor/
 obj-$(CONFIG_MTD_UBI)		+= ubi/
 obj-$(CONFIG_MTD_HYPERBUS)	+= hyperbus/

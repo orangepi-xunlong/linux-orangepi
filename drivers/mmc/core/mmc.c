@@ -18,6 +18,7 @@
 #include <linux/mmc/host.h>
 #include <linux/mmc/card.h>
 #include <linux/mmc/mmc.h>
+#include <linux/securec.h>
 
 #include "core.h"
 #include "card.h"
@@ -1433,6 +1434,9 @@ static int mmc_select_hs400es(struct mmc_card *card)
 
 	/* Set host controller to HS400 timing and frequency */
 	mmc_set_timing(host, MMC_TIMING_MMC_HS400);
+#if defined(CONFIG_MMC_SDHCI_NEBULA) || (defined(MODULE) && defined(CONFIG_MMC_SDHCI_BSP_MODULE))
+	mmc_set_bus_speed(card);
+#endif
 
 	/* Controller enable enhanced strobe function */
 	host->ios.enhanced_strobe = true;
@@ -1542,7 +1546,7 @@ static int mmc_select_timing(struct mmc_card *card)
 	if (!mmc_can_ext_csd(card))
 		goto bus_speed;
 
-	if (card->mmc_avail_type & EXT_CSD_CARD_TYPE_HS400ES) {
+	if ((card->mmc_avail_type & EXT_CSD_CARD_TYPE_HS400ES) && (card->host->caps & MMC_CAP_8_BIT_DATA)) {
 		err = mmc_select_hs400es(card);
 		goto out;
 	}
@@ -1591,6 +1595,292 @@ static int mmc_hs200_tuning(struct mmc_card *card)
 	return mmc_execute_tuning(card);
 }
 
+#ifdef CONFIG_MMC_QUICKBOOT
+#include "../../vendor/mmc/adapter/nebula_quick.h"
+static const struct mmc_bus_ops mmc_ops;
+/*
+ * Handle the detection and initialisation of a card.
+ *
+ * In the case of a resume, "oldcard" will contain the card
+ * we're trying to reinitialise.
+ */
+int mmc_quick_init_card(struct mmc_host *host, u32 ocr,
+	struct mmc_card *oldcard)
+{
+	struct mmc_card *card;
+	int err = 0;
+
+	mmc_claim_host(host);
+
+	WARN_ON(!host->claimed);
+
+	mmc_attach_bus(host, &mmc_ops);
+	if (host->ocr_avail_mmc)
+		host->ocr_avail = host->ocr_avail_mmc;
+
+	/*
+	 * Allocate card structure.
+	 */
+	card = mmc_alloc_card(host, &mmc_type);
+	if (IS_ERR(card)) {
+		err = PTR_ERR(card);
+		goto err;
+	}
+
+	card->ocr = mmc_select_voltage(host, ocr);
+	card->type = MMC_TYPE_MMC;
+	card->rca = 1;
+	memset_s(card->raw_cid, sizeof(card->raw_cid), 0x0, sizeof(card->raw_cid));
+	card->raw_cid[0] = MMC_CID_MAGIC;
+
+	/* For quick boot, csd register can not obtain from device,
+	 * should be set to init value.
+	 * mmca_vsn[127:126] = 0x4;   // support CSD_SPEC_VER_4
+	 * taac_ns[119:112] = 0x7F;   // max
+	 * taac_clks[111:104] = 0xFF;
+	 * max_dtr[103:96] = 0x32;    // set to 26MHz
+	 * cmdclass[95:84] = 0x21B;   // BASIC, BLOCK_READ, BLOCK_WRITE, ERASE, SWITCH
+	 * capacity[49:47] = 0x7;     // set to max, not used
+	 * read_blkbits[83:80] = 0x9; // Block size is 512B
+	 * read_partial[79] = 0x0;    // not support
+	 * write_misalign[78] = 0x0;  // not support
+	 * read_misalign[77] = 0x0;   // not support
+	 * dsr_imp[76] = 0x0;         // not support
+	 * capacity[73:62] = 0xFFF;   // set to max, not used
+	 * r2w_factor[28:26] = 0x7;
+	 * write_blkbits[25:22] = 0x9; // Block size is 512B
+	 * write_partial[21] = 0x0;    // not support
+	 */
+	card->raw_csd[0] = 0xD0FFFF32;
+	card->raw_csd[1] = 0x435903FF;
+	card->raw_csd[2] = 0xC0038000;
+	card->raw_csd[3] = 0x1E400000;
+
+	err = mmc_decode_csd(card);
+	if (err) {
+		pr_err("%s: decode csd failed(%d)\n", mmc_hostname(card->host), err);
+		goto free_card;
+	}
+
+	/* Read extended CSD. */
+	err = mmc_read_ext_csd(card);
+	if (err) {
+		pr_err("%s: read ext csd failed(%d)\n", mmc_hostname(card->host), err);
+		goto free_card;
+	}
+
+	/*
+	 * If doing byte addressing, check if required to do sector
+	 * addressing.  Handle the case of <2GB cards needing sector
+	 * addressing.  See section 8.1 JEDEC Standard JED84-A441;
+	 * ocr register has bit 30 set for sector addressing.
+	 */
+	if (ocr & BIT(30))
+		mmc_card_set_blockaddr(card);
+
+	/* Erase size depends on CSD and Extended CSD */
+	mmc_set_erase_size(card);
+
+	/* Enable ERASE_GRP_DEF. This bit is lost after a reset or power off. */
+	if (card->ext_csd.rev >= 3) { /* 3: revision */
+		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+				 EXT_CSD_ERASE_GROUP_DEF, 1,
+				 card->ext_csd.generic_cmd6_time);
+
+		if (err && err != -EBADMSG)
+			goto free_card;
+
+		if (err != -EBADMSG) {
+			err = 0;
+			/*
+			 * Just disable enhanced area off & sz
+			 * will try to enable ERASE_GROUP_DEF
+			 * during next time reinit
+			 */
+			card->ext_csd.enhanced_area_offset = -EINVAL;
+			card->ext_csd.enhanced_area_size = -EINVAL;
+		} else {
+			card->ext_csd.erase_group_def = 1;
+			/*
+			 * enable ERASE_GRP_DEF successfully.
+			 * This will affect the erase size, so
+			 * here need to reset erase size
+			 */
+			mmc_set_erase_size(card);
+		}
+	}
+
+	/*
+	 * Ensure eMMC user default partition is enabled
+	 */
+	if (card->ext_csd.part_config & EXT_CSD_PART_CONFIG_ACC_MASK) {
+		card->ext_csd.part_config &= ~EXT_CSD_PART_CONFIG_ACC_MASK;
+		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL, EXT_CSD_PART_CONFIG,
+				 card->ext_csd.part_config,
+				 card->ext_csd.part_time);
+		if (err && err != -EBADMSG)
+			goto free_card;
+	}
+
+	/*
+	 * Enable power_off_notification byte in the ext_csd register
+	 */
+	if (card->ext_csd.rev >= 6) { /* 6: revision */
+		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+				 EXT_CSD_POWER_OFF_NOTIFICATION,
+				 EXT_CSD_POWER_ON,
+				 card->ext_csd.generic_cmd6_time);
+		if (err && err != -EBADMSG)
+			goto free_card;
+
+		/*
+		 * The err can be -EBADMSG or 0,
+		 * so check for success and update the flag
+		 */
+		if (!err)
+			card->ext_csd.power_off_notification = EXT_CSD_POWER_ON;
+	}
+
+	mmc_set_bus_speed(card);
+
+	/*
+	 * Choose the power class with selected bus interface
+	 */
+	mmc_select_powerclass(card);
+
+	/*
+	 * Enable HPI feature (if supported)
+	 */
+	if (card->ext_csd.hpi) {
+		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+				EXT_CSD_HPI_MGMT, 1,
+				card->ext_csd.generic_cmd6_time);
+		if (err && err != -EBADMSG)
+			goto free_card;
+		if (err) {
+			pr_warn("%s: Enabling HPI failed\n",
+				mmc_hostname(card->host));
+			card->ext_csd.hpi_en = 0;
+			err = 0;
+		} else {
+			card->ext_csd.hpi_en = 1;
+		}
+	}
+
+	/*
+	 * If cache size is higher than 0, this indicates the existence of cache
+	 * and it can be turned on. Note that some eMMCs from Micron has been
+	 * reported to need ~800 ms timeout, while enabling the cache after
+	 * sudden power failure tests. Let's extend the timeout to a minimum of
+	 * DEFAULT_CACHE_EN_TIMEOUT_MS and do it for all cards.
+	 */
+	if (card->ext_csd.cache_size > 0) {
+		unsigned int timeout_ms = MIN_CACHE_EN_TIMEOUT_MS;
+
+		timeout_ms = max(card->ext_csd.generic_cmd6_time, timeout_ms);
+		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+				EXT_CSD_CACHE_CTRL, 1, timeout_ms);
+		if (err && err != -EBADMSG)
+			goto free_card;
+
+		/*
+		 * Only if no error, cache is turned on successfully.
+		 */
+		if (err) {
+			pr_warn("%s: Cache is supported, but failed to turn on (%d)\n",
+				mmc_hostname(card->host), err);
+			card->ext_csd.cache_ctrl = 0;
+			err = 0;
+		} else {
+			card->ext_csd.cache_ctrl = 1;
+		}
+	}
+
+	/*
+	 * Enable Command Queue if supported. Note that Packed Commands cannot
+	 * be used with Command Queue.
+	 */
+	card->ext_csd.cmdq_en = false;
+	if (card->ext_csd.cmdq_support && (host->caps2 & MMC_CAP2_CQE)) {
+		err = mmc_cmdq_enable(card);
+		if (err && err != -EBADMSG)
+			goto free_card;
+		if (err) {
+			pr_warn("%s: Enabling CMDQ failed\n",
+				mmc_hostname(card->host));
+			card->ext_csd.cmdq_support = false;
+			card->ext_csd.cmdq_depth = 0;
+			err = 0;
+		}
+	}
+	/*
+	 * In some cases (e.g. RPMB or mmc_test), the Command Queue must be
+	 * disabled for a time, so a flag is needed to indicate to re-enable the
+	 * Command Queue.
+	 */
+	card->reenable_cmdq = card->ext_csd.cmdq_en;
+
+	if (card->ext_csd.cmdq_en && !host->cqe_enabled) {
+		err = host->cqe_ops->cqe_enable(host, card);
+		if (err) {
+			pr_err("%s: Failed to enable CQE, error %d\n",
+				mmc_hostname(host), err);
+		} else {
+			host->cqe_enabled = true;
+			pr_info("%s: Command Queue Engine enabled\n",
+				mmc_hostname(host));
+		}
+	}
+
+	if ((host->caps2 & MMC_CAP2_AVOID_3_3V) &&
+	    (host->ios.signal_voltage == MMC_SIGNAL_VOLTAGE_330)) {
+		pr_err("%s: Host failed to negotiate down from 3.3V\n",
+			mmc_hostname(host));
+		err = -EINVAL;
+		goto free_card;
+	}
+
+	if (!oldcard)
+		host->card = card;
+
+	/* detect card alive */
+	if (host->bus_ops->alive(host)) {
+		pr_info("%s: card seems dead!\n", mmc_hostname(host));
+		err = -EINVAL;
+		goto free_card;
+	}
+
+	mmc_release_host(host);
+
+	err = mmc_add_card(host->card);
+	if (err) {
+		pr_err("%s: mmc add card failed.\n", mmc_hostname(host));
+		mmc_claim_host(host);
+		goto free_card;
+	}
+
+	return 0;
+
+free_card:
+	if (!oldcard)
+		mmc_remove_card(card);
+
+	host->card = NULL;
+
+	mmc_detach_bus(host);
+
+	/* here only set power mode to MMC_POWER_OFF */
+	host->ios.power_mode = MMC_POWER_OFF;
+
+	pr_err("%s: error %d whilst quick initialising MMC card\n",
+		mmc_hostname(host), err);
+err:
+	mmc_release_host(host);
+	return err;
+}
+EXPORT_SYMBOL(mmc_quick_init_card);
+#endif
+
 /*
  * Handle the detection and initialisation of a card.
  *
@@ -1604,6 +1894,13 @@ static int mmc_init_card(struct mmc_host *host, u32 ocr,
 	int err;
 	u32 cid[4];
 	u32 rocr;
+
+#ifdef CONFIG_MMC_QUICKBOOT
+		/* Call here should clear sleep mode */
+		if (mmc_is_fast_boot(mmc_priv(host)) == QUICK_BOOT_WARM) {
+			mmc_set_cur_mode(mmc_priv(host), INIT_MODE);
+		}
+#endif
 
 	WARN_ON(!host->claimed);
 
@@ -1642,6 +1939,13 @@ static int mmc_init_card(struct mmc_host *host, u32 ocr,
 		goto err;
 
 	if (oldcard) {
+#ifdef CONFIG_MMC_QUICKBOOT
+		/* Fastboot emmc cid is null, next just init only */
+		if ((mmc_is_fast_boot(mmc_priv(host)) != QUICK_BOOT_DIS) && \
+		    (oldcard->raw_cid[0] == MMC_CID_MAGIC)) {
+			memcpy_s(oldcard->raw_cid, sizeof(card->raw_cid), cid, sizeof(card->raw_cid));
+		}
+#endif
 		if (memcmp(cid, oldcard->raw_cid, sizeof(cid)) != 0) {
 			pr_debug("%s: Perhaps the card was replaced\n",
 				mmc_hostname(host));
@@ -1935,6 +2239,10 @@ static int mmc_init_card(struct mmc_host *host, u32 ocr,
 
 	if (!oldcard)
 		host->card = card;
+
+#ifdef CONFIG_MMC_QUICKBOOT
+	mmc_save_parameters(host);
+#endif
 
 	return 0;
 

@@ -156,4 +156,8 @@ obj-$(CONFIG_SCx200_ACB)	+= scx200_acb.o
 obj-$(CONFIG_I2C_FSI)		+= i2c-fsi.o
 obj-$(CONFIG_I2C_VIRTIO)	+= i2c-virtio.o
 
+ifdef CONFIG_ARCH_BSP
+obj-$(CONFIG_I2C_BSP)		+= i2c-bsp.o
+endif
+
 ccflags-$(CONFIG_I2C_DEBUG_BUS) := -DDEBUG

@@ -346,6 +346,10 @@ struct iommu_domain_ops {
 			      struct iommu_iotlb_gather *iotlb_gather);
 
 	void (*flush_iotlb_all)(struct iommu_domain *domain);
+#if defined(CONFIG_VENDOR_NPU)
+	void (*inv_iotlb_range)(struct iommu_domain *domain,
+			struct mm_struct *mm, unsigned long start, unsigned long size);
+#endif
 	void (*iotlb_sync_map)(struct iommu_domain *domain, unsigned long iova,
 			       size_t size);
 	void (*iotlb_sync)(struct iommu_domain *domain,

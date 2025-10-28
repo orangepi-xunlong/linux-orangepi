@@ -59,6 +59,10 @@ enum {
 struct pwm_state {
 	u64 period;
 	u64 duty_cycle;
+#ifdef CONFIG_ARCH_BSP
+	u64 duty_cycle1;
+	u64 duty_cycle2;
+#endif
 	enum pwm_polarity polarity;
 	bool enabled;
 	bool usage_power;

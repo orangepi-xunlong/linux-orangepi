@@ -695,7 +695,11 @@ struct dwc3_event_buffer {
 #define DWC3_EP_DIRECTION_TX	true
 #define DWC3_EP_DIRECTION_RX	false
 
+#ifdef CONFIG_ARCH_BSP
+#define DWC3_TRB_NUM		4096
+#else
 #define DWC3_TRB_NUM		256
+#endif
 
 /**
  * struct dwc3_ep - device side endpoint representation
@@ -766,8 +770,13 @@ struct dwc3_ep {
 	 * By using u8 types we ensure that our % operator when incrementing
 	 * enqueue and dequeue get optimized away by the compiler.
 	 */
+#ifdef CONFIG_ARCH_BSP
+	u16			trb_enqueue;
+	u16			trb_dequeue;
+#else
 	u8			trb_enqueue;
 	u8			trb_dequeue;
+#endif
 
 	u8			number;
 	u8			type;

@@ -25,6 +25,10 @@
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#ifdef CONFIG_ARCH_BSP
+#include "vendor/vendor_gpio.h"
+#endif
+
 
 #define GPIODIR 0x400
 #define GPIOIS  0x404
@@ -354,11 +358,19 @@ static int pl061_probe(struct amba_device *adev, const struct amba_id *id)
 	girq->parents[0] = irq;
 	girq->default_type = IRQ_TYPE_NONE;
 	girq->handler = handle_bad_irq;
-
+#ifdef CONFIG_ARCH_BSP
+	ret = vendor_gpio_init_clk_and_base(adev, &pl061->gc, pl061->base);
+	if (ret)
+		return ret;
+#endif
 	ret = devm_gpiochip_add_data(dev, &pl061->gc, pl061);
 	if (ret)
 		return ret;
-
+#ifdef CONFIG_ARCH_BSP
+	ret = vendor_gpio_init_irq(adev, &pl061->gc, pl061->base);
+	if (ret)
+		return ret;
+#endif
 	amba_set_drvdata(adev, pl061);
 	dev_info(dev, "PL061 GPIO chip registered\n");
 
