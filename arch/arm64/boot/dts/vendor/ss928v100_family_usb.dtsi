@@ -85,7 +85,7 @@
 			phy-names = "usb2-phy", "usb3-phy";
 			clocks = <&ups_clock PERI_CRG3672_USB30_CTRL1>;
 			clock-names = "ctrl-clk";
-			init_mode="device";
+			init_mode="host";
 			status = "okay";
 			ranges;
 			#address-cells = <2>;
@@ -96,7 +96,7 @@
 				interrupts = <GIC_SPI 121 IRQ_TYPE_LEVEL_HIGH>;
 				interrupt-names = "peripheral";
 				maximum-speed = "super-speed";
-				dr_mode = "otg";
+				dr_mode = "host";
 				usb-role-switch;
 				snps,usb2-lpm-disable;
 				snps,usb2-gadget-lpm-disable;

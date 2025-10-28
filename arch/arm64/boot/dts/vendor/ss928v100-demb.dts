@@ -133,11 +133,11 @@
 };
 
 &uart3 {
-	status = "disabled";
+	status = "okay";
 };
 
 &uart4 {
-	status = "disabled";
+	status = "okay";
 };
 &uart5 {
 	status = "disabled";
@@ -322,8 +322,8 @@
 };
 
 &mdio1 {
-    ethphy1: ethernet-phy@3 {
-        reg = <3>;
+    ethphy1: ethernet-phy@1 {
+        reg = <1>;
     };
 };
 
