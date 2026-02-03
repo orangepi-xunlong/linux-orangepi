@@ -774,6 +774,8 @@ static void dw_hdmi_qp_bridge_atomic_enable(struct drm_bridge *bridge,
 {
 	struct dw_hdmi_qp *hdmi = bridge->driver_private;
 	struct drm_connector_state *conn_state;
+	const struct drm_display_mode *mode;
+	struct drm_crtc_state *crtc_state;
 	struct drm_connector *connector;
 	unsigned int op_mode;
 	int ret;
@@ -783,9 +785,14 @@ static void dw_hdmi_qp_bridge_atomic_enable(struct drm_bridge *bridge,
 		return;
 
 	conn_state = drm_atomic_get_new_connector_state(state, connector);
-	if (WARN_ON(!conn_state))
+	if (WARN_ON(!conn_state || !conn_state->crtc))
 		return;
 
+	crtc_state = drm_atomic_get_new_crtc_state(state, conn_state->crtc);
+	if (WARN_ON(!crtc_state))
+		return;
+
+	mode = &crtc_state->mode;
 	if (connector->display_info.is_hdmi) {
 		ret = drm_connector_hdmi_enable_scrambling(connector, conn_state);
 		if (ret)
@@ -795,10 +802,14 @@ static void dw_hdmi_qp_bridge_atomic_enable(struct drm_bridge *bridge,
 	guard(mutex)(&hdmi->audio_mutex);
 	scoped_guard(mutex, &hdmi->phy.lock) {
 		if (connector->display_info.is_hdmi) {
-			dev_dbg(hdmi->dev, "%s mode=HDMI %s rate=%llu bpc=%u\n", __func__,
+			dev_dbg(hdmi->dev,
+				"%s mode=HDMI:%ux%u@%uHz fmt=%s rate=%llu bpc=%u scramb=%d\n",
+				__func__, mode->hdisplay, mode->vdisplay,
+				drm_mode_vrefresh(mode),
 				drm_hdmi_connector_get_output_format_name(
 					conn_state->hdmi.output_format),
-				conn_state->hdmi.tmds_char_rate, conn_state->hdmi.output_bpc);
+				conn_state->hdmi.tmds_char_rate, conn_state->hdmi.output_bpc,
+				connector->hdmi.scrambler_enabled);
 			op_mode = 0;
 			hdmi->tmds_char_rate = conn_state->hdmi.tmds_char_rate;
 		} else {
