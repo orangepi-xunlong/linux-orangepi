@@ -5,6 +5,7 @@ comment "Rockchip media platform drivers"
 source "drivers/media/platform/rockchip/rga/Kconfig"
 source "drivers/media/platform/rockchip/rkcif/Kconfig"
 source "drivers/media/platform/rockchip/rkisp1/Kconfig"
+source "drivers/media/platform/rockchip/rkisp2/Kconfig"
 source "drivers/media/platform/rockchip/rkvdec/Kconfig"
 source "drivers/media/platform/rockchip/rkvenc/Kconfig"
 
