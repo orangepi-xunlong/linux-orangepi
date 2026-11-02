@@ -293,6 +293,18 @@ static int rtl8211e_phy_fix(struct phy_device *phy_dev)
 static int rtl8211f_phy_fix(struct phy_device *phy_dev)
 {
 	u16 reg;
+	int val;
+
+	printk("%s in\n", __func__);
+	/*switch to extension page 0xd04*/
+	phy_write(phy_dev, 31, 0xd04);
+	/*set led1(yellow) act*/
+	/*set led2(green) link*/
+	val = 0xc160;
+	phy_write(phy_dev, 16, val);
+	val = 0x0;
+	phy_write(phy_dev, 17, val);
+	phy_write(phy_dev, 31, 0x00);
 
 	if (phy_dev->interface != PHY_INTERFACE_MODE_RGMII)
 		return 0;

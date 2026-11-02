@@ -43,6 +43,7 @@
 #include <linux/version.h>
 #include <linux/of_net.h>
 #include <linux/of_mdio.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/clk.h>
 #include <linux/reset.h>
 #include "autoeee/autoeee.h"
@@ -1575,11 +1576,18 @@ static int gmac_of_get_resource(struct platform_device *pdev,
 		return ret;
 	}
 
-	/* only for some chip to fix AXI bus burst and outstanding config */
+	/* only for some chip to fix AXI bus burst and outstanding config.
+	 * SS928V100 的 DTS 只提供两个 reg，该资源按可选处理：缺失时保持 NULL，
+	 * 不能调 devm_ioremap_resource(NULL)，否则每次 probe 都打
+	 * "gmac_v200 10290000.ethernet: invalid resource (null)"。 */
 	res = platform_get_resource(pdev, IORESOURCE_MEM, MEM_AXI_BUS_CFG_IOBASE);
-	priv->axi_bus_cfg_base = devm_ioremap_resource(dev, res);
-	if (IS_ERR(priv->axi_bus_cfg_base))
+	if (res) {
+		priv->axi_bus_cfg_base = devm_ioremap_resource(dev, res);
+		if (IS_ERR(priv->axi_bus_cfg_base))
+			priv->axi_bus_cfg_base = NULL;
+	} else {
 		priv->axi_bus_cfg_base = NULL;
+	}
 
 	priv->port_rst = devm_reset_control_get(dev, GMAC_PORT_RST_NAME);
 	if (IS_ERR(priv->port_rst)) {
@@ -1755,8 +1763,75 @@ static void gmac_set_hw_cap(struct gmac_netdev_local *priv)
 	}
 }
 
+/*
+ * The SoC carries no factory-programmed MAC: with the all-zero
+ * mac-address property in the device tree the driver used to fall back
+ * to eth_hw_addr_random(), which picks a fresh address on every boot
+ * and, while the CRNG is still unseeded early in boot, can even hand
+ * out identical addresses on different boards.  Derive a stable,
+ * board-unique address from the EFUSE unique ID instead (mirrored to
+ * the SYS controller window at 0x11021200 and exposed by the
+ * ss928v100-uid NVMEM driver).
+ */
+#define GMAC_SOC_UID_NVMEM_NAME	"soc-uid"
+#define GMAC_SOC_UID_SIZE	24
+
+static int gmac_soc_uid_mac_addr(struct platform_device *pdev, u8 *addr)
+{
+	u64 hash = 0xcbf29ce484222325ULL;	/* FNV-1a 64-bit basis */
+	u8 uid[GMAC_SOC_UID_SIZE];
+	struct nvmem_device *nvmem;
+	struct resource *res;
+	u64 seed = 0;
+	int i, ret;
+
+	if (!IS_ENABLED(CONFIG_NVMEM_SS928V100_UID))
+		return -ENODEV;
+
+	/* through the "nvmem"/"nvmem-names" phandle: -EPROBE_DEFER while the
+	 * UID device has not probed yet, -ENOENT when the DT has no phandle
+	 * at all (fall back to a random address in that case)
+	 */
+	nvmem = of_nvmem_device_get(pdev->dev.of_node, GMAC_SOC_UID_NVMEM_NAME);
+	if (IS_ERR(nvmem)) {
+		ret = PTR_ERR(nvmem);
+		return ret == -ENOENT ? -ENODEV : ret;
+	}
+
+	ret = nvmem_device_read(nvmem, 0, sizeof(uid), uid);
+	nvmem_device_put(nvmem);
+	if (ret < 0)
+		return ret;
+
+	/* seed with the controller base address so that gmac and gmac1 on
+	 * the same board never derive the same address
+	 */
+	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (res)
+		seed = res->start;
+
+	for (i = 0; i < sizeof(seed); i++) {
+		hash ^= (u8)seed;
+		hash *= 0x100000001b3ULL;	/* FNV-1a 64-bit prime */
+		seed >>= 8;
+	}
+	for (i = 0; i < sizeof(uid); i++) {
+		hash ^= uid[i];
+		hash *= 0x100000001b3ULL;
+	}
+
+	/* top 48 bits of the hash, forced locally administered + unicast */
+	for (i = 0; i < ETH_ALEN; i++)
+		addr[i] = (u8)(hash >> (56 - 8 * i));
+	addr[0] = (addr[0] & 0xfc) | 0x02;
+
+	dev_info(&pdev->dev, "derived stable MAC %pM from SoC unique ID\n", addr);
+
+	return 0;
+}
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
-static void gmac_of_get_macaddr(struct gmac_netdev_local *priv, struct platform_device *pdev)
+static int gmac_of_get_macaddr(struct gmac_netdev_local *priv, struct platform_device *pdev)
 {
 	char mac_addr[64] = {0};
 	struct net_device *ndev = priv->netdev;
@@ -1764,27 +1839,47 @@ static void gmac_of_get_macaddr(struct gmac_netdev_local *priv, struct platform_
 	int ret;
 
 	ret = of_get_mac_address(node, mac_addr);
-	if (ret == 0)
+	if (ret == 0) {
 		ether_addr_copy((u8*)ndev->dev_addr, mac_addr);
-	else
-		eth_hw_addr_random(ndev);
+	} else {
+		ret = gmac_soc_uid_mac_addr(pdev, mac_addr);
+		if (ret == 0)
+			ether_addr_copy((u8*)ndev->dev_addr, mac_addr);
+		else if (ret == -EPROBE_DEFER)
+			return ret;	/* UID NVMEM not probed yet: retry */
+		else
+			eth_hw_addr_random(ndev);
+	}
 
 	gmac_hw_set_mac_addr(priv);
+
+	return 0;
 }
 #else
-static void gmac_of_get_macaddr(struct gmac_netdev_local *priv, struct platform_device *pdev)
+static int gmac_of_get_macaddr(struct gmac_netdev_local *priv, struct platform_device *pdev)
 {
 	const char *mac_addr = NULL;
+	u8 uid_addr[ETH_ALEN];
 	struct net_device *ndev = priv->netdev;
 	struct device_node *node = pdev->dev.of_node;
+	int ret;
 
 	mac_addr = of_get_mac_address(node);
-	if (!IS_ERR_OR_NULL(mac_addr))
+	if (!IS_ERR_OR_NULL(mac_addr)) {
 		ether_addr_copy(ndev->dev_addr, mac_addr);
-	else
-		eth_hw_addr_random(ndev);
+	} else {
+		ret = gmac_soc_uid_mac_addr(pdev, uid_addr);
+		if (ret == 0)
+			ether_addr_copy(ndev->dev_addr, uid_addr);
+		else if (ret == -EPROBE_DEFER)
+			return ret;	/* UID NVMEM not probed yet: retry */
+		else
+			eth_hw_addr_random(ndev);
+	}
 
 	gmac_hw_set_mac_addr(priv);
+
+	return 0;
 }
 #endif
 
@@ -2038,9 +2133,7 @@ static int gmac_of_parse(struct platform_device *pdev, struct gmac_netdev_local 
 	if (ret)
 		return ret;
 
-	gmac_of_get_macaddr(priv, pdev);
-
-	return 0;
+	return gmac_of_get_macaddr(priv, pdev);
 }
 
 static int gmac_register_netdev(struct gmac_netdev_local *priv)
