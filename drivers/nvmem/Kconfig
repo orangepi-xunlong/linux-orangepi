@@ -317,6 +317,19 @@ config NVMEM_SPRD_EFUSE
 	  This driver can also be built as a module. If so, the module
 	  will be called nvmem-sprd-efuse.
 
+config NVMEM_SS928V100_UID
+	tristate "HiSilicon SS928V100 SoC unique ID"
+	depends on ARCH_SS928V100 || COMPILE_TEST
+	help
+	  If you say yes here you get support for the unique ID mirrored
+	  from EFUSE into the SYS controller register window on HiSilicon
+	  SS928V100 SoCs.  It is exposed as a read-only NVMEM device; the
+	  24-byte identifier can be read from
+	  /sys/bus/nvmem/devices/ss928v100-uid0/nvmem.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called nvmem-ss928v100-uid.
+
 config NVMEM_STM32_BSEC_OPTEE_TA
 	def_bool NVMEM_STM32_ROMEM && OPTEE
 	help
