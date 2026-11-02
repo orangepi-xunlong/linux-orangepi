@@ -2435,4 +2435,16 @@ config SENSORS_HP_WMI
 
 endif # ACPI
 
+config SENSORS_SS928V100_TSENSOR
+	tristate "HiSilicon SS928V100 T-Sensor"
+	depends on ARCH_SS928V100 || COMPILE_TEST
+	help
+	  If you say yes here you get support for the on-chip T-Sensor found
+	  on HiSilicon SS928V100 SoCs.  The sensor provides three temperature
+	  channels which are continuously sampled and exposed through the
+	  hwmon interface.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called ss928v100-tsensor.
+
 endif # HWMON
