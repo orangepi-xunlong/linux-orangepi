@@ -26,6 +26,8 @@
 #include <linux/dmi.h>
 #include <linux/pm_runtime.h>
 #include <linux/serdev.h>
+#include <linux/io.h>
+#include <linux/types.h>
 
 #include <net/bluetooth/bluetooth.h>
 #include <net/bluetooth/hci_core.h>
@@ -1627,6 +1629,36 @@ static struct serdev_device_driver bcm_serdev_driver = {
 
 int __init bcm_init(void)
 {
+	//void __iomem *iomux_reg0;
+	//void __iomem *iomux_reg1;
+	//void __iomem *iomux_reg2;
+	//void __iomem *iomux_reg3;
+	//void __iomem *iomux_reg4;
+	//void __iomem *iomux_reg5;
+	//void __iomem *iomux_reg6;
+
+	//iomux_reg0 = ioremap(0x102f0060, 4);
+	//iomux_reg1 = ioremap(0x102f0064, 4);
+	//iomux_reg2 = ioremap(0x102f0068, 4);
+	//iomux_reg3 = ioremap(0x102f006c, 4);
+
+	//iomux_reg4 = ioremap(0x102f00cc, 4);
+	//iomux_reg5 = ioremap(0x102f00d0, 4);
+	//iomux_reg6 = ioremap(0x102f00d4, 4);
+
+	//if (!iomux_reg0 || !iomux_reg1 || !iomux_reg2 || !iomux_reg3 || !iomux_reg4 || !iomux_reg5 || !iomux_reg6) {
+	//	pr_err("Failed to ioremap IOMUX registers\n");
+	//}
+
+	//iowrite32(0x11f1, iomux_reg0);
+	//iowrite32(0x11f1, iomux_reg1);
+	//iowrite32(0x11f1, iomux_reg2);
+	//iowrite32(0x11f1, iomux_reg3);
+
+	//iowrite32(0x12f0, iomux_reg4);
+	//iowrite32(0x12f0, iomux_reg5);
+	//iowrite32(0x12f0, iomux_reg6);
+
 	/* For now, we need to keep both platform device
 	 * driver (ACPI generated) and serdev driver (DT).
 	 */

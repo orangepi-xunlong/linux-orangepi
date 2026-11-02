@@ -597,7 +597,7 @@ struct UVC_FRAME_MJPEG(n) {				\
 	__le32 dwFrameInterval[n];			\
 } __attribute__ ((packed))
 
-#ifdef CONFIG_ARCH_BSP
+#ifdef __KERNEL__
 /* Frame Based Payload - 3.1.1. Frame Based Video Format Descriptor */
 struct uvc_format_framebased {
 	__u8  bLength;

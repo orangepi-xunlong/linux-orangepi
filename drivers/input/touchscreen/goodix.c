@@ -1102,14 +1102,33 @@ static int goodix_read_version(struct goodix_ts_data *ts)
  */
 static int goodix_i2c_test(struct i2c_client *client)
 {
+	struct i2c_msg msgs[2];
+	__be16 wbuf = cpu_to_be16(GOODIX_REG_ID);
 	int retry = 0;
 	int error;
 	u8 test;
 
+	msgs[0].flags = 0;
+	msgs[0].addr  = client->addr;
+	msgs[0].len   = 2;
+	msgs[0].buf   = (u8 *)&wbuf;
+
+	msgs[1].flags = I2C_M_RD;
+	msgs[1].addr  = client->addr;
+	msgs[1].len   = 1;
+	msgs[1].buf   = &test;
+
 	while (retry++ < 2) {
-		error = goodix_i2c_read(client, GOODIX_REG_ID, &test, 1);
-		if (!error)
+		/*
+		 * Probe with a silent raw transfer: the chip may simply not
+		 * be populated (board without touchscreen) and probing must
+		 * not spam the log in that case.
+		 */
+		error = i2c_transfer(client->adapter, msgs, 2);
+		if (error == ARRAY_SIZE(msgs))
 			return 0;
+		if (error >= 0)
+			error = -EIO;
 
 		msleep(20);
 	}
@@ -1357,7 +1376,7 @@ reset:
 			ts->reset_controller_at_probe = true;
 			goto reset;
 		}
-		dev_err(&client->dev, "I2C communication failure: %d\n", error);
+		dev_dbg(&client->dev, "I2C communication failure: %d\n", error);
 		return error;
 	}
 

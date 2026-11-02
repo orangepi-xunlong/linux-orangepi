@@ -98,6 +98,7 @@
 #include "sdhci_nebula.h"
 #include "platform_priv.h"
 #include "platform_timing.h"
+#include <linux/io.h>
 
 static const nebula_crg_mask g_crg_mask = NEBULA_CRG_MASK_DESC;
 
@@ -265,6 +266,28 @@ static inline void priv_set_io_mux(struct sdhci_host *host,
 			  IO_CFG_MUX_MASK, pin_mux);
 }
 
+/*
+ * 读 SYSSTAT(0x11020018, bits[3:2]) 判断是否 eMMC 启动，与
+ * plat_set_mmc_bus_width() 同源。eMMC 与 FMC(SPI NOR/NAND) 引脚硬件复用
+ * 二选一：非 eMMC 启动的板（SPI 启动，rootfs 在 TF/SSD）必须把共享 pad
+ * 留给 FMC——priv_io_mux_config() 若无条件切到 eMMC 侧，会把
+ * FMC/SPI-NOR 的 mtd0 弄死。读不到寄存器时按 eMMC 板处理，保持旧行为。
+ */
+static bool plat_boot_from_emmc(void)
+{
+	void __iomem *sys_stat_reg;
+	u32 sys_stat;
+
+	sys_stat_reg = ioremap(EMMC_BUS_WIDTH_PHY_ADDR, sizeof(u32));
+	if (sys_stat_reg == NULL)
+		return true;
+
+	sys_stat = readl(sys_stat_reg);
+	iounmap(sys_stat_reg);
+
+	return (sys_stat & BOOT_FLAG_MASK) == BOOT_MEDIA_EMMC;
+}
+
 static void priv_io_mux_config(struct sdhci_host *host)
 {
 	u32 idx, bus_width, pin_mux;
@@ -272,6 +295,12 @@ static void priv_io_mux_config(struct sdhci_host *host)
 	const nebula_info *info = nebula->info;
 
 	if (nebula->priv_quirk & NEBULA_QUIRK_FPGA) {
+		return;
+	}
+
+	if (!plat_boot_from_emmc()) {
+		pr_debug("%s: non-emmc boot, keep pads for FMC\n",
+			 mmc_hostname(host->mmc));
 		return;
 	}
 

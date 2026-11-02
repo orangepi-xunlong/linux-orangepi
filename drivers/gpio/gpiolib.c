@@ -831,8 +831,10 @@ int gpiochip_add_data_with_key(struct gpio_chip *gc, void *data,
 		 */
 		gc->base = base;
 	} else {
-		dev_warn(&gdev->dev,
-			 "Static allocation of GPIO base is deprecated, use dynamic allocation.\n");
+		/* BSP GPIO 驱动按固定 base 注册（用户态依赖绝对编号），
+		 * 属有意行为，降为 dev_dbg 避免每次开机刷屏 */
+		dev_dbg(&gdev->dev,
+			"Static allocation of GPIO base is deprecated, use dynamic allocation.\n");
 	}
 	gdev->base = base;
 

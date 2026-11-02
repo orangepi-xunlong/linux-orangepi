@@ -98,8 +98,8 @@ static void usb_pinout_cfg(void)
 		return;
 	}
 
-	basedrv_clk_writel(PINOUT_USB_VAL, addr + PITOUT_CTRL0_PWREN_OFFSET);
-	basedrv_clk_writel(PINOUT_USB_VAL, addr + PITOUT_CTRL1_PWREN_OFFSET);
+	//basedrv_clk_writel(PINOUT_USB_VAL, addr + PITOUT_CTRL0_PWREN_OFFSET);
+	//basedrv_clk_writel(PINOUT_USB_VAL, addr + PITOUT_CTRL1_PWREN_OFFSET);
 	basedrv_clk_writel(PINOUT_USB_VAL, addr + PITOUT_CTRL1_VBUS_OFFSET);
 	udelay(200); /* delay 200 us to wait vbus stable */
 

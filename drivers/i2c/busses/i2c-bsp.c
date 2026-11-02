@@ -356,8 +356,8 @@ static int bsp_i2c_wait_rx_noempty(const struct bsp_i2c_dev *i2c)
 
 	bsp_i2c_rescue(i2c);
 
-	dev_err(i2c->dev, "wait rx no empty timeout, RIS: 0x%x, SR: 0x%x\n",
-		readl(i2c->base + BSP_I2C_INTR_RAW), val);
+	//dev_err(i2c->dev, "wait rx no empty timeout, RIS: 0x%x, SR: 0x%x\n",
+	//	readl(i2c->base + BSP_I2C_INTR_RAW), val);
 	return -EIO;
 }
 
@@ -376,8 +376,8 @@ static int bsp_i2c_wait_tx_nofull(const struct bsp_i2c_dev *i2c)
 
 	bsp_i2c_rescue(i2c);
 
-	dev_err(i2c->dev, "wait rx no empty timeout, RIS: 0x%x, SR: 0x%x\n",
-		readl(i2c->base + BSP_I2C_INTR_RAW), val);
+	//dev_err(i2c->dev, "wait rx no empty timeout, RIS: 0x%x, SR: 0x%x\n",
+	//	readl(i2c->base + BSP_I2C_INTR_RAW), val);
 	return -EIO;
 }
 
@@ -389,8 +389,8 @@ static int bsp_i2c_wait_idle(const struct bsp_i2c_dev *i2c)
 	do {
 		val = readl(i2c->base + BSP_I2C_INTR_RAW);
 		if (val & (INTR_ABORT_MASK)) {
-			dev_err(i2c->dev, "wait idle abort!, RIS: 0x%x\n",
-				val);
+			//dev_err(i2c->dev, "wait idle abort!, RIS: 0x%x\n",
+			//	val);
 			return -EIO;
 		}
 
@@ -1475,12 +1475,20 @@ static int bsp_i2c_probe(struct platform_device *pdev)
 	/* i2c controller initialization, disable interrupt */
 	bsp_i2c_hw_init(i2c);
 
-	i2c->irq = platform_get_irq(pdev, 0);
-	status = devm_request_irq(&pdev->dev, i2c->irq, bsp_i2c_isr,
-				  IRQF_SHARED, dev_name(&pdev->dev), i2c);
-	if (status) {
-		dev_dbg(i2c->dev, "falling back to polling mode");
+	/* DTS 未给 bsp-i2c 配 interrupts，platform_get_irq 在缺 IRQ 时会
+	 * dev_err_probe 打出 "error -ENXIO: IRQ index 0 not found"。
+	 * 先用 platform_irq_count 判空：无 IRQ 直接走轮询，行为不变、不再报错。 */
+	if (platform_irq_count(pdev) > 0) {
+		i2c->irq = platform_get_irq(pdev, 0);
+		status = devm_request_irq(&pdev->dev, i2c->irq, bsp_i2c_isr,
+					  IRQF_SHARED, dev_name(&pdev->dev), i2c);
+		if (status) {
+			dev_dbg(i2c->dev, "falling back to polling mode");
+			i2c->irq = -1;
+		}
+	} else {
 		i2c->irq = -1;
+		dev_dbg(i2c->dev, "no irq resource, falling back to polling mode");
 	}
 
 	adap = &i2c->adap;
