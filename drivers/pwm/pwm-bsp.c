@@ -270,7 +270,7 @@ static void bsp_pwm_set_polarity(struct pwm_chip *chip,
 				PWM_POLARITY_MASK, (0x0 << PWM_POLARITY_SHIFT));
 }
 
-static void bsp_pwm_get_state(struct pwm_chip *chip, struct pwm_device *pwm,
+static int bsp_pwm_get_state(struct pwm_chip *chip, struct pwm_device *pwm,
 				struct pwm_state *state)
 {
 	struct bsp_pwm_chip *bsp_pwm_chip = to_bsp_pwm_chip(chip);
@@ -295,6 +295,8 @@ static void bsp_pwm_get_state(struct pwm_chip *chip, struct pwm_device *pwm,
 
 	value = readl(base + pwm_ctrl_addr(pwm->hwpwm));
 	state->enabled = (PWM_ENABLE_MASK & value);
+
+	return 0;
 }
 
 static int bsp_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
@@ -398,9 +400,8 @@ static int bsp_pwm_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int bsp_pwm_remove(struct platform_device *pdev)
+static void bsp_pwm_remove(struct platform_device *pdev)
 {
-	int ret = 0;
 	int chip_loop;
 	struct bsp_pwm_chip *pwm_chip;
 	struct bsp_pwm_chip *pwm_chip_tmp;
@@ -415,9 +416,10 @@ static int bsp_pwm_remove(struct platform_device *pdev)
 
 		clk_disable_unprepare(pwm_chip->clk);
 
-		ret |= pwmchip_remove(&pwm_chip->chip);
+		pwmchip_remove(&pwm_chip->chip);
 	}
-	return ret;
+
+	return;
 }
 
 static const struct of_device_id bsp_pwm_of_match[] = {
@@ -433,7 +435,7 @@ static struct platform_driver bsp_pwm_driver = {
 		.of_match_table = bsp_pwm_of_match,
 	},
 	.probe = bsp_pwm_probe,
-	.remove	= bsp_pwm_remove,
+	.remove_new = bsp_pwm_remove,
 };
 module_platform_driver(bsp_pwm_driver);
 

@@ -517,7 +517,12 @@ int pwm_apply_might_sleep(struct pwm_device *pwm, const struct pwm_state *state)
 	    state->duty_cycle == pwm->state.duty_cycle &&
 	    state->polarity == pwm->state.polarity &&
 	    state->enabled == pwm->state.enabled &&
-	    state->usage_power == pwm->state.usage_power)
+	    state->usage_power == pwm->state.usage_power
+#ifdef CONFIG_ARCH_BSP
+            && state->duty_cycle1 == pwm->state.duty_cycle1
+            && state->duty_cycle2 == pwm->state.duty_cycle2
+#endif
+	    )
 		return 0;
 
 	err = chip->ops->apply(chip, pwm, state);
