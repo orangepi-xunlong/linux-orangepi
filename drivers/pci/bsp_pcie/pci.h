@@ -26,9 +26,24 @@ struct pci_ops;
 struct pci_bus;
 struct device;
 
+#ifdef CONFIG_PCI_MSI
+#define BSP_PCI_MSI_NR (8 * 32)
+struct bsp_msi {
+	DECLARE_BITMAP(used, BSP_PCI_MSI_NR);
+	struct device dev;
+	struct irq_domain *domain;
+	struct irq_domain *msi_domain;
+	unsigned long pages;
+	struct mutex lock;
+	int irq;
+};
+#endif
 struct hw_pci {
 #ifdef CONFIG_PCI_DOMAINS
 	int domain;
+#endif
+#ifdef CONFIG_PCI_MSI
+	struct bsp_msi msi;
 #endif
 	struct device *dev;
 	struct pci_ops *ops;

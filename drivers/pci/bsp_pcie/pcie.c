@@ -31,6 +31,7 @@
 #include <linux/interrupt.h>
 #include <linux/irq.h>
 #include <linux/irqdomain.h>
+#include <linux/msi.h>
 #include <linux/of_irq.h>
 #include "../pci.h"
 #ifdef CONFIG_ARM64
@@ -44,6 +45,18 @@
 #define READ_OPS_MOVE_LEFT  3
 
 #define PCIE_DEBUG_LEVEL PCIE_DBG_MODULE
+
+#define MSI_CONTRL_INTERRUPT 0x830
+#define MSI_CTRL_UPPER_ADDR_OFF 0x824
+#define MSI_CTRL_ADDR_OFF 0x820
+#define MSI_CTRL_INT_EN_OFF0 0x828
+#define MSI_CTRL_INT_EN_OFF1 0x834
+#define MSI_CTRL_INT_EN_OFF2 0x840
+#define MSI_CTRL_INT_EN_OFF3 0x84c
+#define MSI_CTRL_INT_EN_OFF4 0x858
+#define MSI_CTRL_INT_EN_OFF5 0x864
+#define MSI_CTRL_INT_EN_OFF6 0x870
+#define MSI_CTRL_INT_EN_OFF7 0x87c
 
 #ifdef PCIE_DEBUG
 #define pcie_debug(level, str, arg...) \
@@ -178,6 +191,276 @@ static struct pcie_info *bus_to_info(int busnr)
 #define pcie_cfg_bus(busnr) ((busnr & 0xff) << 20)
 #define pcie_cfg_dev(devfn) ((devfn & 0xff) << 12)
 #define pcie_cfg_reg(reg) (reg & 0xffc) /* set dword align */
+
+#ifdef CONFIG_PCI_MSI
+static struct irq_chip bsp_msi_irq_chip = {
+	.name = "PCIe MSI",
+	.irq_ack    = irq_chip_ack_parent,
+	.irq_enable = pci_msi_unmask_irq,
+	.irq_disable = pci_msi_mask_irq,
+	.irq_mask = pci_msi_mask_irq,
+	.irq_unmask = pci_msi_unmask_irq,
+};
+
+static void bsp_msi_compose_msi_msg(struct irq_data *data, struct msi_msg *msg)
+{
+	struct hw_pci *pcie = irq_data_get_irq_chip_data(data);
+	struct bsp_msi *msi = &pcie->msi;
+
+	msg->address_lo = virt_to_phys((void *)(uintptr_t)msi->pages); /* address low bits */
+	msg->address_hi = (virt_to_phys((void *)(uintptr_t)msi->pages) >> 32); /* 32:address high bits */
+	msg->data = data->hwirq;
+}
+
+static void bsp_msi_ack_irq(struct irq_data *data)
+{
+	/*
+	 * bsp_pcie_msi_irq() will have performed the Ack.
+	 * Eventually, this should be fixed and the Ack be moved in
+	 * the respective callbacks for INTx and MSI.
+	 */
+}
+
+
+static int bsp_msi_set_affinity(struct irq_data *irq_data,
+				const struct cpumask *mask, bool force)
+{
+	return -EINVAL;
+}
+static struct irq_chip bsp_msi_bottom_irq_chip = {
+	.name			= "BSP PCI BOTTOM MSI",
+	.irq_compose_msi_msg	= bsp_msi_compose_msi_msg,
+	.irq_ack                = bsp_msi_ack_irq,
+	.irq_set_affinity = bsp_msi_set_affinity,
+};
+
+static int bsp_msi_alloc(struct bsp_msi *chip)
+{
+	int msi;
+
+	mutex_lock(&chip->lock);
+
+	msi = find_first_zero_bit(chip->used, BSP_PCI_MSI_NR);
+	if (msi < BSP_PCI_MSI_NR)
+		set_bit(msi, chip->used);
+	else {
+		dev_err(&chip->dev, "test msi alloc err, msi[%d]\n", msi);
+		msi = -ENOSPC;
+	}
+
+	mutex_unlock(&chip->lock);
+
+	return msi;
+}
+static int bsp_irq_domain_alloc(struct irq_domain *domain, unsigned int virq,
+				unsigned int nr_irqs, void *args)
+{
+	struct hw_pci *pcie = domain->host_data;
+	struct bsp_msi *msi = &pcie->msi;
+	int hwirq;
+	int i;
+
+	hwirq = bsp_msi_alloc(msi);
+
+	mutex_lock(&msi->lock);
+	for (i = 0; i < nr_irqs; i++) {
+		irq_domain_set_info(domain, virq + i, hwirq + i, &bsp_msi_bottom_irq_chip,
+				domain->host_data, handle_simple_irq, NULL, NULL);
+	}
+
+	mutex_unlock(&msi->lock);
+
+	return 0;
+}
+
+static void bsp_msi_free(struct bsp_msi *chip, unsigned long irq)
+{
+	struct device *dev = &chip->dev;
+
+	mutex_lock(&chip->lock);
+	if (!test_bit(irq, chip->used))
+		;//dev_err(dev, "trying to free unused MSI#%lu\n", irq);
+	else
+		clear_bit(irq, chip->used);
+
+	mutex_unlock(&chip->lock);
+}
+
+static void bsp_irq_domain_free(struct irq_domain *domain, unsigned int virq,
+					unsigned int nr_irqs)
+{
+	struct hw_pci *pcie = domain->host_data;
+	struct bsp_msi *msi = &pcie->msi;
+	struct irq_data *d = irq_get_irq_data(virq);
+	irq_hw_number_t hwirq = 0;
+
+	if (d != NULL)
+		hwirq = irqd_to_hwirq(d);
+
+	bsp_msi_free(msi, hwirq);
+}
+static const struct irq_domain_ops msi_domain_ops = {
+	.alloc  = bsp_irq_domain_alloc,
+	.free   = bsp_irq_domain_free,
+};
+static struct msi_domain_info bsp_msi_domain_info = {
+	.flags	= MSI_FLAG_USE_DEF_DOM_OPS | MSI_FLAG_USE_DEF_CHIP_OPS | MSI_FLAG_MULTI_PCI_MSI,
+	.chip = &bsp_msi_irq_chip,
+ };
+
+static irqreturn_t bsp_pcie_msi_irq(int irq, void *data)
+{
+	struct hw_pci *bsp_pcie = data;
+	struct device *dev = bsp_pcie->dev;
+	struct bsp_msi *msi = &bsp_pcie->msi;
+	unsigned int i;
+	unsigned int processed = 0;
+	void *dbi_base = (void *)(uintptr_t)
+			 pcie_info[bsp_pcie->nr_controllers].conf_base_addr;
+
+	/* 8 EP interrupt managment unit */
+	for (i = 0; i < 8; i++) {
+		unsigned long reg = readl(dbi_base + 0x830 + i * 0xc);
+
+		while (reg) {
+			/* the offest base on the first set bit of reg */
+			unsigned int offset = find_first_bit(&reg, 32);
+			unsigned int index = i * 32 + offset;
+			unsigned int irq;
+
+			/* clear the interrupt */
+			writel(1 << offset, dbi_base + MSI_CONTRL_INTERRUPT + i * 0xc);
+
+			irq = irq_find_mapping(msi->domain, index);
+			if (irq)
+				generic_handle_irq(irq);
+			else {
+				/*
+				 * * that's weird who triggered this?
+				 * * just clear it
+				 *  */
+				dev_err(dev, "unexpected MSI\n");
+			}
+
+			/* see if there's any more pending in this vector */
+			reg = readl(dbi_base +  MSI_CONTRL_INTERRUPT + i * 0xc);
+			processed++;
+		}
+	}
+	return processed > 0 ? IRQ_HANDLED : IRQ_NONE;
+}
+
+int pci_msi_is_enable(struct platform_device *pdev)
+{
+	int msi_irq;
+
+	msi_irq = platform_get_irq_byname(pdev, "msi");
+	if (msi_irq < 0)
+		return false;
+
+	return true;
+}
+
+int bsp_pcie_enable_msi(struct hw_pci *pcie)
+{
+	struct device *dev = pcie->dev;
+	struct platform_device *pdev = to_platform_device(dev);
+	struct bsp_msi *msi = &pcie->msi;
+	unsigned long base;
+	int err;
+
+	void *dbi_base = (void *)(uintptr_t)pcie_info[pcie->nr_controllers].conf_base_addr;
+
+	if (!msi) {
+		dev_err(dev, "msi is null, error.\n");
+		return -EINVAL;
+	}
+
+	mutex_init(&msi->lock);
+	msi->domain = irq_domain_add_linear(dev->of_node, BSP_PCI_MSI_NR,
+					    &msi_domain_ops, pcie);
+	bsp_msi_domain_info.chip_data=dev;
+	msi->msi_domain = pci_msi_create_irq_domain(of_node_to_fwnode(dev->of_node),
+					&bsp_msi_domain_info, msi->domain);
+	if (!msi->domain) {
+		dev_err(dev, "failed to create IRQ domain\n");
+		return -ENOMEM;
+	}
+
+	err = platform_get_irq_byname(pdev, "msi");
+	if (err < 0) {
+		dev_err(dev, "failed to get IRQ: %d\n", err);
+		goto err;
+	}
+
+	msi->irq = err;
+
+	err = request_irq(msi->irq, bsp_pcie_msi_irq, IRQF_NO_THREAD,
+			  bsp_msi_irq_chip.name, pcie);
+	if (err < 0) {
+		dev_err(dev, "failed to request IRQ: %d\n", err);
+		goto err;
+	}
+
+	/* setup AFI/FPCI range */
+	msi->pages = __get_free_pages(GFP_KERNEL, 0);
+	base = virt_to_phys((void *)(uintptr_t)msi->pages);
+
+	/* write high bits */
+	writel(base >> COMMON_32BIT_SHIFT, dbi_base + MSI_CTRL_UPPER_ADDR_OFF);
+	/* write lower bits */
+	writel(base, dbi_base + MSI_CTRL_ADDR_OFF);
+
+	/* enable all MSI vectors */
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF0);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF1);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF2);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF3);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF4);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF5);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF6);
+	writel(0xffffffff, dbi_base + MSI_CTRL_INT_EN_OFF7);
+
+	return 0;
+
+err:
+	irq_domain_remove(msi->domain);
+	return err;
+}
+
+static int bsp_pcie_disable_msi(struct hw_pci *pcie)
+{
+	struct bsp_msi *msi = &pcie->msi;
+	unsigned int i, irq;
+	void *dbi_base = (void *)(uintptr_t)
+			 pcie_info[pcie->nr_controllers].conf_base_addr;
+
+	/* disable all MSI vectors */
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF0);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF1);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF2);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF3);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF4);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF5);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF6);
+	writel(0x0, dbi_base + MSI_CTRL_INT_EN_OFF7);
+
+	free_pages(msi->pages, 0);
+
+	if (msi->irq > 0)
+		free_irq(msi->irq, pcie);
+
+	for (i = 0; i < BSP_PCI_MSI_NR; i++) {
+		irq = irq_find_mapping(msi->domain, i);
+		if (irq > 0)
+			irq_dispose_mapping(irq);
+	}
+
+	irq_domain_remove(msi->domain);
+
+	return 0;
+}
+#endif
 
 static unsigned long to_pcie_address(struct pci_bus *bus,
 		unsigned int devfn, int where)
@@ -528,14 +811,27 @@ static int pcie_init(struct platform_device *pdev)
 
 	bsp_pcie->nr_controllers = pcie_controllers_nr;
 	pr_err("Number of PCIe controllers: %d\n", bsp_pcie->nr_controllers);
+#ifdef CONFIG_PCI_MSI
+	if (pci_msi_is_enable(pdev)) {
+		err = bsp_pcie_enable_msi(bsp_pcie);
+		if (err < 0) {
+			pr_err("failed to enable MSI support: %d\n", err);
+			goto pcie_init_err;
+		}
+	}
+#endif
 
 	err = pci_common_init(pdev, bsp_pcie);
 
 	if (err)
-		goto pcie_init_err;
+		goto disable_msi;
 
 	return 0;
-
+disable_msi:
+#ifdef CONFIG_PCI_MSI
+	if (pci_msi_is_enable(pdev))
+		bsp_pcie_disable_msi(bsp_pcie);
+#endif
 pcie_init_err:
 	__arch_pcie_info_release(&pcie_info[pcie_controllers_nr]);
 

@@ -72,4 +72,6 @@
 #define ATU_TARGET_LOW_REG	0x918
 #define ATU_ATRGET_HIGH_REG	0x91c
 
+#define COMMON_32BIT_SHIFT		32
+
 #endif
