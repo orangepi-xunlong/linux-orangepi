@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_LOOPBACK
+	tristate "V4L2 loopback device"
+	depends on VIDEO_DEV
+	help
+	  V4L2 loopback provides virtual video devices. Frames written to the
+	  output side become available on the capture side, so a userspace
+	  pipeline (e.g. a camera bridge) can feed frames to standard V4L2
+	  applications.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called v4l2loopback.
