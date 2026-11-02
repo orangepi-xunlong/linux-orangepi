@@ -169,3 +169,5 @@ sphinx_*/
 
 # Rust analyzer configuration
 /rust-project.json
+
+arch/arm64/boot/uImage
