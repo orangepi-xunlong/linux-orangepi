@@ -154,12 +154,6 @@
 			#size-cells = <0>;
 			/* dmas = <&edmacv310_0 0 0>, <&edmacv310_0 1 1>; */
 			/* dma-names = "rx","tx"; */
-			rtc: rtc@32 {
-			compatible = "epson,rx8900";
-			reg = <0x32>;
-			epson,vdet-disable;
-			trickle-diode-disable;
-			};
 		};
 
 
@@ -648,6 +642,9 @@
 			reset-names = "port_reset",
 					"macif_reset";
 
+			nvmem = <&soc_uid>;
+			nvmem-names = "soc-uid";
+
 			mac-address = [00 00 00 00 00 00];
 		};
 
@@ -666,6 +663,9 @@
 					<&clock 0x3800 0>;
 			reset-names = "port_reset",
 					"macif_reset";
+
+			nvmem = <&soc_uid>;
+			nvmem-names = "soc-uid";
 
 			mac-address = [00 00 00 00 00 00];
 		};
@@ -738,7 +738,7 @@
 		};
 
 		pcie0: pcie@0x103d0000 {
-			device_type = "pcie";
+			device_type = "pci";
 			compatible = "vendor,pcie";
 			#size-cells = <2>;
 			#address-cells = <3>;
@@ -1013,6 +1013,63 @@
 			resets = <&clock 0x4588 0>, <&clock 0x4590 0>;
 			reset-names = "pwm0", "pwm1";
 			status = "disabled";
+		};
+
+		tsensor: tsensor@0x1102E000 {
+			compatible = "vendor,ss928v100-tsensor";
+			reg = <0x1102E000 0x400>;
+			#thermal-sensor-cells = <1>;
+			status = "okay";
+		};
+
+		soc_uid: uid@0x11021200 {
+			compatible = "vendor,ss928v100-uid";
+			reg = <0x11021200 0x18>;
+			status = "okay";
+		};
+	};
+
+	thermal-zones {
+		tsensor0-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&tsensor 0>;
+
+			trips {
+				alert {
+					temperature = <105000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+			};
+		};
+
+		tsensor1-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&tsensor 1>;
+
+			trips {
+				alert {
+					temperature = <105000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+			};
+		};
+
+		tsensor2-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&tsensor 2>;
+
+			trips {
+				alert {
+					temperature = <105000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+			};
 		};
 	};
 };

@@ -24,12 +24,11 @@
 #include "ss928v100.dtsi"
 
 / {
-	model = "Vendor SS928V100 DEMO Board";
+	model = "Orange Pi Ai Fly eMMC";
 	compatible = "vendor,ss928v100";
 
 	aliases {
 		serial0 = &uart0;
-
 		serial1 = &uart1;
 		serial2 = &uart2;
 		serial3 = &uart3;
@@ -71,8 +70,12 @@
 	chosen {
 		bootargs = "earlycon=pl011,0x11040000 mem=512M console=ttyAMA0,115200 clk_ignore_unused root=/dev/mtdblock2 rootfstype=yaffs2 rw mtdparts=bspnand:1M(boot),9M(kernel),32M(rootfs),1M(this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!)";
 
-		linux,initrd-start = <0x60000040>;
-		linux,initrd-end = <0x61000000>;
+		/* 注意：勿删/缩短上面 DTS 里的占位 bootargs——U-Boot load_fip 用 strlcpy
+		 * 原地覆写该属性值，长度必须容纳真实 bootargs。
+		 * 厂商遗留的 linux,initrd-start/end 固定地址属性已删除：该地址上并无
+		 * initrd，内核会把它当 initrd 解包并报
+		 * "Initramfs unpacking failed: invalid magic at start of compressed archive"
+		 * （dmesg 特征：Freeing initrd memory: 16380K）。 */
 	};
 
 	cpus {
@@ -114,6 +117,22 @@
 		device_type = "memory";
 		reg = <0x0 0x50000000 0x1 0xf0000000>; /* system memory base */
 	};
+
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&pcf8563 1>;
+		clock-names = "ext_clock";
+		post-power-on-delay-ms = <200>;
+		reset-gpios = <&gpio_chip11 0 1>;
+	};
+	leds {
+		compatible = "gpio-leds";
+		heartbeat {
+			label = "heartbeat";
+			gpios = <&gpio_chip0 2 1>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
 };
 
 &ipcm {
@@ -125,15 +144,24 @@
 };
 
 &uart1 {
-	status = "disabled";
+	status = "okay";
+
+	//bluetooth {
+	//	compatible = "brcm,bcm4345c5";
+	//	clocks = <&pcf8563 1>;
+	//	clock-names = "lpo";
+	//	device-wakeup-gpios = <&gpio_chip9 0 0>;
+	//	host-wakeup-gpios = <&gpio_chip8 7 0>;
+	//	shutdown-gpios = <&gpio_chip9 1 0>;
+	//};
 };
 
 &uart2 {
-	status = "disabled";
+	status = "okay";
 };
 
 &uart3 {
-	status = "okay";
+	status = "disabled";
 };
 
 &uart4 {
@@ -145,10 +173,26 @@
 
 &i2c_bus0 {
 	status = "okay";
+
+	pcf8563: rtc@51 {
+		compatible = "nxp,pcf8563";
+		reg = <0x51>;
+		#clock-cells = <0>;
+		clock-output-names = "rtc_clkout";
+	};
+
+	gt911: touch@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		interrupt-parent = <&gpio_chip6>;
+		interrupts = <2 2>;
+		irq-gpios = <&gpio_chip6 2 0>;
+		reset-gpios = <&gpio_chip6 3 0>;
+	};
 };
 
 &i2c_bus1 {
-	status = "okay";
+	status = "disabled";
 };
 
 &i2c_bus2 {
@@ -246,6 +290,8 @@
  
 &gpio_chip6 {
 	status = "okay";
+		interrupt-controller;
+		#interrupt-cells = <2>;
 };
  
 &gpio_chip7 {
@@ -296,6 +342,31 @@
 		reg = <0>;
 		spi-max-frequency = <200000000>;
 		m25p,fast-read;
+
+		/* 16MB SPI NOR 布局（与 write_uboot_platform/bootenv 约定一致）：
+		 * 0-1M boot_image.bin（GSL+DDR reg+u-boot），1M-2M bootenv.bin。
+		 * SPI 启动板的内核/根文件系统在 TF/NVMe 数据盘上，NOR 只承载
+		 * 引导段。vendor bsp-sfc（ARCH_BSP）不注册整片 mtd，只按此
+		 * fixed-partitions 出 /dev/mtd0-2 + mtdblock。eMMC 板 FMC probe
+		 * 读不到芯片，此表不生效。 */
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			boot_image@0 {
+				label = "boot_image";
+				reg = <0x0 0x100000>;
+			};
+			bootenv@100000 {
+				label = "bootenv";
+				reg = <0x100000 0x100000>;
+			};
+			data@200000 {
+				label = "data";
+				reg = <0x200000 0xE00000>;
+			};
+		};
 	};
 };
 
@@ -322,6 +393,8 @@
 };
 
 &mdio1 {
+    status = "disabled";
+
     ethphy1: ethernet-phy@1 {
         reg = <1>;
     };
@@ -335,6 +408,7 @@
 &gmac1 {
     phy-handle = <&ethphy1>;
     phy-mode = "rgmii-id";
+    status = "disabled";
 };
 
 &pcie0 {
@@ -355,4 +429,5 @@
 
 &mmc2 {
 	status = "okay";
+	mmc-pwrseq = <&sdio_pwrseq>;
 };

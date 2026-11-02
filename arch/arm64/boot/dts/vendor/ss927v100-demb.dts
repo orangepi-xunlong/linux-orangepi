@@ -71,8 +71,12 @@
 	chosen {
 		bootargs = "earlycon=pl011,0x11040000 mem=512M console=ttyAMA0,115200 clk_ignore_unused root=/dev/mtdblock2 rootfstype=yaffs2 rw mtdparts=bspnand:1M(boot),9M(kernel),32M(rootfs),1M(this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!_this_bootargs_string_is_reserved_for_bootargs_form_uboot!!!_it_must_be_longer_than_bootargs_form_uboot!!!)";
 
-		linux,initrd-start = <0x60000040>;
-		linux,initrd-end = <0x61000000>;
+		/* 注意：勿删/缩短上面 DTS 里的占位 bootargs——U-Boot load_fip 用 strlcpy
+		 * 原地覆写该属性值，长度必须容纳真实 bootargs。
+		 * 厂商遗留的 linux,initrd-start/end 固定地址属性已删除：该地址上并无
+		 * initrd，内核会把它当 initrd 解包并报
+		 * "Initramfs unpacking failed: invalid magic at start of compressed archive"
+		 * （dmesg 特征：Freeing initrd memory: 16380K）。 */
 	};
 
 	cpus {
