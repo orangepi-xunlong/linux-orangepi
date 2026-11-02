@@ -1840,11 +1840,11 @@ static int gmac_of_get_macaddr(struct gmac_netdev_local *priv, struct platform_d
 
 	ret = of_get_mac_address(node, mac_addr);
 	if (ret == 0) {
-		ether_addr_copy((u8*)ndev->dev_addr, mac_addr);
+		eth_hw_addr_set(ndev, mac_addr);
 	} else {
 		ret = gmac_soc_uid_mac_addr(pdev, mac_addr);
 		if (ret == 0)
-			ether_addr_copy((u8*)ndev->dev_addr, mac_addr);
+			eth_hw_addr_set(ndev, mac_addr);
 		else if (ret == -EPROBE_DEFER)
 			return ret;	/* UID NVMEM not probed yet: retry */
 		else
