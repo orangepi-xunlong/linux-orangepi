@@ -1039,6 +1039,9 @@ static void vop2_crtc_atomic_disable(struct drm_crtc *crtc,
 
 	vop2_lock(vop2);
 
+	if (!vp->enabled)
+		goto out_unlock;
+
 	old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
 	old_vcstate = to_rockchip_crtc_state(old_crtc_state);
 	splice_vp = old_vcstate->splice_mode ? vop2_get_splice_vp(vp) : NULL;
@@ -1104,11 +1107,13 @@ static void vop2_crtc_atomic_disable(struct drm_crtc *crtc,
 		}
 	}
 
+	vp->enabled = false;
 	vop2->enable_count--;
 
 	if (!vop2->enable_count)
 		vop2_disable(vop2);
 
+out_unlock:
 	vop2_unlock(vop2);
 
 	if (crtc->state->event && !crtc->state->active) {
@@ -1496,16 +1501,22 @@ static void vop2_plane_atomic_disable(struct drm_plane *plane,
 	struct drm_crtc_state *old_cstate = NULL;
 	struct vop2_win *win = to_vop2_win(plane);
 	struct vop2 *vop2 = win->vop2;
+	struct vop2_video_port *vp;
 	bool splice = false;
 
 	drm_dbg(vop2->drm, "%s disable\n", win->data->name);
 
 	if (state)
 		old_pstate = drm_atomic_get_old_plane_state(state, plane);
-	if (old_pstate && !old_pstate->crtc)
-		return;
 
 	if (old_pstate) {
+		if (!old_pstate->crtc)
+			return;
+
+		vp = to_vop2_video_port(old_pstate->crtc);
+		if (!vp->enabled)
+			return;
+
 		old_cstate = drm_atomic_get_old_crtc_state(state, old_pstate->crtc);
 		splice = to_rockchip_crtc_state(old_cstate)->splice_mode;
 	}
@@ -1819,6 +1830,9 @@ static void vop2_plane_atomic_update(struct drm_plane *plane,
 	struct drm_rect left_src, left_dst, right_src, right_dst;
 
 	if (WARN_ON(!crtc))
+		return;
+
+	if (!vp->enabled)
 		return;
 
 	if (!pstate->visible) {
@@ -2179,12 +2193,6 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc,
 
 	vop2_lock(vop2);
 
-	if (vcstate->splice_mode) {
-		splice_vp = vop2_get_splice_vp(vp);
-		splice_vp->splice_mode_right = true;
-		splice_vp->left_vp = vp;
-	}
-
 	ret = clk_prepare_enable(vp->dclk);
 	if (ret < 0) {
 		drm_err(vop2->drm, "failed to enable dclk for video port%d - %d\n",
@@ -2193,21 +2201,15 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc,
 		return;
 	}
 
-	if (!vop2->enable_count)
-		vop2_enable(vop2);
+	if (!vop2->enable_count) {
+		ret = vop2_enable(vop2);
+		if (ret)
+			goto err_unprepare_dclk;
+	}
 
 	vop2->enable_count++;
 
-	if (vop2->version == VOP_VERSION_RK3588 && vcstate->frl_enabled) {
-		if (!vop2->frl_vp_count)
-			clk_set_rate(vop2->aclk, VOP2_ACLK_RATE_FRL);
-
-		vop2->frl_vp_count++;
-	}
-
 	vcstate->yuv_overlay = is_yuv_output(vcstate->bus_format);
-
-	vop2_crtc_enable_irq(vp, VP_INT_POST_BUF_EMPTY);
 
 	polflags = 0;
 	if (vcstate->bus_flags & DRM_BUS_FLAG_PIXDATA_DRIVE_NEGEDGE)
@@ -2228,10 +2230,8 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc,
 		clock = vop2->ops->setup_intf_mux(vp, rkencoder->crtc_endpoint_id, polflags);
 	}
 
-	if (!clock) {
-		vop2_unlock(vop2);
-		return;
-	}
+	if (!clock)
+		goto err_put_enable_count;
 
 	if (vcstate->output_mode == ROCKCHIP_OUT_MODE_AAAA &&
 	    !(vp_data->feature & VOP2_VP_FEATURE_OUTPUT_10BIT))
@@ -2249,11 +2249,25 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc,
 		default:
 			drm_err(vop2->drm, "Unknown DRM_MODE_CONNECTOR %d\n",
 				vcstate->output_type);
-			vop2_unlock(vop2);
-			return;
+			goto err_put_enable_count;
 		}
 	else
 		out_mode = vcstate->output_mode;
+
+	if (vop2->version == VOP_VERSION_RK3588 && vcstate->frl_enabled) {
+		if (!vop2->frl_vp_count)
+			clk_set_rate(vop2->aclk, VOP2_ACLK_RATE_FRL);
+
+		vop2->frl_vp_count++;
+	}
+
+	vop2_crtc_enable_irq(vp, VP_INT_POST_BUF_EMPTY);
+
+	if (vcstate->splice_mode) {
+		splice_vp = vop2_get_splice_vp(vp);
+		splice_vp->splice_mode_right = true;
+		splice_vp->left_vp = vp;
+	}
 
 	dsp_ctrl |= FIELD_PREP(RK3568_VP_DSP_CTRL__OUT_MODE, out_mode);
 
@@ -2365,6 +2379,18 @@ static void vop2_crtc_atomic_enable(struct drm_crtc *crtc,
 
 	drm_crtc_vblank_on(crtc);
 
+	vp->enabled = true;
+
+	vop2_unlock(vop2);
+
+	return;
+
+err_put_enable_count:
+	if (!--vop2->enable_count)
+		vop2_disable(vop2);
+
+err_unprepare_dclk:
+	clk_disable_unprepare(vp->dclk);
 	vop2_unlock(vop2);
 }
 
@@ -2502,6 +2528,9 @@ static void vop2_crtc_atomic_begin(struct drm_crtc *crtc,
 	struct vop2_video_port *vp = to_vop2_video_port(crtc);
 	struct vop2 *vop2 = vp->vop2;
 
+	if (!vp->enabled)
+		return;
+
 	vop2->ops->setup_overlay(vp);
 }
 
@@ -2514,13 +2543,16 @@ static void vop2_crtc_atomic_flush(struct drm_crtc *crtc,
 	struct vop2 *vop2 = vp->vop2;
 	bool splice = to_rockchip_crtc_state(crtc_state)->splice_mode;
 
-	/* In case of modeset, gamma lut update already happened in atomic enable */
-	if (!drm_atomic_crtc_needs_modeset(crtc_state) && crtc_state->color_mgmt_changed)
-		vop2_crtc_atomic_try_set_gamma_locked(vop2, vp, crtc, crtc_state);
+	if (vp->enabled) {
+		/* Modesets update the gamma LUT in atomic_enable. */
+		if (!drm_atomic_crtc_needs_modeset(crtc_state) &&
+		    crtc_state->color_mgmt_changed)
+			vop2_crtc_atomic_try_set_gamma_locked(vop2, vp, crtc, crtc_state);
 
-	vop2_post_config(crtc, false, crtc_state, old_crtc_state);
+		vop2_post_config(crtc, false, crtc_state, old_crtc_state);
 
-	vop2_cfg_done(vp, splice);
+		vop2_cfg_done(vp, splice);
+	}
 
 	spin_lock_irq(&crtc->dev->event_lock);
 
