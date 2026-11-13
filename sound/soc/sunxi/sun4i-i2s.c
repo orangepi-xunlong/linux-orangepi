@@ -155,6 +155,7 @@ struct sun4i_i2s;
 
 /**
  * struct sun4i_i2s_quirks - Differences between SoC variants.
+ * @no_irq:		The controller is used without an IRQ resource.
  * @has_reset: SoC needs reset deasserted.
  * @pcm_formats: available PCM formats.
  * @reg_offset_txdata: offset of the tx fifo.
@@ -176,6 +177,7 @@ struct sun4i_i2s;
  */
 struct sun4i_i2s_quirks {
 	bool				has_reset;
+	bool				no_irq;
 	u64				pcm_formats;
 	unsigned int			reg_offset_txdata;	/* TX FIFO */
 	const struct regmap_config	*sun4i_i2s_regmap;
@@ -1499,6 +1501,28 @@ static const struct sun4i_i2s_quirks sun50i_r329_i2s_quirks = {
 	.set_fmt		= sun50i_h6_i2s_set_soc_fmt,
 };
 
+static const struct sun4i_i2s_quirks sun60i_a733_i2s_quirks = {
+	.has_reset		= true,
+	.no_irq			= true,
+	.pcm_formats		= SUN4I_FORMATS_H3,
+	.reg_offset_txdata	= SUN8I_I2S_FIFO_TX_REG,
+	.sun4i_i2s_regmap	= &sun50i_h6_i2s_regmap_config,
+	.field_clkdiv_mclk_en	= REG_FIELD(SUN4I_I2S_CLK_DIV_REG, 8, 8),
+	.field_fmt_wss		= REG_FIELD(SUN4I_I2S_FMT0_REG, 0, 2),
+	.field_fmt_sr		= REG_FIELD(SUN4I_I2S_FMT0_REG, 4, 6),
+	.num_din_pins		= 4,
+	.num_dout_pins		= 4,
+	.bclk_dividers		= sun8i_i2s_clk_div,
+	.num_bclk_dividers	= ARRAY_SIZE(sun8i_i2s_clk_div),
+	.mclk_dividers		= sun8i_i2s_clk_div,
+	.num_mclk_dividers	= ARRAY_SIZE(sun8i_i2s_clk_div),
+	.get_bclk_parent_rate	= sun8i_i2s_get_bclk_parent_rate,
+	.get_sr			= sun8i_i2s_get_sr_wss,
+	.get_wss		= sun8i_i2s_get_sr_wss,
+	.set_chan_cfg		= sun50i_h6_i2s_set_chan_cfg,
+	.set_fmt		= sun50i_h6_i2s_set_soc_fmt,
+};
+
 static int sun4i_i2s_init_regmap_fields(struct device *dev,
 					struct sun4i_i2s *i2s)
 {
@@ -1539,14 +1563,17 @@ static int sun4i_i2s_probe(struct platform_device *pdev)
 	if (IS_ERR(regs))
 		return PTR_ERR(regs);
 
-	irq = platform_get_irq(pdev, 0);
-	if (irq < 0)
-		return irq;
-
 	i2s->variant = of_device_get_match_data(&pdev->dev);
 	if (!i2s->variant) {
 		dev_err(&pdev->dev, "Failed to determine the quirks to use\n");
 		return -ENODEV;
+	}
+
+	/* A733 transfers audio through DMA and has no I2S IRQ in its DT. */
+	if (!i2s->variant->no_irq) {
+		irq = platform_get_irq(pdev, 0);
+		if (irq < 0)
+			return irq;
 	}
 
 	i2s->bus_clk = devm_clk_get(&pdev->dev, "apb");
@@ -1641,6 +1668,10 @@ static void sun4i_i2s_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id sun4i_i2s_match[] = {
+	{
+		.compatible = "allwinner,sun60i-a733-i2s",
+		.data = &sun60i_a733_i2s_quirks,
+	},
 	{
 		.compatible = "allwinner,sun4i-a10-i2s",
 		.data = &sun4i_a10_i2s_quirks,
