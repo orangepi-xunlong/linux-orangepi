@@ -36,6 +36,16 @@ config POWER_SEQUENCING_TH1520_GPU
 	  GPU. This driver handles the complex clock and reset sequence
 	  required to power on the Imagination BXM GPU on this platform.
 
+config POWER_SEQUENCING_SUN60I_GPU
+	tristate "Allwinner A733 GPU power sequencing driver"
+	depends on SUN55I_PCK600
+	select AUXILIARY_BUS
+	help
+	  Sequence the GPU clocks, reset and GPU_CORE power domain on A733.
+	  GPU_CORE must be enabled after the module clocks and reset, and
+	  disabled before the clocks stop. The PowerVR driver uses the
+	  standard gpu-power target to request this sequence.
+
 config POWER_SEQUENCING_PCIE_M2
 	tristate "PCIe M.2 connector power sequencing driver"
 	depends on OF

@@ -26,8 +26,13 @@ properties:
     maxItems: 1
 
   clocks:
-    description: Bus Clock
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
+
+  clock-names:
+    items:
+      - const: bus
+      - const: gpu-core
 
   resets:
     maxItems: 1
@@ -42,6 +47,24 @@ required:
   - '#power-domain-cells'
 
 allOf:
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun60i-a733-pck-600
+    then:
+      properties:
+        clocks:
+          items:
+            - description: PPU register bus clock
+            - description: GPU PLL required for GPU_CORE power transitions
+      required:
+        - clock-names
+    else:
+      properties:
+        clocks:
+          maxItems: 1
+        clock-names: false
+
   - if:
       properties:
         compatible:
