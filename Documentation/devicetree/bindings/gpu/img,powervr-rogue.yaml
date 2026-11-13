@@ -37,6 +37,7 @@ properties:
           - const: img,img-rogue
       - items:
           - enum:
+              - allwinner,sun60i-a733-gpu
               - thead,th1520-gpu
           - const: img,img-bxm-4-64
           - const: img,img-rogue
@@ -117,6 +118,7 @@ allOf:
             enum:
               - img,img-ge7800
               - img,img-gx6250
+              - allwinner,sun60i-a733-gpu
               - thead,th1520-gpu
     then:
       properties:
@@ -162,13 +164,14 @@ allOf:
       properties:
         compatible:
           contains:
-            const: thead,th1520-gpu
+            enum:
+              - allwinner,sun60i-a733-gpu
+              - thead,th1520-gpu
     then:
       properties:
         power-domains:
           items:
-            - description: The single, unified power domain for the GPU on the
-                TH1520 SoC, integrating all internal IP power domains.
+            - description: The SoC power domain enclosing the GPU.
         power-domain-names: false
       required:
         - power-domains
