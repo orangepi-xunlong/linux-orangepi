@@ -26,6 +26,27 @@ if_enabled_echo() {
 	fi
 }
 
+# Based on Orange Pi 6.18's create_package(), retaining rootless packaging
+# and the A733 maintainer scripts installed by the functions below.
+create_package() {
+	local pname="$1" pdir="$2"
+
+	mkdir -p "$pdir/DEBIAN" "$pdir/usr/share/doc/$pname"
+	cp debian/copyright "$pdir/usr/share/doc/$pname/"
+	gzip -n -9 -c debian/changelog > "$pdir/usr/share/doc/$pname/changelog.Debian.gz"
+	(
+		cd "$pdir"
+		find . -type f ! -path './DEBIAN/*' -printf '%P\0' |
+			LC_ALL=C sort -z | xargs -r0 md5sum > DEBIAN/md5sums
+	)
+
+	# Do not follow the absolute module/header symlinks while fixing modes.
+	find "$pdir" -type d -exec chmod 755 {} +
+	find "$pdir" -type f -exec chmod a+rX,go-w,a-s {} +
+	dpkg-gencontrol -p"$pname" -P"$pdir"
+	dpkg-deb ${KDEB_COMPRESS:+-Z$KDEB_COMPRESS} --root-owner-group --build "$pdir" ..
+}
+
 install_linux_image () {
 	pname=$1
 	pdir=debian/$1
@@ -63,7 +84,8 @@ install_linux_image () {
 	*)
 		installed_image_path="boot/vmlinuz-${KERNELRELEASE}";;
 	esac
-	cp "$(${MAKE} -s -f ${srctree}/Makefile image_name)" "${pdir}/${installed_image_path}"
+	# The vendor A733 bootm path needs the raw ARM64 Image inside a uImage.
+	cp arch/arm64/boot/Image "${pdir}/${installed_image_path}"
 
 	if [ "${ARCH}" != um ]; then
 		install_maint_scripts "${pdir}"
@@ -99,10 +121,27 @@ install_maint_scripts () {
 		done
 		hookdirs="\${hookdirs# }"
 		test -n "\$hookdirs" && run-parts --arg="${KERNELRELEASE}" --arg="/${installed_image_path}" \$hookdirs
+		if [ "${script}" = postinst ]; then
+			mkimage -A arm -O linux -T kernel -C none -a 0x41000000 -e 0x41000000 -n "Linux ${KERNELRELEASE}" -d /${installed_image_path} /boot/uImage
+			ln -sfn vmlinuz-${KERNELRELEASE} /boot/Image
+			touch /boot/.next
+		fi
 		exit 0
 		EOF
 		chmod 755 "${pdir}/DEBIAN/${script}"
 	done
+}
+
+install_linux_dtb () {
+	pdir=debian/$1
+	${MAKE} -f ${srctree}/Makefile INSTALL_DTBS_PATH="${pdir}/boot/dtb-${KERNELRELEASE}" dtbs_install
+	mkdir -p "${pdir}/DEBIAN"
+	cat <<-EOF > "${pdir}/DEBIAN/postinst"
+	#!/bin/sh
+	set -e
+	ln -sfnT dtb-${KERNELRELEASE} /boot/dtb
+	EOF
+	chmod 755 "${pdir}/DEBIAN/postinst"
 }
 
 install_linux_image_dbg () {
@@ -137,15 +176,11 @@ install_linux_image_dbg () {
 
 install_kernel_headers () {
 	pdir=debian/$1
-	version=${1#linux-headers-}
+	version=${KERNELRELEASE}
 
-	# Override $CC only for cross-compiles, to not unnecessarily rebuild
-	# scripts/ including plugins, which may lead to a full kernel rebuild.
-	if [ -n "${CROSS_COMPILE}" ]; then
-		CC="${DEB_HOST_GNU_TYPE}-gcc" "${srctree}/scripts/package/install-extmod-build" "${pdir}/usr/src/linux-headers-${version}"
-	else
-		"${srctree}/scripts/package/install-extmod-build" "${pdir}/usr/src/linux-headers-${version}"
-	fi
+	# Reuse Kbuild's cross compiler and sysroot. The build host's Debian cross
+	# compiler may require a newer glibc than the target Bookworm rootfs.
+	"${srctree}/scripts/package/install-extmod-build" "${pdir}/usr/src/linux-headers-${version}"
 
 	mkdir -p $pdir/lib/modules/$version/
 	ln -s /usr/src/linux-headers-$version $pdir/lib/modules/$version/build
@@ -162,15 +197,37 @@ install_libc_headers () {
 	mv "$pdir/usr/include/asm" "$pdir/usr/include/${DEB_HOST_MULTIARCH}"
 }
 
-package=$1
+# Like the 6.18 intdeb-pkg target, assemble all enabled packages in one pass.
+# Keep the build profiles supported by the 7.1 mkdebian control file.
+sourcename=$(dpkg-parsechangelog -S Source)
+profile_enabled() {
+	case " ${DEB_BUILD_PROFILES:-} " in
+	*" pkg.${sourcename}.$1 "*) return 0;;
+	*) return 1;;
+	esac
+}
 
-case "${package}" in
-*-dbg)
-	install_linux_image_dbg "${package}";;
-linux-image-*|user-mode-linux-*)
-	install_linux_image "${package}";;
-linux-libc-dev)
-	install_libc_headers "${package}";;
-linux-headers-*)
-	install_kernel_headers "${package}";;
-esac
+umask 022
+rm -f debian/files
+for package in $(sed -n 's/^Package: //p' debian/control); do
+	# Remove stale staging trees even for packages disabled by a profile.
+	rm -rf "debian/$package"
+	case "$package" in
+	*-dbg)
+		profile_enabled nokerneldbg && continue
+		install_linux_image_dbg "$package";;
+	linux-image-*|user-mode-linux-*)
+		install_linux_image "$package";;
+	linux-dtb-*)
+		install_linux_dtb "$package";;
+	linux-libc-dev)
+		install_libc_headers "$package";;
+	linux-headers-*)
+		profile_enabled nokernelheaders && continue
+		install_kernel_headers "$package";;
+	*)
+		echo >&2 "Unsupported kernel package: $package"
+		exit 1;;
+	esac
+	create_package "$package" "debian/$package"
+done

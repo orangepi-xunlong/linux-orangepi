@@ -132,6 +132,12 @@ deb-pkg srcdeb-pkg bindeb-pkg:
 		--no-check-builddeps) \
 	$(DPKG_FLAGS))
 
+# Match the Orange Pi 6.18 packaging flow: build binary packages directly
+# from debian/rules without debhelper.
+PHONY += intdeb-pkg
+intdeb-pkg:
+	+$(CONFIG_SHELL) $(srctree)/scripts/package/builddeb
+
 # snap-pkg
 # ---------------------------------------------------------------------------
 PHONY += snap-pkg

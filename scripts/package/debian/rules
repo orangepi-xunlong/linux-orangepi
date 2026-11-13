@@ -5,6 +5,7 @@
 export DEB_RULES_REQUIRES_ROOT := no
 
 include debian/rules.vars
+srctree ?= .
 
 ifneq (,$(filter-out parallel=1,$(filter parallel=%,$(DEB_BUILD_OPTIONS))))
     NUMJOBS = $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
@@ -27,50 +28,12 @@ make-opts = ARCH=$(ARCH) KERNELRELEASE=$(KERNELRELEASE) \
     $(addprefix KBUILD_BUILD_VERSION=,$(revision)) \
     $(addprefix CROSS_COMPILE=,$(CROSS_COMPILE))
 
-binary-targets := $(addprefix binary-, image image-dbg headers libc-dev)
-
-all-packages = $(shell dh_listpackages)
-image-package = $(filter linux-image-% user-%, $(filter-out %-dbg, $(all-packages)))
-image-dbg-package = $(filter %-dbg, $(all-packages))
-libc-dev-package = $(filter linux-libc-dev, $(all-packages))
-headers-package = $(filter linux-headers-%, $(all-packages))
-
-mk-files = $(patsubst binary-%,debian/%.files,$1)
-package = $($(@:binary-%=%-package))
-
-# DH_OPTION is an environment variable common for all debhelper commands.
-# We could 'export' it, but here it is passed from the command line to clarify
-# which package is being processed in the build log.
-DH_OPTIONS = -p$(package)
-
-# Note: future removal of KDEB_COMPRESS
-# dpkg-deb >= 1.21.10 supports the DPKG_DEB_COMPRESSOR_TYPE environment
-# variable, which provides the same functionality as KDEB_COMPRESS. The
-# KDEB_COMPRESS variable will be removed in the future.
-define binary
-	$(Q)dh_testdir $(DH_OPTIONS)
-	$(Q)dh_testroot $(DH_OPTIONS)
-	$(Q)dh_prep $(DH_OPTIONS)
-	$(Q)+$(MAKE) $(make-opts) run-command KBUILD_RUN_COMMAND='+$$(srctree)/scripts/package/builddeb $(package)'
-	$(Q)dh_installdocs $(DH_OPTIONS)
-	$(Q)dh_installchangelogs $(DH_OPTIONS)
-	$(Q)dh_compress $(DH_OPTIONS)
-	$(Q)dh_fixperms $(DH_OPTIONS)
-	$(Q)dh_gencontrol $(DH_OPTIONS) -- -f$(call mk-files,$@)
-	$(Q)dh_md5sums $(DH_OPTIONS)
-	$(Q)dh_builddeb $(DH_OPTIONS) -- $(addprefix -Z,$(KDEB_COMPRESS))
-endef
-
-.PHONY: $(binary-targets)
-$(binary-targets): build-arch
-	$(Q)truncate -s0 $(call mk-files,$@)
-	$(if $(package),$(binary))
-
+# Follow the Orange Pi 6.18 intdeb-pkg flow; builddeb calls dpkg tools directly.
 .PHONY: binary binary-indep binary-arch
 binary: binary-arch binary-indep
 binary-indep: build-indep
-binary-arch: $(binary-targets)
-	$(Q)cat $(call mk-files,$^) > debian/files
+binary-arch:
+	$(Q)+$(MAKE) $(make-opts) -f $(srctree)/Makefile intdeb-pkg
 
 .PHONY: build build-indep build-arch
 build: build-arch build-indep
@@ -81,7 +44,7 @@ build-arch:
 
 .PHONY: clean
 clean:
-	$(Q)dh_clean
+	$(Q)rm -rf debian/linux-* debian/user-mode-linux-*
 	$(Q)rm -rf debian/deb-env.vars* debian/*.files
 	$(Q)$(MAKE) ARCH=$(ARCH) clean
 

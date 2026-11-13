@@ -164,7 +164,19 @@ else
 	debian_revision=$("${srctree}/scripts/build-version")
 	packageversion=${upstream_version}-${debian_revision}
 fi
-sourcename=${KDEB_SOURCENAME:-linux-upstream}
+sourcename=${KDEB_SOURCENAME:-linux-${KERNELRELEASE}}
+package_suffix="${BRANCH}${LOCALVERSION}"
+
+# Only request cross-architecture libraries used by the selected header tools.
+# A minimal A733 build has neither DWARF consumers nor scripts/sign-file.
+dw_dep=
+if is_enabled CONFIG_DEBUG_INFO || is_enabled CONFIG_OBJTOOL; then
+	dw_dep="libdw-dev:native,"
+fi
+ssl_headers_dep=
+if is_enabled CONFIG_MODULE_SIG_FORMAT; then
+	ssl_headers_dep="libssl-dev <!pkg.${sourcename}.nokernelheaders>,"
+fi
 
 if [ "$ARCH" = "um" ] ; then
 	packagename=user-mode-linux
@@ -189,8 +201,6 @@ fi
 
 echo $debarch > debian/arch
 
-host_gnu=$(dpkg-architecture -a "${debarch}" -q DEB_HOST_GNU_TYPE | sed 's/_/-/g')
-
 # Generate a simple changelog template
 cat <<EOF > debian/changelog
 $sourcename ($packageversion) $distribution; urgency=low
@@ -200,6 +210,8 @@ $sourcename ($packageversion) $distribution; urgency=low
  -- $maintainer  $(date -R)
 EOF
 
+# Header helpers use Kbuild's CC in install-extmod-build, including an
+# external cross toolchain. Do not require a second, distribution GCC package.
 # Generate a control file
 cat <<EOF > debian/control
 Source: $sourcename
@@ -207,20 +219,30 @@ Section: kernel
 Priority: optional
 Maintainer: $maintainer
 Rules-Requires-Root: no
-Build-Depends: debhelper-compat (= 12)
+Build-Depends: dpkg-dev (>= 1.19.0)
 Build-Depends-Arch: bc, bison, flex,
- gcc-${host_gnu} <!pkg.${sourcename}.nokernelheaders>,
- kmod, libdw-dev:native, libelf-dev:native,
- libssl-dev:native, libssl-dev <!pkg.${sourcename}.nokernelheaders>,
+ kmod, ${dw_dep} libelf-dev:native,
+ libssl-dev:native, ${ssl_headers_dep}
  python3:native, rsync
 Homepage: https://www.kernel.org/
 
-Package: $packagename-${KERNELRELEASE}
+Package: $packagename-${package_suffix}
 Architecture: $debarch
+Depends: initramfs-tools, u-boot-tools
 Description: Linux kernel, version ${KERNELRELEASE}
  This package contains the Linux kernel, modules and corresponding other
  files, version: ${KERNELRELEASE}.
 EOF
+
+if is_enabled CONFIG_OF; then
+cat <<EOF >> debian/control
+
+Package: linux-dtb-${package_suffix}
+Architecture: $debarch
+Description: Device trees for Linux ${KERNELRELEASE}
+ This package installs device trees under /boot/dtb-${KERNELRELEASE}.
+EOF
+fi
 
 if [ "${SRCARCH}" != um ]; then
 cat <<EOF >> debian/control
@@ -238,7 +260,7 @@ EOF
 if is_enabled CONFIG_MODULES; then
 cat <<EOF >> debian/control
 
-Package: linux-headers-${KERNELRELEASE}
+Package: linux-headers-${package_suffix}
 Architecture: $debarch
 Build-Profiles: <!pkg.${sourcename}.nokernelheaders>
 Description: Linux kernel headers for ${KERNELRELEASE} on $debarch
@@ -252,7 +274,7 @@ fi
 if is_enabled CONFIG_DEBUG_INFO; then
 cat <<EOF >> debian/control
 
-Package: linux-image-${KERNELRELEASE}-dbg
+Package: linux-image-${package_suffix}-dbg
 Section: debug
 Architecture: $debarch
 Build-Profiles: <!pkg.${sourcename}.nokerneldbg>
