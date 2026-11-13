@@ -886,7 +886,9 @@ static struct ccu_div gpu0_clk = {
 							   &ccu_div_ops, 0),
 	}
 };
-static SUNXI_CCU_GATE_HWS(bus_gpu0_clk, "bus-gpu0", ahb_hws, 0xb24, BIT(0), 0);
+/* Register access needs both the GPU-local and the AHB matrix gates. */
+static SUNXI_CCU_GATE_HW(bus_gpu0_clk, "bus-gpu0", &ahb_gpu0_clk.common.hw,
+			 0xb24, BIT(0), 0);
 
 static const struct clk_parent_data dram_parents[] = {
 	{ .hw = &pll_ddr_clk.common.hw, },
