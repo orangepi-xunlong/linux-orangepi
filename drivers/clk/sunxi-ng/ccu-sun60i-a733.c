@@ -627,7 +627,8 @@ static SUNXI_CCU_GATE_HWS(mbus_gmac0_clk, "mbus-gmac0", mbus_hws,
 /* Undocumented, taken from the vendor kernel. */
 static SUNXI_CCU_GATE_HWS(mbus_gmac1_clk, "mbus-gmac1", mbus_hws,
 			  0x5e4, BIT(12), 0);
-static SUNXI_CCU_GATE_HWS(mbus_ve_dec0_clk, "mbus-ve-dec0", mbus_hws,
+static SUNXI_CCU_GATE_HW(mbus_ve_dec0_clk, "mbus-ve-dec0",
+			 &mbus_ve_dec0_gate_clk.common.hw,
 			  0x5e4, BIT(18), 0);
 
 static SUNXI_CCU_GATE_HWS(bus_dma0_clk, "bus-dma0", ahb_hws,
@@ -824,7 +825,8 @@ static SUNXI_CCU_M_HW_WITH_MUX_GATE(ve_dec0_clk, "ve-dec0", ve_dec_parents, 0xa8
 				    CLK_SET_RATE_PARENT);
 
 static SUNXI_CCU_GATE_HWS(bus_ve_enc0_clk, "bus-ve-enc0", ahb_hws, 0xa8c, BIT(0), 0);
-static SUNXI_CCU_GATE_HWS(bus_ve_dec0_clk, "bus-ve-dec0", ahb_hws, 0xa8c, BIT(2), 0);
+static SUNXI_CCU_GATE_HW(bus_ve_dec0_clk, "bus-ve-dec0",
+			 &ahb_ve_dec_clk.common.hw, 0xa8c, BIT(2), 0);
 
 static const struct clk_hw *ce_parents[] = {
 	&sys_24M_clk.hw,
