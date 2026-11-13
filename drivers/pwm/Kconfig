@@ -738,6 +738,15 @@ config PWM_STMPE
 	  This enables support for the PWMs found in the STMPE I/O
 	  expanders.
 
+config PWM_SUN60I_A733
+	tristate "Allwinner A733 PWM support"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on OF && COMMON_CLK && HAS_IOMEM
+	help
+	  Continuous PWM output for the A733 v203 controller, using its
+	  SYS_CLK24M source. Capture, complementary and group modes are
+	  not supported.
+
 config PWM_SUN4I
 	tristate "Allwinner PWM support"
 	depends on ARCH_SUNXI || COMPILE_TEST
