@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0
+config AP6XXX
+	tristate "Synaptics AP6611S SDIO wireless support"
+	depends on MMC && CFG80211
+	select BCMDHD_SDIO
+	help
+	  DHD support for SYN43711/AP6611S, which is not supported by brcmfmac.
+	  The host MMC power sequence controls the module power and reset.
+
+config BCMDHD_SDIO
+	bool

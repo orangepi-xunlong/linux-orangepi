@@ -28,6 +28,10 @@ merged into Linux 7.3 below.
    * - PWM and fan
      - PWM framework, thermal cooling
      - Upstream Rockchip multifunction PWM submission; fan enabled by default.
+   * - AP6611S Wi-Fi and Bluetooth
+     - cfg80211/SDIO and UART HCI
+     - BSP DHD Wi-Fi, mainline MMC power sequencing, rfkill and UART;
+       existing firmware and Bluetooth userspace service are reused.
    * - Expansion CAN
      - SocketCAN
      - BSP controller driver through overlays. Classical CAN only;
@@ -97,6 +101,7 @@ Validation and board tests
 
 * Serial boot, RK806 voltages, CPU frequency, thermal zones and fan.
 * SD/eMMC/UFS reads and writes, PCIe/NVMe and USB2/USB3 devices.
+* Wi-Fi connection and sustained transfer, Bluetooth scan and connection.
 * Requested expansion overlays, followed by reboot and suspend/resume.
 
 Keep the complete boot log and report the active overlays, DTB name,

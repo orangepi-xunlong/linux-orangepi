@@ -17,6 +17,7 @@
 	aliases {
 		mmc0 = &sdmmc;
 		mmc1 = &sdhci;
+		mmc2 = &sdio;
 	};
 
 	chosen {
@@ -128,12 +129,28 @@
 		};
 	};
 
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&hym8563>;
+		clock-names = "ext_clock";
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_poweren_gpio>;
+		post-power-on-delay-ms = <200>;
+		reset-gpios = <&gpio1 RK_PC6 GPIO_ACTIVE_LOW>;
+	};
 	fan: pwm-fan {
 		compatible = "pwm-fan";
 		#cooling-cells = <2>;
 		pwms = <&pwm1_6ch_0 0 20000000 0>;
 		cooling-levels = <0 255>;
 	};
+	wireless_bluetooth: bluetooth-rfkill {
+		compatible = "rfkill-gpio";
+		label = "bt_default";
+		radio-type = "bluetooth";
+		shutdown-gpios = <&gpio1 RK_PC7 GPIO_ACTIVE_HIGH>;
+	};
+
 	ir-receiver {
 		compatible = "gpio-ir-receiver";
 		gpios = <&gpio0 RK_PD3 GPIO_ACTIVE_LOW>;
@@ -158,6 +175,15 @@
 
 &cpu_l0 {
 	cpu-supply = <&vdd_cpu_lit_s0>;
+};
+
+&gpio1 {
+	bt-wake-hog {
+		gpio-hog;
+		gpios = <RK_PD4 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "bt-wake";
+	};
 };
 
 &i2c2 {
@@ -208,6 +234,13 @@
 	};
 
 
+	wireless-wlan {
+
+		wifi_poweren_gpio: wifi-poweren-pin {
+			rockchip,pins = <1 RK_PC6 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
 	board-control {
 		pcie0_pwren: pcie0-pwren {
 			rockchip,pins = <4 RK_PC7 RK_FUNC_GPIO &pcfg_pull_none>;
@@ -247,6 +280,25 @@
 	status = "okay";
 };
 
+&sdio {
+	max-frequency = <200000000>;
+	no-sd;
+	no-mmc;
+	bus-width = <4>;
+	disable-wp;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	non-removable;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc1m0_bus4 &sdmmc1m0_clk &sdmmc1m0_cmd>;
+	sd-uhs-sdr104;
+	vmmc-supply = <&vcc_3v3_s3>;
+	vqmmc-supply = <&vcc_1v8_s3>;
+	status = "okay";
+};
+
 &sdmmc {
 	max-frequency = <200000000>;
 	no-sdio;
@@ -269,6 +321,13 @@
 &uart0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0m0_xfer>;
+	status = "okay";
+};
+
+&uart4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart4m1_xfer &uart4m1_ctsn &uart4m1_rtsn>;
+	uart-has-rtscts;
 	status = "okay";
 };
 
