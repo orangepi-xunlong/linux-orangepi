@@ -123,8 +123,8 @@ The standalone cross-build and package check used for this port is::
         KDEB_PKGVERSION=1.0.0 KDEB_COMPRESS=xz KBUILD_DEBARCH=arm64 \
         -j$(nproc) bindeb-pkg
 
-Host packaging needs ``debhelper`` and ``libdw-dev`` as well as the normal
-kernel cross-build dependencies. Packages are emitted in the parent of
+With ``BRANCH=next``, the packaging rules use ``dpkg-dev`` and the same
+cross toolchain as the kernel build. Packages are emitted in the parent of
 the output directory. The image, DTB and headers packages use the existing
 orangepi-build names with ``next-rockchip-rk3576``. The boot package hooks
 provide a raw ``/boot/Image`` and ``/boot/dtb`` for the existing U-Boot

@@ -29,7 +29,18 @@ make-opts = ARCH=$(ARCH) KERNELRELEASE=$(KERNELRELEASE) \
 
 binary-targets := $(addprefix binary-, image image-dbg headers libc-dev dtb)
 
+ifneq ($(BRANCH),)
+all-packages := $(shell sed -n 's/^Package: //p' debian/control)
+source-package := $(shell dpkg-parsechangelog -S Source)
+ifneq ($(filter pkg.$(source-package).nokernelheaders,$(DEB_BUILD_PROFILES)),)
+    all-packages := $(filter-out linux-headers-%,$(all-packages))
+endif
+ifneq ($(filter pkg.$(source-package).nokerneldbg,$(DEB_BUILD_PROFILES)),)
+    all-packages := $(filter-out %-dbg,$(all-packages))
+endif
+else
 all-packages = $(shell dh_listpackages)
+endif
 image-package = $(filter linux-image-% user-%, $(filter-out %-dbg, $(all-packages)))
 image-dbg-package = $(filter %-dbg, $(all-packages))
 libc-dev-package = $(filter linux-libc-dev, $(all-packages))
@@ -39,6 +50,17 @@ dtb-package = $(filter linux-dtb-%, $(all-packages))
 mk-files = $(patsubst binary-%,debian/%.files,$1)
 package = $($(@:binary-%=%-package))
 
+define stage_package
+	$(Q)+$(MAKE) $(make-opts) run-command KBUILD_RUN_COMMAND='+$$(srctree)/scripts/package/builddeb $(package) $(1)'
+endef
+
+ifneq ($(BRANCH),)
+# Like the Orange Pi 6.12 packages, build directly with dpkg.
+define binary
+	$(Q)rm -rf debian/$(package)
+	$(call stage_package,$(call mk-files,$@))
+endef
+else
 # DH_OPTION is an environment variable common for all debhelper commands.
 # We could 'export' it, but here it is passed from the command line to clarify
 # which package is being processed in the build log.
@@ -52,7 +74,7 @@ define binary
 	$(Q)dh_testdir $(DH_OPTIONS)
 	$(Q)dh_testroot $(DH_OPTIONS)
 	$(Q)dh_prep $(DH_OPTIONS)
-	$(Q)+$(MAKE) $(make-opts) run-command KBUILD_RUN_COMMAND='+$$(srctree)/scripts/package/builddeb $(package)'
+	$(call stage_package)
 	$(Q)dh_installdocs $(DH_OPTIONS)
 	$(Q)dh_installchangelogs $(DH_OPTIONS)
 	$(Q)dh_compress $(DH_OPTIONS)
@@ -61,6 +83,7 @@ define binary
 	$(Q)dh_md5sums $(DH_OPTIONS)
 	$(Q)dh_builddeb $(DH_OPTIONS) -- $(addprefix -Z,$(KDEB_COMPRESS))
 endef
+endif
 
 .PHONY: $(binary-targets)
 $(binary-targets): build-arch
@@ -82,7 +105,11 @@ build-arch:
 
 .PHONY: clean
 clean:
+ifeq ($(BRANCH),)
 	$(Q)dh_clean
+else
+	$(Q)rm -rf $(addprefix debian/,$(all-packages)) debian/files
+endif
 	$(Q)rm -rf debian/deb-env.vars* debian/*.files
 	$(Q)$(MAKE) ARCH=$(ARCH) clean
 

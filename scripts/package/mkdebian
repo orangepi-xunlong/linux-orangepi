@@ -196,8 +196,6 @@ fi
 
 echo $debarch > debian/arch
 
-host_gnu=$(dpkg-architecture -a "${debarch}" -q DEB_HOST_GNU_TYPE | sed 's/_/-/g')
-
 # Generate a simple changelog template
 cat <<EOF > debian/changelog
 $sourcename ($packageversion) $distribution; urgency=low
@@ -214,12 +212,26 @@ Section: kernel
 Priority: optional
 Maintainer: $maintainer
 Rules-Requires-Root: no
+EOF
+
+if [ -n "${BRANCH:-}" ]; then
+	cat <<EOF >> debian/control
+Build-Depends: bc, bison, flex, kmod, libelf-dev:native, libssl-dev:native,
+ python3:native, rsync
+EOF
+else
+	host_gnu=$(dpkg-architecture -a "${debarch}" -q DEB_HOST_GNU_TYPE | sed 's/_/-/g')
+	cat <<EOF >> debian/control
 Build-Depends: debhelper-compat (= 12)
 Build-Depends-Arch: bc, bison, flex,
  gcc-${host_gnu} <!pkg.${sourcename}.nokernelheaders>,
  kmod, libdw-dev:native, libelf-dev:native,
  libssl-dev:native$(if is_enabled CONFIG_MODULE_SIG_FORMAT; then echo ", libssl-dev <!pkg.${sourcename}.nokernelheaders>"; fi),
  python3:native, rsync
+EOF
+fi
+
+cat <<EOF >> debian/control
 Homepage: https://www.kernel.org/
 
 Package: $packagename-${package_suffix}
