@@ -12,10 +12,14 @@
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
 #include <linux/gpio/consumer.h>
+#include <linux/of.h>
+#include <linux/property.h>
 #include <linux/usb/tcpci.h>
 #include <linux/usb/tcpm.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
+
+#include <drm/bridge/aux-bridge.h>
 
 #define RT1711H_PHYCTRL1	0x80
 #define RT1711H_PHYCTRL2	0x81
@@ -296,6 +300,23 @@ static int rt1711h_sw_reset(struct rt1711h_chip *chip)
 
 static void rt1711h_unregister_tcpci_port(void *tcpci);
 
+static int rt1711h_register_dp_bridge(struct device *dev)
+{
+	struct fwnode_handle *connector __free(fwnode_handle) =
+		device_get_named_child_node(dev, "connector");
+	struct fwnode_handle *ep __free(fwnode_handle) = NULL;
+
+	if (!is_of_node(connector))
+		return 0;
+
+	/* Port 2 describes the DisplayPort SBU/AUX connection. */
+	ep = fwnode_graph_get_endpoint_by_id(connector, 2, 0, 0);
+	if (!ep)
+		return 0;
+
+	return PTR_ERR_OR_ZERO(drm_dp_hpd_bridge_register(dev, to_of_node(connector)));
+}
+
 static int rt1711h_probe(struct i2c_client *client)
 {
 	int ret;
@@ -344,6 +365,10 @@ static int rt1711h_probe(struct i2c_client *client)
 	ret = devm_add_action_or_reset(chip->dev, rt1711h_unregister_tcpci_port, chip->tcpci);
 	if (ret)
 		return ret;
+
+	ret = rt1711h_register_dp_bridge(chip->dev);
+	if (ret)
+		return dev_err_probe(chip->dev, ret, "failed to register DP HPD bridge\n");
 
 	ret = devm_request_threaded_irq(chip->dev, client->irq, NULL,
 					rt1711h_irq,

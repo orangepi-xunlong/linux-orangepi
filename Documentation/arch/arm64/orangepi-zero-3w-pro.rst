@@ -25,6 +25,13 @@ merged into Linux 7.3 below.
    * - CPU, thermal, RK806, GPIO, UART, I2C, SPI, RTC, IR
      - Standard Linux drivers
      - Mainline drivers and board wiring; board IR keymap added.
+   * - SD, eMMC, UFS, PCIe/NVMe, USB
+     - MMC, SCSI, PCI, USB
+     - Mainline. USB-C uses TCPM/HUSB311 and upstream DWC3/PHY submissions.
+   * - HDMI, USB-C DP, DSI panel, display audio
+     - DRM/KMS and ALSA
+     - Mainline with upstream DP/USB PHY submissions, VOP fixes and the
+       BSP panel initialization sequence. DSI requires the LCD overlay.
    * - PWM and fan
      - PWM framework, thermal cooling
      - Upstream Rockchip multifunction PWM submission; fan enabled by default.
@@ -102,6 +109,8 @@ Validation and board tests
 * Serial boot, RK806 voltages, CPU frequency, thermal zones and fan.
 * SD/eMMC/UFS reads and writes, PCIe/NVMe and USB2/USB3 devices.
 * Wi-Fi connection and sustained transfer, Bluetooth scan and connection.
+* HDMI/DP mode setting and sound; USB-C insertion, removal and both cable
+  orientations; optional DSI display and touch.
 * Requested expansion overlays, followed by reboot and suspend/resume.
 
 Keep the complete boot log and report the active overlays, DTB name,
@@ -117,3 +126,12 @@ Provenance and integration notes
 * PWM: Nicolas Frattaroli's multifunction PWM v5 submission, plus the
   applicable RK3576 VOP fixes, from Armbian's patch tree at commit
   ``38ca02432f4c5c30866858748efd1a4d9c3d7dce``.
+* USB-C/DP: Sebastian Reichel's DW-DP v12, USBDP cleanup v15 parts 1/2,
+  DWC3 Rockchip glue v19 and USBDP part 3 v17 submissions. Cover messages
+  identify the exact series:
+
+  - ``20261114-synopsys-dw-dp-improvements-v12-0-d42d3dc5bdd4@collabora.com``
+  - ``20260915-rockchip-usbdp-cleanup-v15-0-80e2c11d1ce8@collabora.com``
+  - ``20260915-rockchip-usbdp-cleanup-part2-v15-0-8d507cb1174f@collabora.com``
+  - ``20261114-b4-rockchip-dwc3-rockchip-glue-v19-0-b79fb5f4b42a@collabora.com``
+  - ``20261114-b4-rockchip-usbdp-cleanup-part3-v17-0-1af5f566408e@collabora.com``

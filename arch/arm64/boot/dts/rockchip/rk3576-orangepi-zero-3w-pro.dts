@@ -7,8 +7,12 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/pinctrl/rockchip.h>
 #include <dt-bindings/pwm/pwm.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
+#include <dt-bindings/usb/pd.h>
 #include "rk3576.dtsi"
 #include "rk3576-rk806.dtsi"
+
+/delete-node/ &hdmi_sound;
 
 / {
 	model = "Orange Pi Zero 3W Pro";
@@ -22,6 +26,34 @@
 
 	chosen {
 		stdout-path = "serial0:1500000n8";
+	};
+
+	hdmi_sound: hdmi-sound {
+		compatible = "rockchip,hdmi";
+		rockchip,mclk-fs = <128>;
+		rockchip,card-name = "rockchip-hdmi";
+		rockchip,cpu = <&sai6>;
+		rockchip,codec = <&hdmi>;
+		rockchip,jack-det;
+	};
+
+	dp0_sound: dp0-sound {
+		compatible = "rockchip,hdmi";
+		rockchip,mclk-fs = <512>;
+		rockchip,card-name = "rockchip-dp0";
+		rockchip,cpu = <&spdif_tx3>;
+		rockchip,codec = <&dp 1>;
+		rockchip,jack-det;
+	};
+
+	hdmi-con {
+		compatible = "hdmi-connector";
+		type = "a";
+		port {
+			hdmi_con_in: endpoint {
+				remote-endpoint = <&hdmi_out_con>;
+			};
+		};
 	};
 
 	/* The power-input USB-C receptacle supplies 5 V directly. */
@@ -105,6 +137,32 @@
 		vin-supply = <&vcc_sys>;
 	};
 
+	vbus5v0_typec: vbus5v0-typec {
+		compatible = "regulator-fixed";
+		regulator-name = "vbus5v0_typec";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio0 RK_PD0 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc_sys>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usb_otg0_pwren>;
+	};
+
+	/* HDMI +5 V is switched by GPIO4_C6 on schematic page 30. */
+	vcc5v_hdmi_tx: vcc5v-hdmi-tx {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v_hdmi_tx";
+		regulator-always-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio4 RK_PC6 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc_sys>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hdmi_tx_on>;
+	};
+
 	/* GPIO4_C7 drives the PCIe FPC power-enable signal. */
 	vcc3v3_pcie0: vcc3v3-pcie0 {
 		compatible = "regulator-fixed";
@@ -159,6 +217,13 @@
 		linux,rc-map-name = "rc-orangepi";
 	};
 
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm2_8ch_2 0 25000 0>;
+		brightness-levels = <0 20 40 60 80 100 128 160 192 224 255>;
+		default-brightness-level = <6>;
+		status = "disabled";
+	};
 };
 
 &combphy0_ps {
@@ -177,6 +242,50 @@
 	cpu-supply = <&vdd_cpu_lit_s0>;
 };
 
+&dp {
+	#sound-dai-cells = <1>;
+	status = "okay";
+};
+
+&dp0_in {
+	dp0_in_vp2: endpoint {
+		remote-endpoint = <&vp2_out_dp>;
+	};
+};
+
+&dp0_out {
+	dp_out_phy: endpoint {
+		remote-endpoint = <&usbdp_phy_dp_in>;
+	};
+};
+
+&dsi {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	dsi_panel: panel@0 {
+		compatible = "innolux,afj101-ba2131";
+		reg = <0>;
+		backlight = <&backlight>;
+		reset-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+		enable-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd_gpio>;
+		status = "disabled";
+		port {
+			panel_in_dsi: endpoint {
+				remote-endpoint = <&dsi_out_panel>;
+			};
+		};
+	};
+};
+
+&dsi_out {
+	dsi_out_panel: endpoint {
+		remote-endpoint = <&panel_in_dsi>;
+	};
+};
+
 &gpio1 {
 	bt-wake-hog {
 		gpio-hog;
@@ -186,10 +295,88 @@
 	};
 };
 
+&hdmi {
+	status = "okay";
+};
+
+&hdmi_in {
+	hdmi_in_vp0: endpoint {
+		remote-endpoint = <&vp0_out_hdmi>;
+	};
+};
+
+&hdmi_out {
+	hdmi_out_con: endpoint {
+		remote-endpoint = <&hdmi_con_in>;
+	};
+};
+
+&hdptxphy {
+	status = "okay";
+};
+
 &i2c2 {
 	status = "okay";
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c2m0_xfer>;
+
+	/* Board readout: HUSB311 VID 0x2e99, PID 0x0311 at 0x4e. */
+	usbc0: husb311@4e {
+		compatible = "hynetek,husb311", "richtek,rt1711h";
+		reg = <0x4e>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PC7 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&usbc0_int>;
+		vbus-supply = <&vbus5v0_typec>;
+		status = "okay";
+
+		usb_con: connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "dual";
+			power-role = "dual";
+			try-power-role = "sink";
+			op-sink-microwatt = <1000000>;
+			sink-pdos =
+				<PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
+				 PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM)
+				 PDO_FIXED(12000, 3000, PDO_FIXED_USB_COMM) >;
+			source-pdos =
+				<PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>;
+
+			altmodes {
+				displayport {
+					svid = /bits/ 16 <0xff01>;
+					vdo = <0xffffffff>;
+				};
+			};
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				port@0 {
+					reg = <0>;
+					usbc0_hs_ep: endpoint {
+						remote-endpoint = <&usb_drd0_hs_ep>;
+					};
+				};
+				port@1 {
+					reg = <1>;
+					usbc0_ss_ep: endpoint {
+						remote-endpoint = <&usbdp_phy_ss_out>;
+					};
+				};
+				port@2 {
+					reg = <2>;
+					usbc0_dp_ep: endpoint {
+						remote-endpoint = <&usbdp_phy_dp_out>;
+					};
+				};
+			};
+
+		};
+	};
 
 	hym8563: rtc@51 {
 		compatible = "haoyu,hym8563";
@@ -201,6 +388,28 @@
 		interrupt-parent = <&gpio0>;
 		interrupts = <RK_PA0 IRQ_TYPE_LEVEL_LOW>;
 		wakeup-source;
+	};
+};
+
+&i2c5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5m3_xfer>;
+	status = "okay";
+
+	gt9xx_0: touchscreen@5d {
+		compatible = "goodix,gt9271";
+		reg = <0x5d>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PC3 IRQ_TYPE_LEVEL_LOW>;
+		irq-gpios = <&gpio0 RK_PC3 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio0 RK_PC6 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_gpio>;
+		touchscreen-inverted-x;
+		touchscreen-swapped-x-y;
+		touchscreen-size-x = <1280>;
+		touchscreen-size-y = <800>;
+		status = "disabled";
 	};
 };
 
@@ -242,8 +451,33 @@
 	};
 
 	board-control {
+		usb_otg0_pwren: usb-otg0-pwren {
+			rockchip,pins = <0 RK_PD0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		usbc0_int: usbc0-int {
+			rockchip,pins = <0 RK_PC7 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		hdmi_tx_on: hdmi-tx-on {
+			rockchip,pins = <4 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
 		pcie0_pwren: pcie0-pwren {
 			rockchip,pins = <4 RK_PC7 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+	lcd {
+		lcd_gpio: lcd-pins {
+			rockchip,pins = <1 RK_PD5 RK_FUNC_GPIO &pcfg_pull_none>,
+					<3 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	touch {
+		touch_gpio: touch-pins {
+			rockchip,pins = <0 RK_PC3 RK_FUNC_GPIO &pcfg_pull_up>,
+					<0 RK_PC6 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 	};
 	ir {
@@ -256,6 +490,19 @@
 &pwm1_6ch_0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pwm1m0_ch0>;
+	status = "okay";
+};
+
+&pwm2_8ch_2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm2m3_ch2>;
+	status = "disabled";
+};
+
+&sai6 {
+	dmas = <&dmac2 4>;
+	dma-names = "tx";
+	rockchip,sai-min-slot-width = <32>;
 	status = "okay";
 };
 
@@ -314,7 +561,27 @@
 	status = "okay";
 };
 
+&spdif_tx3 {
+	status = "okay";
+};
+
 &tsadc {
+	status = "okay";
+};
+
+&u2phy0 {
+	status = "okay";
+};
+
+&u2phy0_otg {
+	status = "okay";
+};
+
+&u2phy1 {
+	status = "okay";
+};
+
+&u2phy1_otg {
 	status = "okay";
 };
 
@@ -337,6 +604,98 @@
 	vccq2-supply = <&vcc1v8_ufs_vccq2_s0>;
 	reset-gpios = <&gpio4 RK_PD0 GPIO_ACTIVE_LOW>;
 	status = "okay";
+};
+
+&usb_drd0_dwc3 {
+	usb-role-switch;
+	dr_mode = "otg";
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+			usb_drd0_hs_ep: endpoint {
+				remote-endpoint = <&usbc0_hs_ep>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+			usb_drd0_ss_ep: endpoint {
+				remote-endpoint = <&usbdp_phy_usb_in>;
+			};
+		};
+	};
+};
+
+&usb_drd1_dwc3 {
+	dr_mode = "host";
+	maximum-speed = "high-speed";
+	phys = <&u2phy1_otg>, <&combphy1_psu PHY_TYPE_USB3>;
+	phy-names = "usb2-phy", "usb3-phy";
+	status = "okay";
+};
+
+&usbdp_phy {
+	mode-switch;
+	orientation-switch;
+	sbu1-dc-gpios = <&gpio2 RK_PA6 GPIO_ACTIVE_HIGH>;
+	sbu2-dc-gpios = <&gpio2 RK_PA7 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		port@0 {
+			reg = <0>;
+			usbdp_phy_ss_out: endpoint {
+				remote-endpoint = <&usbc0_ss_ep>;
+			};
+		};
+		port@1 {
+			reg = <1>;
+			usbdp_phy_usb_in: endpoint {
+				remote-endpoint = <&usb_drd0_ss_ep>;
+			};
+		};
+		port@2 {
+			reg = <2>;
+			usbdp_phy_dp_in: endpoint {
+				remote-endpoint = <&dp_out_phy>;
+			};
+		};
+		port@3 {
+			reg = <3>;
+			usbdp_phy_dp_out: endpoint {
+				remote-endpoint = <&usbc0_dp_ep>;
+			};
+		};
+	};
+};
+
+&vop {
+	status = "okay";
+};
+
+&vop_mmu {
+	status = "okay";
+};
+
+&vp0 {
+	vp0_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
+		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
+		remote-endpoint = <&hdmi_in_vp0>;
+	};
+};
+
+&vp2 {
+	vp2_out_dp: endpoint@a {
+		reg = <ROCKCHIP_VOP2_EP_DP0>;
+		remote-endpoint = <&dp0_in_vp2>;
+	};
 };
 
 &wdt {

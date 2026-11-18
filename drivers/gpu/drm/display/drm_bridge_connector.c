@@ -146,6 +146,9 @@ static void drm_bridge_connector_hpd_notify(struct drm_connector *connector,
 	struct drm_bridge_connector *bridge_connector =
 		to_drm_bridge_connector(connector);
 
+	if (bridge_connector->bridge_dp_audio && status == connector_status_disconnected)
+		drm_connector_hdmi_audio_plugged_notify(connector, false);
+
 	/* Notify all bridges in the pipeline of hotplug events. */
 	drm_for_each_bridge_in_chain(bridge_connector->encoder, bridge) {
 		if (bridge->funcs->hpd_notify)
@@ -179,6 +182,12 @@ static void drm_bridge_connector_oob_hotplug_event(struct drm_connector *connect
 {
 	struct drm_bridge_connector *bridge_connector =
 		to_drm_bridge_connector(connector);
+
+	/* Notify all bridges in the pipeline of hotplug events. */
+	drm_for_each_bridge_in_chain(bridge_connector->encoder, bridge) {
+		if (bridge->funcs->oob_notify)
+			bridge->funcs->oob_notify(bridge, connector, status);
+	}
 
 	drm_bridge_connector_handle_hpd(bridge_connector, status);
 }
@@ -325,6 +334,7 @@ static const struct drm_connector_funcs drm_bridge_connector_funcs = {
 static int drm_bridge_connector_get_modes_edid(struct drm_connector *connector,
 					       struct drm_bridge *bridge)
 {
+	struct drm_bridge_connector *bridge_connector = to_drm_bridge_connector(connector);
 	enum drm_connector_status status;
 	const struct drm_edid *drm_edid;
 	int n;
@@ -340,6 +350,10 @@ static int drm_bridge_connector_get_modes_edid(struct drm_connector *connector,
 	}
 
 	drm_edid_connector_update(connector, drm_edid);
+	/* The codec reads ELD synchronously in its plug callback. */
+	if (bridge_connector->bridge_dp_audio)
+		drm_connector_hdmi_audio_plugged_notify(connector,
+						       connector->display_info.has_audio);
 	n = drm_edid_connector_add_modes(connector);
 
 	drm_edid_free(drm_edid);
@@ -347,6 +361,8 @@ static int drm_bridge_connector_get_modes_edid(struct drm_connector *connector,
 
 no_edid:
 	drm_edid_connector_update(connector, NULL);
+	if (bridge_connector->bridge_dp_audio)
+		drm_connector_hdmi_audio_plugged_notify(connector, false);
 	return 0;
 }
 

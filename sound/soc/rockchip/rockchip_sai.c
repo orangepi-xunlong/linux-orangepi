@@ -51,6 +51,7 @@ struct rk_sai_dev {
 	struct snd_dmaengine_dai_dma_data playback_dma_data;
 	struct snd_pcm_substream *substreams[SNDRV_PCM_STREAM_LAST + 1];
 	unsigned int mclk_rate;
+	unsigned int min_slot_width;
 	unsigned int wait_time[SNDRV_PCM_STREAM_LAST + 1];
 	unsigned int tx_lanes;
 	unsigned int rx_lanes;
@@ -631,9 +632,12 @@ static int rockchip_sai_hw_params(struct snd_pcm_substream *substream,
 
 	regmap_update_bits(sai->regmap, reg, SAI_XCR_VDW_MASK | SAI_XCR_CSR_MASK, val);
 
-	if (!sai->is_tdm)
+	if (!sai->is_tdm) {
+		slot_width = max_t(unsigned int, params_physical_width(params),
+				   sai->min_slot_width);
 		regmap_update_bits(sai->regmap, reg, SAI_XCR_SBW_MASK,
-				   SAI_XCR_SBW(params_physical_width(params)));
+				   SAI_XCR_SBW(slot_width));
+	}
 
 	regmap_read(sai->regmap, reg, &val);
 
@@ -1402,6 +1406,11 @@ static int rockchip_sai_probe(struct platform_device *pdev)
 
 	sai->dev = &pdev->dev;
 	sai->fw_ratio = 1;
+	if (!of_property_read_u32(node, "rockchip,sai-min-slot-width",
+				  &sai->min_slot_width) &&
+	    (sai->min_slot_width < 16 || sai->min_slot_width > 32))
+		return dev_err_probe(&pdev->dev, -EINVAL, "Invalid minimum slot width\n");
+
 	/* match to register default */
 	sai->is_master_mode = true;
 	dev_set_drvdata(&pdev->dev, sai);

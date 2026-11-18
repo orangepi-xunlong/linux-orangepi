@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/soc/rockchip,vop2.h>
+
+&dsi {
+	status = "okay";
+};
+
+&dsi_panel {
+	status = "okay";
+};
+
+&mipidcphy {
+	status = "okay";
+};
+
+&backlight {
+	status = "okay";
+};
+
+&pwm2_8ch_2 {
+	status = "okay";
+};
+
+&gt9xx_0 {
+	status = "okay";
+};
+
+&dsi_in {
+	dsi_in_vp1: endpoint {
+		remote-endpoint = <&vp1_out_dsi>;
+	};
+};
+
+&vp1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	vp1_out_dsi: endpoint@4 {
+		reg = <ROCKCHIP_VOP2_EP_MIPI0>;
+		remote-endpoint = <&dsi_in_vp1>;
+	};
+};

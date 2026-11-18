@@ -52,6 +52,16 @@ config SND_SOC_ROCKCHIP_SPDIF
 	  Say Y or M if you want to add support for SPDIF driver for
 	  Rockchip SPDIF transceiver device.
 
+config SND_SOC_ROCKCHIP_HDMI
+	tristate "ASoC support for Rockchip HDMI and DisplayPort audio"
+	depends on OF
+	select SND_SOC_HDMI_CODEC
+	help
+	  Enable the Rockchip machine driver for boards connecting an I2S
+	  or SPDIF controller to an HDMI or DisplayPort audio codec.
+	  The device tree supplies the card name and master clock ratio.
+	  Enable jack detection to report display hotplug events to ALSA.
+
 config SND_SOC_ROCKCHIP_MAX98090
 	tristate "ASoC support for Rockchip boards using a MAX98090 codec"
 	depends on I2C && GPIOLIB

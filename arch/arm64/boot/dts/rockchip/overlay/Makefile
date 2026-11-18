@@ -6,6 +6,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-i2c3-m3.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-i2c5-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-i2c6-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-i2c9-m2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-opizero3wpro-lcd.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-pwm0-ch0-m0.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-pwm0-ch0-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-pwm0-ch1-m2.dtbo

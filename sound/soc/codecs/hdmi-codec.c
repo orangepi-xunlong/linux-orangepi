@@ -475,8 +475,12 @@ static int hdmi_codec_startup(struct snd_pcm_substream *substream,
 		if (ret)
 			return ret;
 
-		snd_parse_eld(dai->dev, &hcp->eld_parsed,
-			      hcp->eld, sizeof(hcp->eld));
+		/* An unplugged connector has an empty ELD during profile probing. */
+		if (hcp->eld[0])
+			snd_parse_eld(dai->dev, &hcp->eld_parsed,
+				      hcp->eld, sizeof(hcp->eld));
+		else
+			memset(&hcp->eld_parsed, 0, sizeof(hcp->eld_parsed));
 
 		ret = snd_pcm_hw_constraint_eld(substream->runtime, hcp->eld);
 		if (ret)
@@ -958,6 +962,10 @@ static void plugged_cb(struct device *dev, bool plugged)
 		if (hcp->hcd.ops->get_eld) {
 			hcp->hcd.ops->get_eld(dev->parent, hcp->hcd.data,
 					    hcp->eld, sizeof(hcp->eld));
+			if (!hcp->eld[0]) {
+				hdmi_codec_jack_report(hcp, 0);
+				return;
+			}
 			ret = snd_parse_eld(dev, &hcp->eld_parsed,
 					    hcp->eld, sizeof(hcp->eld));
 			if (ret < 0)
@@ -1110,6 +1118,13 @@ static void hdmi_remove(struct snd_soc_component *component)
 					      hcp->hcd.data, NULL, NULL);
 }
 
+static int hdmi_codec_get_jack_type(struct snd_soc_component *component)
+{
+	struct hdmi_codec_priv *hcp = snd_soc_component_get_drvdata(component);
+
+	return hcp->hcd.ops->hook_plugged_cb ? SND_JACK_AVOUT : 0;
+}
+
 static const struct snd_soc_component_driver hdmi_driver = {
 	.probe			= hdmi_probe,
 	.remove			= hdmi_remove,
@@ -1120,6 +1135,7 @@ static const struct snd_soc_component_driver hdmi_driver = {
 	.use_pmdown_time	= 1,
 	.endianness		= 1,
 	.set_jack		= hdmi_codec_set_jack,
+	.get_jack_type		= hdmi_codec_get_jack_type,
 };
 
 static int hdmi_codec_probe(struct platform_device *pdev)
