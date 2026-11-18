@@ -28,6 +28,9 @@ merged into Linux 7.3 below.
    * - SD, eMMC, UFS, PCIe/NVMe, USB
      - MMC, SCSI, PCI, USB
      - Mainline. USB-C uses TCPM/HUSB311 and upstream DWC3/PHY submissions.
+   * - GPU
+     - DRM Panfrost and Mesa
+     - Mainline. Board GPU OPPs use CRU clocks and the RK806 supply.
    * - HDMI, USB-C DP, DSI panel, display audio
      - DRM/KMS and ALSA
      - Mainline with upstream DP/USB PHY submissions, VOP fixes and the
@@ -35,6 +38,9 @@ merged into Linux 7.3 below.
    * - PWM and fan
      - PWM framework, thermal cooling
      - Upstream Rockchip multifunction PWM submission; fan enabled by default.
+   * - NPU, both cores
+     - DRM accel, Rocket
+     - RK3576 Rocket v16 upstream submission. This is not the RKNN ABI.
    * - AP6611S Wi-Fi and Bluetooth
      - cfg80211/SDIO and UART HCI
      - BSP DHD Wi-Fi, mainline MMC power sequencing, rfkill and UART;
@@ -43,6 +49,22 @@ merged into Linux 7.3 below.
      - SocketCAN
      - BSP controller driver through overlays. Classical CAN only;
        CAN FD support is not claimed.
+
+Rocket userspace must support the RK3576 v16 UAPI, including its parameter
+query and dual-core command layout. The submitter's reference runtime is
+https://github.com/gahingwoo/charsiu . Existing ``.rknn`` applications using
+``librknnrt`` cannot be used unchanged with this kernel configuration.
+
+On the Zero 3W Pro, Charsiu opened ``/dev/accel/accel0`` as a user in the
+``render`` group. An INT8 matrix multiplication matched the CPU reference
+byte for byte. Two concurrent Charsiu benchmarks completed and incremented
+the interrupts for both NPU cores. The board test used the Rocket v16
+backport in this tree.
+
+For GGUF inference on Debian or Ubuntu, install the arm64 package from
+https://github.com/gahingwoo/charsiu/releases and run ``charsiu-doctor``
+as the desktop user. ``charsiu pull`` can fetch a supported model. Model
+weights are distributed separately from the runtime.
 
 Building
 --------
@@ -111,6 +133,7 @@ Validation and board tests
 * Wi-Fi connection and sustained transfer, Bluetooth scan and connection.
 * HDMI/DP mode setting and sound; USB-C insertion, removal and both cable
   orientations; optional DSI display and touch.
+* Rocket device enumeration and RK3576-compatible inference on both cores.
 * Requested expansion overlays, followed by reboot and suspend/resume.
 
 Keep the complete boot log and report the active overlays, DTB name,
@@ -123,6 +146,10 @@ Provenance and integration notes
 * BSP donor: local ``orange-pi-6.12-rk35xx`` commit ``98ce3d990``. Board
   wiring, DHD, ISP39/CIF, panel, CAN and selected MPP/RGA drivers come from
   that tree. Copyright notices and existing driver layout are retained.
+* NPU: Jiaxing Hu's RK3576 Rocket v16 series, patches 1--15, from
+  https://github.com/gahingwoo/linux-rk3576-npu at commit
+  ``f240ed33a78b8739b5a06ed8e0ac5e813507b032``. Board integration uses
+  594 MHz and a fixed 750 mV NPU supply; BSP RKNN and DMC DVFS are not used.
 * PWM: Nicolas Frattaroli's multifunction PWM v5 submission, plus the
   applicable RK3576 VOP fixes, from Armbian's patch tree at commit
   ``38ca02432f4c5c30866858748efd1a4d9c3d7dce``.

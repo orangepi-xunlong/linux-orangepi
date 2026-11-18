@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/ {
+	gpu_opp_panfrost: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-198000000 {
+			opp-hz = /bits/ 64 <198000000>;
+			opp-microvolt = <750000 750000 850000>;
+		};
+
+		opp-396000000 {
+			opp-hz = /bits/ 64 <396000000>;
+			opp-microvolt = <750000 750000 850000>;
+		};
+
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <750000 750000 850000>;
+		};
+
+		opp-594000000 {
+			opp-hz = /bits/ 64 <594000000>;
+			opp-microvolt = <750000 750000 850000>;
+		};
+
+		opp-702000000 {
+			opp-hz = /bits/ 64 <702000000>;
+			opp-microvolt = <775000 775000 850000>;
+		};
+
+		/* A 786 MHz request rounds down to 702 MHz instead of using AUPLL. */
+		opp-786432000 {
+			opp-hz = /bits/ 64 <786432000>;
+			opp-microvolt = <850000 850000 850000>;
+		};
+	};
+};
+
+&gpu {
+	compatible = "rockchip,rk3576-mali", "arm,mali-bifrost";
+	/* Use the local CRU divider to avoid faults in the SCMI GPU clock service. */
+	clocks = <&cru CLK_GPU_SRC_PRE>, <&cru CLK_GPU>;
+	clock-names = "core", "bus";
+	assigned-clocks = <&cru CLK_GPU_SRC_PRE>;
+	assigned-clock-rates = <198000000>;
+	interrupts = <GIC_SPI 347 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 348 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 349 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-names = "job", "mmu", "gpu";
+	mali-supply = <&vdd_gpu_s0>;
+	operating-points-v2 = <&gpu_opp_panfrost>;
+	status = "okay";
+};
