@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include "rk3576-opizero3wpro-cam2.dtsi"
+
+&imx219 {
+	status = "okay";
+};

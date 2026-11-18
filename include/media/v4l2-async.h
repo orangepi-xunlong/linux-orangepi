@@ -114,6 +114,8 @@ struct v4l2_async_notifier_operations {
  *		  drivers
  * @done_list:	list of struct v4l2_subdev, already probed
  * @notifier_entry: member in a global list of notifiers
+ * @match_first: the connections describe alternatives for one physical port;
+ *		 only the first matching sub-device is bound
  */
 struct v4l2_async_notifier {
 	const struct v4l2_async_notifier_operations *ops;
@@ -123,6 +125,7 @@ struct v4l2_async_notifier {
 	struct list_head waiting_list;
 	struct list_head done_list;
 	struct list_head notifier_entry;
+	bool match_first;
 };
 
 /**

@@ -23,6 +23,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
 
+#include <media/rkisp-sensor.h>
 #include <media/v4l2-cci.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -1004,11 +1005,42 @@ static int imx219_init_state(struct v4l2_subdev *sd,
 	return imx219_set_pad_format(sd, state, &fmt);
 }
 
+static long imx219_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
+{
+	return rkisp_sensor_ioctl(sd, cmd, arg, "imx219");
+}
+
+static const struct v4l2_subdev_core_ops imx219_core_ops = {
+	.ioctl = imx219_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl32 = rkisp_sensor_compat_ioctl32,
+#endif
+};
+
 static const struct v4l2_subdev_video_ops imx219_video_ops = {
 	.s_stream = v4l2_subdev_s_stream_helper,
 };
 
+static int imx219_get_frame_interval(struct v4l2_subdev *sd,
+				       struct v4l2_subdev_state *state,
+				       struct v4l2_subdev_frame_interval *fi)
+{
+	struct imx219 *sensor = to_imx219(sd);
+	const struct v4l2_mbus_framefmt *fmt;
+
+	if (fi->pad || fi->which != V4L2_SUBDEV_FORMAT_ACTIVE)
+		return -EINVAL;
+
+	/* The active-state lock also protects the controls. */
+	fmt = v4l2_subdev_state_get_format(state, 0);
+	fi->interval.numerator = (fmt->width + sensor->hblank->val) *
+				 (fmt->height + sensor->vblank->val);
+	fi->interval.denominator = *sensor->pixel_rate->p_cur.p_s64;
+	return 0;
+}
+
 static const struct v4l2_subdev_pad_ops imx219_pad_ops = {
+	.get_frame_interval = imx219_get_frame_interval,
 	.enum_mbus_code = imx219_enum_mbus_code,
 	.get_fmt = v4l2_subdev_get_fmt,
 	.set_fmt = imx219_set_pad_format,
@@ -1019,6 +1051,7 @@ static const struct v4l2_subdev_pad_ops imx219_pad_ops = {
 };
 
 static const struct v4l2_subdev_ops imx219_subdev_ops = {
+	.core = &imx219_core_ops,
 	.video = &imx219_video_ops,
 	.pad = &imx219_pad_ops,
 };
@@ -1198,6 +1231,7 @@ static int imx219_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	v4l2_i2c_subdev_init(&imx219->sd, client, &imx219_subdev_ops);
+	rkisp_sensor_set_name(&imx219->sd, "imx219");
 	imx219->sd.internal_ops = &imx219_internal_ops;
 
 	/* Check the hardware configuration in device tree */

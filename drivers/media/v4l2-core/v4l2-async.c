@@ -184,6 +184,9 @@ v4l2_async_find_match(struct v4l2_async_notifier *notifier,
 		      struct v4l2_async_match_desc *match);
 	struct v4l2_async_connection *asc;
 
+	if (notifier->match_first && !list_empty(&notifier->done_list))
+		return NULL;
+
 	list_for_each_entry(asc, &notifier->waiting_list, asc_entry) {
 		/* bus_type has been verified valid before */
 		switch (asc->match.type) {
@@ -250,15 +253,19 @@ v4l2_async_nf_find_v4l2_dev(struct v4l2_async_notifier *notifier)
 	return notifier->v4l2_dev;
 }
 
-/*
- * Return true if all child sub-device notifiers are complete, false otherwise.
- */
+static bool v4l2_async_nf_is_waiting(struct v4l2_async_notifier *notifier)
+{
+	return !list_empty(&notifier->waiting_list) &&
+	       (!notifier->match_first || list_empty(&notifier->done_list));
+}
+
+/* Return true if all child sub-device notifiers are complete. */
 static bool
 v4l2_async_nf_can_complete(struct v4l2_async_notifier *notifier)
 {
 	struct v4l2_async_connection *asc;
 
-	if (!list_empty(&notifier->waiting_list))
+	if (v4l2_async_nf_is_waiting(notifier))
 		return false;
 
 	list_for_each_entry(asc, &notifier->done_list, asc_entry) {
@@ -283,7 +290,7 @@ v4l2_async_nf_try_complete(struct v4l2_async_notifier *notifier)
 	struct v4l2_async_notifier *__notifier = notifier;
 
 	/* Quick check whether there are still more sub-devices here. */
-	if (!list_empty(&notifier->waiting_list))
+	if (v4l2_async_nf_is_waiting(notifier))
 		return 0;
 
 	if (notifier->sd)
@@ -583,6 +590,7 @@ void v4l2_async_nf_init(struct v4l2_async_notifier *notifier,
 	INIT_LIST_HEAD(&notifier->done_list);
 	INIT_LIST_HEAD(&notifier->notifier_entry);
 	notifier->v4l2_dev = v4l2_dev;
+	notifier->match_first = false;
 }
 EXPORT_SYMBOL(v4l2_async_nf_init);
 
@@ -593,6 +601,7 @@ void v4l2_async_subdev_nf_init(struct v4l2_async_notifier *notifier,
 	INIT_LIST_HEAD(&notifier->done_list);
 	INIT_LIST_HEAD(&notifier->notifier_entry);
 	notifier->sd = sd;
+	notifier->match_first = false;
 }
 EXPORT_SYMBOL_GPL(v4l2_async_subdev_nf_init);
 

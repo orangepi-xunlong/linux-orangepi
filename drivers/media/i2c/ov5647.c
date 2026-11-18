@@ -15,6 +15,7 @@
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
+#include <linux/math64.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -24,6 +25,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/videodev2.h>
+#include <media/rkisp-sensor.h>
 #include <media/v4l2-cci.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
@@ -453,9 +455,15 @@ static const struct ov5647_mode ov5647_modes[] = {
 	},
 };
 
-/* Default sensor mode is 2x2 binned 640x480 SBGGR10_1X10. */
-#define OV5647_DEFAULT_MODE	(&ov5647_modes[3])
-#define OV5647_DEFAULT_FORMAT	(ov5647_modes[3].format)
+static const struct ov5647_mode *ov5647_default_mode(struct device *dev)
+{
+	/* RKAIQ prepares the ISP for the BSP's full-resolution startup mode. */
+	if (IS_ENABLED(CONFIG_VIDEO_ROCKCHIP_ISP) &&
+	    device_property_present(dev, "rockchip,camera-module-index"))
+		return &ov5647_modes[0];
+
+	return &ov5647_modes[3];
+}
 
 static int ov5647_set_virtual_channel(struct v4l2_subdev *sd, int channel)
 {
@@ -682,7 +690,16 @@ static int ov5647_sensor_set_register(struct v4l2_subdev *sd,
 #endif
 
 /* Subdev core operations registration */
+static long ov5647_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
+{
+	return rkisp_sensor_ioctl(sd, cmd, arg, "ov5647");
+}
+
 static const struct v4l2_subdev_core_ops ov5647_subdev_core_ops = {
+	.ioctl = ov5647_ioctl,
+#ifdef CONFIG_COMPAT
+	.compat_ioctl32 = rkisp_sensor_compat_ioctl32,
+#endif
 	.subscribe_event	= v4l2_ctrl_subdev_subscribe_event,
 	.unsubscribe_event	= v4l2_event_subdev_unsubscribe,
 #ifdef CONFIG_VIDEO_ADV_DEBUG
@@ -813,6 +830,7 @@ static int ov5647_set_pad_fmt(struct v4l2_subdev *sd,
 		__v4l2_ctrl_modify_range(sensor->hblank, hblank,
 					 OV5647_HTS_MAX - mode->format.width, 1,
 					 hblank);
+		__v4l2_ctrl_s_ctrl(sensor->hblank, hblank);
 
 		vblank = mode->vts - mode->format.height;
 		__v4l2_ctrl_modify_range(sensor->vblank, OV5647_VBLANK_MIN,
@@ -871,7 +889,59 @@ static int ov5647_get_selection(struct v4l2_subdev *sd,
 	return -EINVAL;
 }
 
+static int ov5647_get_frame_interval(struct v4l2_subdev *sd,
+				       struct v4l2_subdev_state *state,
+				       struct v4l2_subdev_frame_interval *fi)
+{
+	struct ov5647 *sensor = to_sensor(sd);
+	const struct v4l2_mbus_framefmt *fmt = &sensor->mode->format;
+
+	if (fi->pad || fi->which != V4L2_SUBDEV_FORMAT_ACTIVE)
+		return -EINVAL;
+
+	/* The active-state lock also protects the controls. */
+	fi->interval.numerator = (fmt->width + sensor->hblank->val) *
+				 (fmt->height + sensor->vblank->val);
+	fi->interval.denominator = *sensor->pixel_rate->p_cur.p_s64;
+	return 0;
+}
+
+static int ov5647_set_frame_interval(struct v4l2_subdev *sd,
+				       struct v4l2_subdev_state *state,
+				       struct v4l2_subdev_frame_interval *fi)
+{
+	struct ov5647 *sensor = to_sensor(sd);
+	const struct ov5647_mode *mode = sensor->mode;
+	u32 hts = mode->format.width + sensor->hblank->val;
+	u32 min_vts = max_t(u32, mode->vts,
+			    mode->format.height + OV5647_VBLANK_MIN);
+	u64 vts;
+	u32 vblank;
+	int ret;
+
+	if (fi->pad || fi->which != V4L2_SUBDEV_FORMAT_ACTIVE ||
+	    !fi->interval.numerator || !fi->interval.denominator)
+		return -EINVAL;
+
+	vts = div64_u64(mode->pixel_rate * fi->interval.numerator,
+			(u64)hts * fi->interval.denominator);
+	vblank = clamp_t(u64, vts, min_vts, OV5647_VTS_MAX) -
+		 mode->format.height;
+
+	/* Hold the requested frame duration until the next format or rate change. */
+	ret = __v4l2_ctrl_modify_range(sensor->vblank, vblank, vblank, 1, vblank);
+	if (ret)
+		return ret;
+	ret = __v4l2_ctrl_s_ctrl(sensor->vblank, vblank);
+	if (ret)
+		return ret;
+
+	return ov5647_get_frame_interval(sd, state, fi);
+}
+
 static const struct v4l2_subdev_pad_ops ov5647_subdev_pad_ops = {
+	.get_frame_interval = ov5647_get_frame_interval,
+	.set_frame_interval = ov5647_set_frame_interval,
 	.enum_mbus_code		= ov5647_enum_mbus_code,
 	.enum_frame_size	= ov5647_enum_frame_size,
 	.set_fmt		= ov5647_set_pad_fmt,
@@ -923,7 +993,7 @@ static int ov5647_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	crop->width = OV5647_PIXEL_ARRAY_WIDTH;
 	crop->height = OV5647_PIXEL_ARRAY_HEIGHT;
 
-	*format = OV5647_DEFAULT_FORMAT;
+	*format = ov5647_default_mode(sd->dev)->format;
 
 	return 0;
 }
@@ -1195,10 +1265,11 @@ static int ov5647_probe(struct i2c_client *client)
 	if (ret)
 		dev_err_probe(dev, ret, "Failed to get power regulators\n");
 
-	sensor->mode = OV5647_DEFAULT_MODE;
+	sensor->mode = ov5647_default_mode(dev);
 
 	sd = &sensor->sd;
 	v4l2_i2c_subdev_init(sd, client, &ov5647_subdev_ops);
+	rkisp_sensor_set_name(sd, "ov5647");
 	sd->internal_ops = &ov5647_subdev_internal_ops;
 	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE | V4L2_SUBDEV_FL_HAS_EVENTS;
 

@@ -10,6 +10,7 @@
 #include <dt-bindings/soc/rockchip,vop2.h>
 #include <dt-bindings/usb/pd.h>
 #include "rk3576.dtsi"
+#include "rk3576-csi.dtsi"
 #include "rk3576-mpp.dtsi"
 #include "rk3576-rk806.dtsi"
 #include "rk3576-orangepi-gpu.dtsi"
@@ -413,6 +414,18 @@
 		touchscreen-size-y = <800>;
 		status = "disabled";
 	};
+};
+
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7m1_xfer>;
+	status = "okay";
+};
+
+&i2c8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c8m2_xfer>;
+	status = "okay";
 };
 
 &iep {

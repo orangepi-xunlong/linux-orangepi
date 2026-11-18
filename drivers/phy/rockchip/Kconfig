@@ -146,3 +146,21 @@ config PHY_ROCKCHIP_USBDP
 
 	  To compile this driver as a module, choose M here: the module
 	  will be called phy-rockchip-usbdp
+
+config PHY_ROCKCHIP_CSI2_DPHY
+	tristate "Rockchip CSI2 D-PHY Driver"
+	depends on VIDEO_DEV
+	depends on ARCH_ROCKCHIP && OF
+	select GENERIC_PHY
+	select VIDEO_V4L2_SUBDEV_API
+	select V4L2_FWNODE
+	help
+	  Enable this to support the Rockchip CSI2 DPHY.
+
+config PHY_ROCKCHIP_SAMSUNG_DCPHY_RX
+	bool "Rockchip Samsung MIPI DC-PHY camera receiver"
+	depends on PHY_ROCKCHIP_SAMSUNG_DCPHY
+	depends on VIDEO_DEV=y && MEDIA_CONTROLLER
+	help
+	  Enable the CSI receiver used by RK3576 ISP39 cameras. The display
+	  transmitter continues to use the standard PHY interface.

@@ -51,6 +51,10 @@ merged into Linux 7.3 below.
    * - NPU, both cores
      - DRM accel, Rocket
      - RK3576 Rocket v16 upstream submission. This is not the RKNN ABI.
+   * - CAM1 and CAM2, ISP39
+     - Media Controller, V4L2, RKAIQ
+     - Mainline IMX219/OV5647 sensors with RKAIQ metadata compatibility;
+       BSP CIF, ISP39 and camera PHY support where mainline is incomplete.
    * - AP6611S Wi-Fi and Bluetooth
      - cfg80211/SDIO and UART HCI
      - BSP DHD Wi-Fi, mainline MMC power sequencing, rfkill and UART;
@@ -129,6 +133,19 @@ script. The serial console is ``ttyS0,1500000n8``.
 Overlays
 --------
 
+Select overlays in ``/boot/orangepiEnv.txt`` and reboot. For example::
+
+    overlay_prefix=rk3576
+    overlays=opizero3wpro-cam1 opizero3wpro-cam2
+
+Enable the overlay for each populated camera port. The sensor drivers
+identify IMX219 and OV5647 by chip ID. The ``rockchip,alternative-sensors``
+property lets the Rockchip CSI PHY complete the media graph with the
+detected sensor. CAM1 uses the Samsung DCPHY and CAM2 uses the Innosilicon
+DPHY. The existing RKAIQ tuning files for Raspberry Pi Camera Module V1
+and V2 are reused. The earlier sensor-specific overlay names are still
+available. Select exactly one overlay per connector.
+
 Add ``opizero3wpro-lcd`` for the supported DSI panel. Remove any old
 ``vpu-mpp`` entry from ``overlays`` when updating the boot configuration.
 
@@ -152,6 +169,13 @@ user pages use long-term pins and are dirtied on writable release.
 
 Validation and board tests
 --------------------------
+
+Source checks cover the ARM64 Image, all configured modules, DTBs and
+Debian package generation. Both board DTBs and 90 overlay applications or
+combinations were checked for successful merging and reciprocal media /
+display graph endpoints. Selected mainline DT bindings were checked; the
+complete vendor camera/media binding set has not been converted to YAML.
+BSP wireless sources still emit existing prototype warnings.
 
 The initial port was validated without a board. On 2026-11-18, an RK3576
 board running Ubuntu Resolute GNOME completed the multimedia quick matrix
@@ -177,6 +201,8 @@ be measured again with the restored mapping path.
 * Panfrost rendering with Mesa and concurrent MPP H.264/HEVC decoding.
 * MPP encoding/JPEG and RGA scaling, rotation and DMA-buf sharing. Exercise
   both RGA cores and concurrent JPEG/IEP/VDPP jobs to check shared MMUs.
+* Each camera sensor on each port, RKAIQ streaming, then simultaneous
+  dual-camera capture and display/encode.
 * Rocket device enumeration and RK3576-compatible inference on both cores.
 * Requested expansion overlays, followed by reboot and suspend/resume.
 
