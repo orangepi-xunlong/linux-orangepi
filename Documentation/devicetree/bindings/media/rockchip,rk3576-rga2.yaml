@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/rockchip,rk3576-rga2.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Rockchip RK3576 RGA2-Pro raster accelerator
+
+maintainers:
+  - Huang Lee <Putin.li@rock-chips.com>
+
+description: |
+  RK3576 has two RGA2-Pro cores with external MMUs. Both MMU banks are
+  described by one IOMMU node so that the cores share their DMA address
+  space. This binding is used by the BSP RGA userspace interface.
+
+properties:
+  compatible:
+    const: rockchip,rk3576-rga2
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    maxItems: 3
+
+  clock-names:
+    items:
+      - const: aclk_rga
+      - const: hclk_rga
+      - const: clk_rga
+
+  iommus:
+    maxItems: 1
+
+  power-domains:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+  - iommus
+  - power-domains
+
+additionalProperties: false

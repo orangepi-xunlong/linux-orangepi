@@ -93,3 +93,7 @@ endif
 source "drivers/gpu/trace/Kconfig"
 
 endmenu
+
+source "drivers/video/rockchip/mpp/Kconfig"
+
+source "drivers/video/rockchip/rga3/Kconfig"

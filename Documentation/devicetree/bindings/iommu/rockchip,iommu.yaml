@@ -27,6 +27,7 @@ properties:
           - enum:
               - rockchip,rk3576-iommu
               - rockchip,rk3576-npu-iommu
+              - rockchip,rk3576-rga-iommu
               - rockchip,rk3588-iommu
           - const: rockchip,rk3568-iommu
 
@@ -47,16 +48,16 @@ properties:
     items:
       - description: Core clock
       - description: Interface clock
-      - description: Convolution buffer clock
-      - description: Convolution buffer interface clock
+      - description: Convolution buffer or second MMU core clock
+      - description: Convolution buffer or second MMU interface clock
 
   clock-names:
     minItems: 2
     items:
       - const: aclk
       - const: iface
-      - enum: [aclk_cbuf]
-      - enum: [hclk_cbuf]
+      - enum: [aclk_cbuf, aclk1]
+      - enum: [hclk_cbuf, iface1]
 
   "#iommu-cells":
     const: 0
@@ -86,6 +87,7 @@ allOf:
           contains:
             enum:
               - rockchip,rk3576-npu-iommu
+              - rockchip,rk3576-rga-iommu
     then:
       properties:
         clocks:

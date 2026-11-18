@@ -38,6 +38,16 @@ merged into Linux 7.3 below.
    * - PWM and fan
      - PWM framework, thermal cooling
      - Upstream Rockchip multifunction PWM submission; fan enabled by default.
+   * - H.264, HEVC, VP9 and AV1 decoding
+     - MPP
+     - Rockchip BSP decoder selected in the board device tree.
+   * - H.264/HEVC encoding, JPEG, IEP, VDPP
+     - MPP
+     - Selected 6.12 BSP drivers. Linux 7.3 lacks equivalent RK3576 support.
+   * - RGA2-Pro, both cores
+     - RGA misc device, librga
+     - BSP driver using DMA-buf and the mainline DMA API. The mainline
+       RGA driver does not support RK3576 RGA2-Pro.
    * - NPU, both cores
      - DRM accel, Rocket
      - RK3576 Rocket v16 upstream submission. This is not the RKNN ABI.
@@ -49,6 +59,13 @@ merged into Linux 7.3 below.
      - SocketCAN
      - BSP controller driver through overlays. Classical CAN only;
        CAN FD support is not claimed.
+
+Desktop images use distribution Mesa and the packaged MPP-enabled
+FFmpeg, mpv, GStreamer and VA-API userspace. Standard server images
+include the same FFmpeg, GStreamer and VA-API codec packages. Minimal
+images include the MPP, RGA and camera runtime libraries.
+The MPP service is built into the board kernel. The board DTB assigns
+the shared decoder to MPP and exposes it through ``/dev/mpp_service``.
 
 Rocket userspace must support the RK3576 v16 UAPI, including its parameter
 query and dual-core command layout. The submitter's reference runtime is
@@ -112,6 +129,9 @@ script. The serial console is ``ttyS0,1500000n8``.
 Overlays
 --------
 
+Add ``opizero3wpro-lcd`` for the supported DSI panel. Remove any old
+``vpu-mpp`` entry from ``overlays`` when updating the boot configuration.
+
 The UART, I2C, SPI, PWM and CAN overlay names describe their mux selections.
 Check the board pinout before combining them. In particular, UART4 M0
 conflicts with the onboard Bluetooth UART, PWM1 channel 0 M2 conflicts
@@ -125,14 +145,38 @@ The ``spi1-m1-cs0-spidev`` overlay enables SPI1 on the M1 pins and creates
 ``rockchip,spidev`` compatible directly. Use the peripheral's own driver
 and compatible string where one is available.
 
+RGA accepts DMA-buf file descriptors and pinned ordinary userspace memory.
+Import DMA-backed mappings by their DMA-buf descriptor; the unsafe BSP
+fallback that walks arbitrary userspace PTEs has been removed. Imported
+user pages use long-term pins and are dirtied on writable release.
+
 Validation and board tests
 --------------------------
+
+The initial port was validated without a board. On 2026-11-18, an RK3576
+board running Ubuntu Resolute GNOME completed the multimedia quick matrix
+with 30-second playback samples: 25 PASS, 6 WARN and no FAIL. This covered
+Panfrost, MPP H.264/HEVC/VP9 decoding, H.264/HEVC encoding with software
+decode verification, mpv, GStreamer RGA scaling and Chromium. GStreamer
+H.264 scaling rendered about 58 fps and retained a performance warning;
+Vulkan, OpenCL and Chromium GPU sandbox warnings were also retained.
+This is not full codec/model, suspend or peripheral coverage. Other board
+validation should cover the items below. A subsequent 4K60 H.264 playback
+test with GPU rendering, RGA scaling and pointer motion froze the board.
+No previous-boot kernel log or serial backtrace was recovered. The earlier
+quick-matrix result does not establish playback stability on this port.
+The global IOMMU mapping/TLB performance changes used for that matrix have
+been withdrawn pending isolation of the failure; playback performance must
+be measured again with the restored mapping path.
 
 * Serial boot, RK806 voltages, CPU frequency, thermal zones and fan.
 * SD/eMMC/UFS reads and writes, PCIe/NVMe and USB2/USB3 devices.
 * Wi-Fi connection and sustained transfer, Bluetooth scan and connection.
 * HDMI/DP mode setting and sound; USB-C insertion, removal and both cable
   orientations; optional DSI display and touch.
+* Panfrost rendering with Mesa and concurrent MPP H.264/HEVC decoding.
+* MPP encoding/JPEG and RGA scaling, rotation and DMA-buf sharing. Exercise
+  both RGA cores and concurrent JPEG/IEP/VDPP jobs to check shared MMUs.
 * Rocket device enumeration and RK3576-compatible inference on both cores.
 * Requested expansion overlays, followed by reboot and suspend/resume.
 
@@ -162,3 +206,19 @@ Provenance and integration notes
   - ``20260915-rockchip-usbdp-cleanup-part2-v15-0-8d507cb1174f@collabora.com``
   - ``20261114-b4-rockchip-dwc3-rockchip-glue-v19-0-b79fb5f4b42a@collabora.com``
   - ``20261114-b4-rockchip-usbdp-cleanup-part3-v17-0-1af5f566408e@collabora.com``
+
+The mainline Rockchip IOMMU driver remains in use. Shared masters are
+placed in one IOMMU group per hardware provider. The two RK3576 encoder
+cores sharing a CCU also share a group: their task lists contain DMA
+addresses allocated through the main core, which the CCU can schedule on
+either core. Grouping happens before DMA setup, without replacing an
+active default domain.
+
+Page mapping, unmapping and TLB invalidation retain the Linux 7.3 base
+implementation. RGA performance work must not change these common paths
+for unrelated IOMMU clients.
+
+DMA-API domains retain their own cookie and address allocator; BSP fault
+recovery callbacks are kept on the Rockchip hardware instance instead.
+No vendor IOMMU driver, private DMA cookie layout or vendor DMA-heap
+subsystem is substituted.

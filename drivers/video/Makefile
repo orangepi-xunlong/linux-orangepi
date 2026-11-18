@@ -21,3 +21,7 @@ obj-$(CONFIG_VIDEOMODE_HELPERS) += display_timing.o videomode.o
 ifeq ($(CONFIG_OF),y)
 obj-$(CONFIG_VIDEOMODE_HELPERS) += of_display_timing.o of_videomode.o
 endif
+
+obj-$(CONFIG_ROCKCHIP_MPP_SERVICE) += rockchip/mpp/
+
+obj-$(CONFIG_ROCKCHIP_MULTI_RGA) += rockchip/rga3/

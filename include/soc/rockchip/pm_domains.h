@@ -6,8 +6,11 @@
 #ifndef __SOC_ROCKCHIP_PM_DOMAINS_H__
 #define __SOC_ROCKCHIP_PM_DOMAINS_H__
 
+struct device;
+
 #ifdef CONFIG_ROCKCHIP_PM_DOMAINS
 
+int rockchip_pmu_idle_request(struct device *dev, bool idle);
 int rockchip_pmu_block(void);
 void rockchip_pmu_unblock(void);
 

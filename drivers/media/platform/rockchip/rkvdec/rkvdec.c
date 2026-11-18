@@ -1499,6 +1499,9 @@ static irqreturn_t vdpu383_irq_handler(struct rkvdec_ctx *ctx)
 	writel(FIELD_PREP_WM16(VDPU383_INT_EN_IRQ | VDPU383_INT_EN_LINE_IRQ, 0),
 	       rkvdec->link + VDPU383_LINK_INT_EN);
 
+	if (!(status & VDPU383_STA_INT_ALL))
+		return IRQ_NONE;
+
 	if (status & VDPU383_STA_INT_DEC_RDY_STA) {
 		state = VB2_BUF_STATE_DONE;
 	} else {
@@ -1518,8 +1521,15 @@ static irqreturn_t vdpu383_irq_handler(struct rkvdec_ctx *ctx)
 static irqreturn_t rkvdec_irq_handler(int irq, void *priv)
 {
 	struct rkvdec_dev *rkvdec = priv;
-	struct rkvdec_ctx *ctx = v4l2_m2m_get_curr_priv(rkvdec->m2m_dev);
 	const struct rkvdec_variant *variant = rkvdec->variant;
+	struct rkvdec_ctx *ctx;
+
+	if (!rkvdec->m2m_dev)
+		return IRQ_NONE;
+
+	ctx = v4l2_m2m_get_curr_priv(rkvdec->m2m_dev);
+	if (!ctx)
+		return IRQ_NONE;
 
 	return variant->ops->irq_handler(ctx);
 }
@@ -1764,6 +1774,33 @@ static const struct of_device_id of_rkvdec_match[] = {
 };
 MODULE_DEVICE_TABLE(of, of_rkvdec_match);
 
+void rkvdec_vdpu383_clear_cache(struct rkvdec_dev *rkvdec)
+{
+	/* Capture buffers may have been rewritten since the previous frame. */
+	if (rkvdec->cache)
+		writel(1, rkvdec->cache + VDPU383_CACHE_CLR_CACHE0);
+}
+
+static void rkvdec_prepare_hw(struct rkvdec_dev *rkvdec)
+{
+	int ret;
+
+	if (rkvdec->variant != &vdpu383_variant)
+		return;
+
+	ret = rkvdec_vdpu383_prime_h264(rkvdec);
+	rkvdec->h264_priming_error = ret;
+	if (ret)
+		dev_warn_ratelimited(rkvdec->dev, "failed to prime H.264 decoder: %d\n", ret);
+
+	/* Cache settings are lost when the decoder power domain goes down. */
+	if (rkvdec->cache) {
+		writel(VDPU383_CACHE_CFG_CACHEABLE | VDPU383_CACHE_CFG_READ_ALLOCATE |
+		       VDPU383_CACHE_CFG_LINE_64B, rkvdec->cache + VDPU383_CACHE_CACHE0_CFG);
+		writel(VDPU383_CACHE_MAX_READS_DEFAULT, rkvdec->cache + VDPU383_CACHE_MAX_READS);
+	}
+}
+
 static int rkvdec_probe(struct platform_device *pdev)
 {
 	const struct rkvdec_variant *variant;
@@ -1817,6 +1854,18 @@ static int rkvdec_probe(struct platform_device *pdev)
 
 	vb2_dma_contig_set_max_seg_size(&pdev->dev, DMA_BIT_MASK(32));
 
+	if (variant == &vdpu383_variant) {
+		if (platform_get_resource_byname(pdev, IORESOURCE_MEM, "cache")) {
+			rkvdec->cache = devm_platform_ioremap_resource_byname(pdev, "cache");
+			if (IS_ERR(rkvdec->cache))
+				return PTR_ERR(rkvdec->cache);
+		}
+
+		ret = rkvdec_vdpu383_alloc_priming_buffer(rkvdec);
+		if (ret)
+			return dev_err_probe(&pdev->dev, ret, "failed to allocate H.264 priming buffer\n");
+	}
+
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0)
 		return irq;
@@ -1828,6 +1877,10 @@ static int rkvdec_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "Could not request vdec IRQ\n");
 		return ret;
 	}
+	rkvdec->irq = irq;
+
+	if (!IS_ENABLED(CONFIG_PM))
+		rkvdec_prepare_hw(rkvdec);
 
 	rkvdec->sram_pool = of_gen_pool_get(pdev->dev.of_node, "sram", 0);
 	if (!rkvdec->sram_pool && rkvdec->variant->num_rcb_sizes > 0)
@@ -1878,8 +1931,14 @@ static void rkvdec_remove(struct platform_device *pdev)
 static int rkvdec_runtime_resume(struct device *dev)
 {
 	struct rkvdec_dev *rkvdec = dev_get_drvdata(dev);
+	int ret;
 
-	return clk_bulk_prepare_enable(rkvdec->num_clocks, rkvdec->clocks);
+	ret = clk_bulk_prepare_enable(rkvdec->num_clocks, rkvdec->clocks);
+	if (ret)
+		return ret;
+
+	rkvdec_prepare_hw(rkvdec);
+	return 0;
 }
 
 static int rkvdec_runtime_suspend(struct device *dev)

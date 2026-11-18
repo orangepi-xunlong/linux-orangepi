@@ -42,6 +42,15 @@
 #define VDPU383_STA_INT_SOFTRESET_RDY	(BIT(10) | BIT(11))
 #define VDPU383_STA_INT_ALL		0x3ff
 
+/* Reference read cache registers, relative to the "cache" region. */
+#define VDPU383_CACHE_CLR_CACHE0		0x10
+#define VDPU383_CACHE_MAX_READS		0x18
+#define VDPU383_CACHE_CACHE0_CFG		0x1c
+#define VDPU383_CACHE_CFG_CACHEABLE	BIT(0)
+#define VDPU383_CACHE_CFG_READ_ALLOCATE	BIT(1)
+#define VDPU383_CACHE_CFG_LINE_64B	BIT(4)
+#define VDPU383_CACHE_MAX_READS_DEFAULT	0x1c
+
 struct vdpu383_regs_common {
 	u32 reg008_dec_mode;
 

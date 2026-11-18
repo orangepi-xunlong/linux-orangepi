@@ -10,6 +10,7 @@
 #include <dt-bindings/soc/rockchip,vop2.h>
 #include <dt-bindings/usb/pd.h>
 #include "rk3576.dtsi"
+#include "rk3576-mpp.dtsi"
 #include "rk3576-rk806.dtsi"
 #include "rk3576-orangepi-gpu.dtsi"
 
@@ -414,6 +415,30 @@
 	};
 };
 
+&iep {
+	status = "okay";
+};
+
+&iep_mmu {
+	status = "okay";
+};
+
+&jpeg_mmu {
+	status = "okay";
+};
+
+&jpegd {
+	status = "okay";
+};
+
+&jpege {
+	status = "okay";
+};
+
+&mpp_srv {
+	status = "okay";
+};
+
 &package_thermal {
 	trips {
 		fan_on: fan-on {
@@ -508,6 +533,18 @@
 	status = "disabled";
 };
 
+&rga0 {
+	status = "okay";
+};
+
+&rga1 {
+	status = "okay";
+};
+
+&rga_mmu {
+	status = "okay";
+};
+
 &rknn_core_0 {
 	npu-supply = <&vdd_npu_s0>;
 	status = "okay";
@@ -523,6 +560,30 @@
 };
 
 &rknn_mmu_1 {
+	status = "okay";
+};
+
+&rkvdec {
+	status = "okay";
+};
+
+&rkvenc0 {
+	status = "okay";
+};
+
+&rkvenc0_mmu {
+	status = "okay";
+};
+
+&rkvenc1 {
+	status = "okay";
+};
+
+&rkvenc1_mmu {
+	status = "okay";
+};
+
+&rkvenc_ccu {
 	status = "okay";
 };
 
@@ -701,6 +762,14 @@
 			};
 		};
 	};
+};
+
+&vdec {
+	status = "disabled";
+};
+
+&vdpp {
+	status = "okay";
 };
 
 &vop {

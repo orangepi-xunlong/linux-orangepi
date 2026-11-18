@@ -420,6 +420,9 @@ static int rkvdec_h264_run(struct rkvdec_ctx *ctx)
 	struct rkvdec_h264_priv_tbl *tbl = h264_ctx->priv_tbl.cpu;
 	u32 timeout_threshold;
 
+	if (rkvdec->h264_priming_error)
+		return rkvdec->h264_priming_error;
+
 	rkvdec_h264_run_preamble(ctx, &run);
 
 	/* Build the P/B{0,1} ref lists. */
@@ -440,6 +443,8 @@ static int rkvdec_h264_run(struct rkvdec_ctx *ctx)
 
 	timeout_threshold = h264_ctx->regs.common.reg013_core_timeout_threshold;
 	rkvdec_schedule_watchdog(rkvdec, timeout_threshold);
+
+	rkvdec_vdpu383_clear_cache(rkvdec);
 
 	/* Start decoding! */
 	writel(timeout_threshold, rkvdec->link + VDPU383_LINK_TIMEOUT_THRESHOLD);

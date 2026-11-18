@@ -6,6 +6,7 @@
  *			Daniel Kurtz <djkurtz@chromium.org>
  */
 
+#include <soc/rockchip/rockchip_iommu.h>
 #include <linux/clk.h>
 #include <linux/compiler.h>
 #include <linux/delay.h>
@@ -113,6 +114,12 @@ struct rk_iommu {
 	int num_clocks;
 	bool reset_disabled;
 	struct iommu_device iommu;
+	struct iommu_group *group;
+	atomic_t num_masters;
+	spinlock_t fault_lock;
+	iommu_fault_handler_t fault_handler;
+	void *fault_data;
+	struct device *fault_owner;
 	struct list_head node; /* entry in rk_iommu_domain.iommus */
 	struct iommu_domain *domain; /* domain to which iommu is attached */
 	const struct rk_iommu_ops *rk_ops;
@@ -629,17 +636,24 @@ static irqreturn_t rk_iommu_irq(int irq, void *dev_id)
 
 			/*
 			 * Report page fault to any installed handlers.
-			 * Ignore the return code, though, since we always zap cache
-			 * and clear the page fault anyway.
+			 * The BSP recovery callback may mask interrupts while
+			 * arranging a mapping; leave that fault stalled until recovery.
 			 */
-			if (iommu->domain != &rk_identity_domain)
+			spin_lock(&iommu->fault_lock);
+			if (iommu->fault_handler)
+				iommu->fault_handler(iommu->domain, iommu->dev, iova,
+						     status, iommu->fault_data);
+			else if (iommu->domain != &rk_identity_domain)
 				report_iommu_fault(iommu->domain, iommu->dev, iova,
 						   flags);
 			else
 				dev_err(iommu->dev, "Page fault while iommu not attached to domain?\n");
 
+			spin_unlock(&iommu->fault_lock);
 			rk_iommu_base_command(iommu->bases[i], RK_MMU_CMD_ZAP_CACHE);
-			rk_iommu_base_command(iommu->bases[i], RK_MMU_CMD_PAGE_FAULT_DONE);
+			/* A DMA client may defer recovery until its mapping work completes. */
+			if (rk_iommu_read(iommu->bases[i], RK_MMU_INT_MASK))
+				rk_iommu_base_command(iommu->bases[i], RK_MMU_CMD_PAGE_FAULT_DONE);
 		}
 
 		if (int_status & RK_MMU_IRQ_BUS_ERROR)
@@ -1022,6 +1036,79 @@ static struct iommu_domain rk_identity_domain = {
 	.ops = &rk_identity_ops,
 };
 
+/*
+ * DMA-API domains cannot use iommu_set_fault_handler(): its cookie shares
+ * storage with the DMA IOVA allocator. Keep BSP recovery callbacks on the
+ * hardware instance instead, without changing the core IOMMU domain ABI.
+ * The callback runs in IRQ context and receives the Rockchip MMU status.
+ */
+void rockchip_iommu_set_fault_handler(struct device *dev,
+				     iommu_fault_handler_t handler, void *data)
+{
+	struct rk_iommu *iommu = rk_iommu_from_dev(dev);
+	unsigned long flags;
+
+	if (!iommu)
+		return;
+	spin_lock_irqsave(&iommu->fault_lock, flags);
+	if (handler || iommu->fault_owner == dev) {
+		iommu->fault_handler = handler;
+		iommu->fault_data = data;
+		iommu->fault_owner = handler ? dev : NULL;
+	}
+	spin_unlock_irqrestore(&iommu->fault_lock, flags);
+}
+EXPORT_SYMBOL_GPL(rockchip_iommu_set_fault_handler);
+
+/* Camera reset recovery. The caller holds its runtime PM reference. */
+int rockchip_iommu_disable(struct device *dev)
+{
+	struct rk_iommu *iommu = rk_iommu_from_dev(dev);
+
+	if (!iommu || !iommu->domain)
+		return -ENODEV;
+	rk_iommu_disable(iommu);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(rockchip_iommu_disable);
+
+int rockchip_iommu_enable(struct device *dev)
+{
+	struct rk_iommu *iommu = rk_iommu_from_dev(dev);
+
+	if (!iommu || !iommu->domain)
+		return -ENODEV;
+	return rk_iommu_enable(iommu);
+}
+EXPORT_SYMBOL_GPL(rockchip_iommu_enable);
+
+void rockchip_iommu_mask_irq(struct device *dev)
+{
+	struct rk_iommu *iommu = rk_iommu_from_dev(dev);
+	int i;
+
+	if (!iommu)
+		return;
+	for (i = 0; i < iommu->num_mmu; i++)
+		rk_iommu_write(iommu->bases[i], RK_MMU_INT_MASK, 0);
+}
+EXPORT_SYMBOL_GPL(rockchip_iommu_mask_irq);
+
+void rockchip_iommu_unmask_irq(struct device *dev)
+{
+	struct rk_iommu *iommu = rk_iommu_from_dev(dev);
+	int i;
+
+	if (!iommu)
+		return;
+	for (i = 0; i < iommu->num_mmu; i++) {
+		rk_iommu_base_command(iommu->bases[i], RK_MMU_CMD_ZAP_CACHE);
+		rk_iommu_write(iommu->bases[i], RK_MMU_INT_MASK, RK_MMU_IRQ_MASK);
+		rk_iommu_base_command(iommu->bases[i], RK_MMU_CMD_PAGE_FAULT_DONE);
+	}
+}
+EXPORT_SYMBOL_GPL(rockchip_iommu_unmask_irq);
+
 static int rk_iommu_attach_device(struct iommu_domain *domain,
 				  struct device *dev, struct iommu_domain *old)
 {
@@ -1168,13 +1255,22 @@ static struct iommu_device *rk_iommu_probe_device(struct device *dev)
 	data->link = device_link_add(dev, iommu->dev,
 				     DL_FLAG_STATELESS | DL_FLAG_PM_RUNTIME);
 
+	if (!data->link)
+		return ERR_PTR(-ENOMEM);
+
+	atomic_inc(&iommu->num_masters);
 	return &iommu->iommu;
 }
 
 static void rk_iommu_release_device(struct device *dev)
 {
 	struct rk_iommudata *data = dev_iommu_priv_get(dev);
+	struct rk_iommu *iommu = data->iommu;
 
+	rockchip_iommu_set_fault_handler(dev, NULL, NULL);
+	/* Other masters in the group must retain their DMA translations. */
+	if (atomic_dec_and_test(&iommu->num_masters))
+		rk_iommu_identity_attach(&rk_identity_domain, dev, iommu->domain);
 	device_link_del(data->link);
 }
 
@@ -1198,12 +1294,69 @@ static int rk_iommu_of_xlate(struct device *dev,
 	return 0;
 }
 
+static struct iommu_group *rk_iommu_device_group(struct device *dev)
+{
+	struct rk_iommu *iommu = rk_iommu_from_dev(dev);
+	struct device_node *ccu, *np;
+	struct iommu_group *group = NULL;
+
+	/*
+	 * RK3576's encoder CCU schedules one session across both cores. The
+	 * register lists and reference frames contain IOVAs allocated through
+	 * the main core's DMA API, so both cores must use its default domain.
+	 * Group them before DMA setup instead of replacing a live DMA domain
+	 * from the codec driver.
+	 */
+	ccu = of_parse_phandle(dev->of_node, "rockchip,ccu", 0);
+	if (ccu && of_device_is_available(ccu) &&
+	    of_device_is_compatible(dev->of_node,
+				    "rockchip,rkv-encoder-rk3576-core")) {
+		for_each_node_with_property(np, "rockchip,ccu") {
+			struct platform_device *pdev;
+			struct device_node *other_ccu;
+			bool same_ccu;
+
+			if (np == dev->of_node || !of_device_is_available(np) ||
+			    !of_device_is_compatible(np,
+					    "rockchip,rkv-encoder-rk3576-core"))
+				continue;
+
+			other_ccu = of_parse_phandle(np, "rockchip,ccu", 0);
+			same_ccu = other_ccu == ccu;
+			of_node_put(other_ccu);
+			if (!same_ccu)
+				continue;
+
+			pdev = of_find_device_by_node(np);
+			if (!pdev)
+				continue;
+			group = iommu_group_get(&pdev->dev);
+			put_device(&pdev->dev);
+			if (group) {
+				of_node_put(np);
+				break;
+			}
+		}
+	}
+	of_node_put(ccu);
+	if (group)
+		return group;
+
+	/* Masters sharing a page-table base cannot be isolated from each other. */
+	return iommu_group_ref_get(iommu->group);
+}
+
+static void rk_iommu_put_group(void *data)
+{
+	iommu_group_put(data);
+}
+
 static const struct iommu_ops rk_iommu_ops = {
 	.identity_domain = &rk_identity_domain,
 	.domain_alloc_paging = rk_iommu_domain_alloc_paging,
 	.probe_device = rk_iommu_probe_device,
 	.release_device = rk_iommu_release_device,
-	.device_group = generic_single_device_group,
+	.device_group = rk_iommu_device_group,
 	.of_xlate = rk_iommu_of_xlate,
 	.default_domain_ops = &(const struct iommu_domain_ops) {
 		.attach_dev	= rk_iommu_attach_device,
@@ -1227,6 +1380,14 @@ static int rk_iommu_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	iommu->domain = &rk_identity_domain;
+	atomic_set(&iommu->num_masters, 0);
+	spin_lock_init(&iommu->fault_lock);
+	iommu->group = iommu_group_alloc();
+	if (IS_ERR(iommu->group))
+		return PTR_ERR(iommu->group);
+	err = devm_add_action_or_reset(dev, rk_iommu_put_group, iommu->group);
+	if (err)
+		return err;
 
 	platform_set_drvdata(pdev, iommu);
 	iommu->dev = dev;
