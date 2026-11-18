@@ -109,6 +109,7 @@ properties:
       - rc-norwood
       - rc-npgtech
       - rc-odroid
+      - rc-orangepi
       - rc-pctv-sedna
       - rc-pine64
       - rc-pinnacle-color

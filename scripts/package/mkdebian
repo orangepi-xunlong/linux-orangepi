@@ -172,6 +172,13 @@ else
 	packagename=linux-image
 fi
 
+# Orange Pi keeps a stable package name across kernel version upgrades.
+package_suffix=${KERNELRELEASE}
+if [ -n "${BRANCH:-}" ]; then
+	package_suffix=${BRANCH}${LOCALVERSION}
+	sourcename=linux-${KERNELRELEASE}
+fi
+
 debarch=
 set_debarch
 
@@ -211,16 +218,26 @@ Build-Depends: debhelper-compat (= 12)
 Build-Depends-Arch: bc, bison, flex,
  gcc-${host_gnu} <!pkg.${sourcename}.nokernelheaders>,
  kmod, libdw-dev:native, libelf-dev:native,
- libssl-dev:native, libssl-dev <!pkg.${sourcename}.nokernelheaders>,
+ libssl-dev:native$(if is_enabled CONFIG_MODULE_SIG_FORMAT; then echo ", libssl-dev <!pkg.${sourcename}.nokernelheaders>"; fi),
  python3:native, rsync
 Homepage: https://www.kernel.org/
 
-Package: $packagename-${KERNELRELEASE}
+Package: $packagename-${package_suffix}
 Architecture: $debarch
 Description: Linux kernel, version ${KERNELRELEASE}
  This package contains the Linux kernel, modules and corresponding other
  files, version: ${KERNELRELEASE}.
 EOF
+
+if [ -n "${BRANCH:-}" ] && is_enabled CONFIG_OF; then
+cat <<EOF >> debian/control
+
+Package: linux-dtb-${package_suffix}
+Architecture: $debarch
+Description: Linux device trees for ${KERNELRELEASE}
+ Device trees and boot-time overlays for Orange Pi boards.
+EOF
+fi
 
 if [ "${SRCARCH}" != um ]; then
 cat <<EOF >> debian/control
@@ -238,7 +255,7 @@ EOF
 if is_enabled CONFIG_MODULES; then
 cat <<EOF >> debian/control
 
-Package: linux-headers-${KERNELRELEASE}
+Package: linux-headers-${package_suffix}
 Architecture: $debarch
 Build-Profiles: <!pkg.${sourcename}.nokernelheaders>
 Description: Linux kernel headers for ${KERNELRELEASE} on $debarch
@@ -252,7 +269,7 @@ fi
 if is_enabled CONFIG_DEBUG_INFO; then
 cat <<EOF >> debian/control
 
-Package: linux-image-${KERNELRELEASE}-dbg
+Package: linux-image-${package_suffix}-dbg
 Section: debug
 Architecture: $debarch
 Build-Profiles: <!pkg.${sourcename}.nokerneldbg>
@@ -265,6 +282,8 @@ fi
 cat <<EOF > debian/rules.vars
 ARCH := ${ARCH}
 KERNELRELEASE := ${KERNELRELEASE}
+export BRANCH := ${BRANCH:-}
+export LOCALVERSION := ${LOCALVERSION:-}
 EOF
 
 cp "${srctree}/scripts/package/debian/copyright" debian/

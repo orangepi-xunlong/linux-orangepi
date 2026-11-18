@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&spi1>;
+
+		__overlay__ {
+			status = "okay";
+			pinctrl-names = "default";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			pinctrl-0 = <&spi1m1_csn0 &spi1m1_pins>;
+			spi_dev@0 {
+				compatible = "rockchip,spidev";
+				reg = <0>;
+				spi-max-frequency = <50000000>;
+			};
+		};
+	};
+};

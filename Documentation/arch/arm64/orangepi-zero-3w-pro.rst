@@ -1,0 +1,114 @@
+.. SPDX-License-Identifier: GPL-2.0
+
+Orange Pi Zero 3W Pro
+====================
+
+This board port targets the RK3576 Orange Pi Zero 3W Pro and Linux 7.3.4.
+Use ``rk3576-orangepi-zero-3w-pro.dtb``. The ``-aic3104.dtb`` variant enables
+an external TLV320AIC3104 codec on the expansion header; it is not required
+for HDMI or USB-C DisplayPort audio.
+
+Driver selection
+----------------
+
+The default configuration keeps mainline interfaces wherever the hardware
+is supported. An upstream submission is distinguished from code already
+merged into Linux 7.3 below.
+
+.. list-table:: Hardware paths
+   :header-rows: 1
+   :widths: 23 30 47
+
+   * - Hardware
+     - Kernel interface
+     - Implementation
+   * - CPU, thermal, RK806, GPIO, UART, I2C, SPI, RTC, IR
+     - Standard Linux drivers
+     - Mainline drivers and board wiring; board IR keymap added.
+   * - PWM and fan
+     - PWM framework, thermal cooling
+     - Upstream Rockchip multifunction PWM submission; fan enabled by default.
+   * - Expansion CAN
+     - SocketCAN
+     - BSP controller driver through overlays. Classical CAN only;
+       CAN FD support is not claimed.
+
+Building
+--------
+
+From the existing orangepi-build checkout, with its bootloader, firmware
+and package caches already populated::
+
+    sudo ./build.sh BOARD=orangepizero3wpro BRANCH=next BUILD_OPT=kernel \
+        KERNEL_CONFIGURE=no IGNORE_UPDATES=yes
+
+For a Debian 13 server image::
+
+    sudo ./build.sh BOARD=orangepizero3wpro BRANCH=next BUILD_OPT=image \
+        RELEASE=trixie BUILD_DESKTOP=no BUILD_MINIMAL=no \
+        KERNEL_CONFIGURE=no IGNORE_UPDATES=yes
+
+``IGNORE_UPDATES=yes`` selects the locally adapted source tree. Until the
+kernel port is published in the configured source repository, do not let
+the build scripts replace it by fetching a remote kernel branch. These
+changes are committed separately in orangepi-build and the nested kernel
+repository. The legacy branch uses the 6.12 kernel with the same MPP
+multimedia userspace for each image profile and distribution.
+
+The standalone cross-build and package check used for this port is::
+
+    mkdir -p /tmp/zero3wpro-kernel
+    cp external/config/kernel/linux-rockchip-rk3576-next.config \
+        /tmp/zero3wpro-kernel/.config
+    make -C kernel/orange-pi-7.3-rk35xx O=/tmp/zero3wpro-kernel \
+        ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+        LOCALVERSION=-rockchip-rk3576 olddefconfig
+    make -C kernel/orange-pi-7.3-rk35xx O=/tmp/zero3wpro-kernel \
+        ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+        LOCALVERSION=-rockchip-rk3576 BRANCH=next \
+        KDEB_PKGVERSION=1.0.0 KDEB_COMPRESS=xz KBUILD_DEBARCH=arm64 \
+        -j$(nproc) bindeb-pkg
+
+Host packaging needs ``debhelper`` and ``libdw-dev`` as well as the normal
+kernel cross-build dependencies. Packages are emitted in the parent of
+the output directory. The image, DTB and headers packages use the existing
+orangepi-build names with ``next-rockchip-rk3576``. The boot package hooks
+provide a raw ``/boot/Image`` and ``/boot/dtb`` for the existing U-Boot
+script. The serial console is ``ttyS0,1500000n8``.
+
+Overlays
+--------
+
+The UART, I2C, SPI, PWM and CAN overlay names describe their mux selections.
+Check the board pinout before combining them. In particular, UART4 M0
+conflicts with the onboard Bluetooth UART, PWM1 channel 0 M2 conflicts
+with the fan, and PWM2 channel 2 M2 conflicts with the LCD backlight.
+Selecting such an expansion function also requires disabling its onboard
+consumer; the overlays do not arbitrate conflicting pin assignments.
+The AIC3104 variant additionally reserves I2C6 M2 and SAI2 M1 pins.
+
+The ``spi1-m1-cs0-spidev`` overlay enables SPI1 on the M1 pins and creates
+``/dev/spidev1.0`` for chip select 0. The kernel matches the overlay's
+``rockchip,spidev`` compatible directly. Use the peripheral's own driver
+and compatible string where one is available.
+
+Validation and board tests
+--------------------------
+
+* Serial boot, RK806 voltages, CPU frequency, thermal zones and fan.
+* SD/eMMC/UFS reads and writes, PCIe/NVMe and USB2/USB3 devices.
+* Requested expansion overlays, followed by reboot and suspend/resume.
+
+Keep the complete boot log and report the active overlays, DTB name,
+userspace program versions and reproduction command for any failure.
+
+Provenance and integration notes
+--------------------------------
+
+* Base: Linux 7.3.4, commit ``7595a62d4`` in this repository.
+* BSP donor: local ``orange-pi-6.12-rk35xx`` commit ``98ce3d990``. Board
+  wiring, DHD, ISP39/CIF, panel, CAN and selected MPP/RGA drivers come from
+  that tree. Copyright notices and existing driver layout are retained.
+* PWM: Nicolas Frattaroli's multifunction PWM v5 submission, plus the
+  applicable RK3576 VOP fixes, from Armbian's patch tree at commit
+  ``38ca02432f4c5c30866858748efd1a4d9c3d7dce``.

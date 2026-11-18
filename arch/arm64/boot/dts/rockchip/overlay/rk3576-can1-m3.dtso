@@ -1,0 +1,13 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&can1>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&can1m3_pins>;
+			status = "okay";
+		};
+	};
+};

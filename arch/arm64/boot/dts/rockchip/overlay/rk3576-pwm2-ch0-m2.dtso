@@ -1,0 +1,16 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target = <&pwm2_8ch_0>;
+
+		__overlay__ {
+			/* The base board uses this channel for infrared reception. */
+			compatible = "rockchip,rk3576-pwm";
+			status = "okay";
+			pinctrl-names = "active";
+			pinctrl-0 = <&pwm2m2_ch0>;
+		};
+	};
+};

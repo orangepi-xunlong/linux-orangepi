@@ -63,7 +63,12 @@ install_linux_image () {
 	*)
 		installed_image_path="boot/vmlinuz-${KERNELRELEASE}";;
 	esac
-	cp "$(${MAKE} -s -f ${srctree}/Makefile image_name)" "${pdir}/${installed_image_path}"
+	kernel_image=$(${MAKE} -s -f ${srctree}/Makefile image_name)
+	if [ -n "${BRANCH:-}" ] && [ "${SRCARCH}" = arm64 ]; then
+		# The existing Orange Pi U-Boot script uses booti on a raw Image.
+		kernel_image=arch/arm64/boot/Image
+	fi
+	cp "${kernel_image}" "${pdir}/${installed_image_path}"
 
 	if [ "${ARCH}" != um ]; then
 		install_maint_scripts "${pdir}"
@@ -101,6 +106,14 @@ install_maint_scripts () {
 		test -n "\$hookdirs" && run-parts --arg="${KERNELRELEASE}" --arg="/${installed_image_path}" \$hookdirs
 		exit 0
 		EOF
+		if [ -n "${BRANCH:-}" ] && [ "${script}" = postinst ] && [ "${SRCARCH}" = arm64 ]; then
+			sed -i '/^exit 0$/d' "${pdir}/DEBIAN/${script}"
+			cat <<-EOF >> "${pdir}/DEBIAN/${script}"
+			ln -sf "${installed_image_path##*/}" /boot/Image 2>/dev/null || cp "/${installed_image_path}" /boot/Image
+			touch /boot/.next
+			exit 0
+			EOF
+		fi
 		chmod 755 "${pdir}/DEBIAN/${script}"
 	done
 }
@@ -137,7 +150,7 @@ install_linux_image_dbg () {
 
 install_kernel_headers () {
 	pdir=debian/$1
-	version=${1#linux-headers-}
+	version=${KERNELRELEASE}
 
 	# Override $CC only for cross-compiles, to not unnecessarily rebuild
 	# scripts/ including plugins, which may lead to a full kernel rebuild.
@@ -162,9 +175,28 @@ install_libc_headers () {
 	mv "$pdir/usr/include/asm" "$pdir/usr/include/${DEB_HOST_MULTIARCH}"
 }
 
+install_device_trees () {
+	pdir=debian/$1
+	${MAKE} -f ${srctree}/Makefile INSTALL_DTBS_PATH="${pdir}/boot/dtb-${KERNELRELEASE}" dtbs_install
+	mkdir -p "${pdir}/DEBIAN"
+	cat <<-EOF > "${pdir}/DEBIAN/postinst"
+	#!/bin/sh
+	set -e
+	if [ -d /boot/dtb ] && [ ! -L /boot/dtb ]; then
+		cp -a /boot/dtb-${KERNELRELEASE}/. /boot/dtb/
+	else
+		ln -sfn dtb-${KERNELRELEASE} /boot/dtb 2>/dev/null || cp -a /boot/dtb-${KERNELRELEASE} /boot/dtb
+	fi
+	exit 0
+	EOF
+	chmod 755 "${pdir}/DEBIAN/postinst"
+}
+
 package=$1
 
 case "${package}" in
+linux-dtb-*)
+	install_device_trees "${package}";;
 *-dbg)
 	install_linux_image_dbg "${package}";;
 linux-image-*|user-mode-linux-*)

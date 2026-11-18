@@ -141,3 +141,5 @@ obj-$(CONFIG_RC_MAP) += \
 			rc-xbox-360.o \
 			rc-xbox-dvd.o \
 			rc-zx-irdec.o
+
+obj-$(CONFIG_RC_MAP) += rc-orangepi.o

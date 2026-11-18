@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Orange Pi Zero 3W Pro with a TLV320AIC3104 on the 40-pin header.
+ *
+ * Header pin   RK3576 signal             Codec signal
+ *      3       GPIO2_D1 / I2C6_SDA_M2     SDA
+ *      5       GPIO2_D0 / I2C6_SCL_M2     SCL
+ *     26       GPIO2_C1 / SAI2_MCLK_M1    MCLK
+ *     19       GPIO2_C2 / SAI2_SCLK_M1    BCLK
+ *     21       GPIO2_C3 / SAI2_LRCK_M1    WCLK
+ *     24       GPIO2_C4 / SAI2_SDO_M1     DIN
+ *     23       GPIO2_C5 / SAI2_SDI_M1     DOUT
+ *
+ * RK3576 supplies MCLK, BCLK and WCLK; the codec is an I2S slave.
+ * Do not enable SPI1_M1, UART9_M0 or other overlays using these pins.
+ * Requires CONFIG_SND_SOC_TLV320AIC3X_I2C and CONFIG_SND_SIMPLE_CARD.
+ */
+
+#include "rk3576-orangepi-zero-3w-pro.dts"
+
+/ {
+	model = "Orange Pi Zero 3W Pro with TLV320AIC3104";
+
+	aic3104_sound: sound-aic3104 {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "zero3wpro-aic3104";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,bitclock-master = <&aic3104_cpu>;
+		simple-audio-card,frame-master = <&aic3104_cpu>;
+
+		aic3104_cpu: simple-audio-card,cpu {
+			sound-dai = <&sai2>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&tlv320aic3104>;
+			/* Enable the RK3576 MCLK output gate during a stream. */
+			clocks = <&cru CLK_SAI2_MCLKOUT_TO_IO>;
+		};
+	};
+};
+
+&i2c6 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6m2_xfer>;
+	clock-frequency = <100000>;
+
+	tlv320aic3104: codec@18 {
+		compatible = "ti,tlv320aic3104";
+		reg = <0x18>;
+		#sound-dai-cells = <0>;
+
+		/*
+		 * The external board provides the codec supplies. RESET is
+		 * tied high on that board, with no SoC GPIO connection.
+		 * Its external reset circuit must meet the codec's power-up
+		 * reset requirement. Supply voltages are not described here;
+		 * retain the default 1.35 V output common-mode voltage.
+		 */
+		ai3x-ocmv = <0>;
+	};
+};
+
+/* 40-pin SCL/SDA: internal pull-up with Schmitt-trigger input. */
+&i2c6m2_xfer {
+	rockchip,pins = <2 RK_PD0 11 &pcfg_pull_up_smt>,
+			<2 RK_PD1 11 &pcfg_pull_up_smt>;
+};
+
+&sai2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&sai2m1_mclk
+		     &sai2m1_sclk
+		     &sai2m1_lrck
+		     &sai2m1_sdo
+		     &sai2m1_sdi>;
+	assigned-clocks = <&cru MCLK_SAI2_2CH>;
+	assigned-clock-rates = <12288000>;
+};
+
+&uart0 {
+	status = "okay";
+};

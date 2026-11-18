@@ -24,6 +24,7 @@ ARM64 Architecture
     memory-tagging-extension
     mops
     mpam
+    orangepi-zero-3w-pro
     perf
     pointer-authentication
     ptdump
