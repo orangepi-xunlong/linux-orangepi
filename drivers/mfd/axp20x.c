@@ -49,6 +49,7 @@ static const char * const axp20x_model_names[] = {
 	[AXP809_ID] = "AXP809",
 	[AXP813_ID] = "AXP813",
 	[AXP15060_ID] = "AXP15060",
+	[AXP8191_ID] = "AXP8191",
 };
 
 static const struct regmap_range axp152_writeable_ranges[] = {
@@ -1238,6 +1239,26 @@ static const struct mfd_cell axp_regulator_only_cells[] = {
 	MFD_CELL_BASIC("axp20x-regulator", NULL, NULL, 0, 1),
 };
 
+static const struct regmap_range axp8191_writeable_ranges[] = {
+	regmap_reg_range(AXP8191_DCDC_ENABLE1, AXP8191_DCDC1_V_OUT),
+	regmap_reg_range(AXP8191_DCDC4_V_OUT, AXP8191_DCDC4_V_OUT),
+	regmap_reg_range(AXP8191_LDO_ENABLE1, AXP8191_LDO_ENABLE2),
+	regmap_reg_range(AXP8191_BLDO2_V_OUT, AXP8191_BLDO2_V_OUT),
+	regmap_reg_range(AXP8191_BLDO4_V_OUT, AXP8191_BLDO4_V_OUT),
+};
+
+static const struct regmap_access_table axp8191_writeable_table = {
+	.yes_ranges = axp8191_writeable_ranges,
+	.n_yes_ranges = ARRAY_SIZE(axp8191_writeable_ranges),
+};
+
+static const struct regmap_config axp8191_regmap_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = AXP8191_BLDO4_V_OUT,
+	.wr_table = &axp8191_writeable_table,
+};
+
 static int axp20x_power_off(struct sys_off_data *data)
 {
 	struct axp20x_dev *axp20x = data->cb_data;
@@ -1374,6 +1395,12 @@ int axp20x_match_device(struct axp20x_dev *axp20x)
 		axp20x->regmap_cfg = &axp15060_regmap_config;
 		axp20x->regmap_irq_chip = &axp15060_regmap_irq_chip;
 		break;
+	case AXP8191_ID:
+		if (axp20x->irq > 0)
+			return dev_err_probe(dev, -EINVAL,
+					     "AXP8191 interrupts are unsupported\n");
+		axp20x->regmap_cfg = &axp8191_regmap_config;
+		break;
 	default:
 		dev_err(dev, "unsupported AXP20X ID %u\n", axp20x->variant);
 		return -EINVAL;
@@ -1405,6 +1432,17 @@ EXPORT_SYMBOL(axp20x_match_device);
 int axp20x_device_probe(struct axp20x_dev *axp20x)
 {
 	int ret;
+
+	if (axp20x->variant == AXP8191_ID) {
+		unsigned int id;
+
+		ret = regmap_read(axp20x->regmap, AXP8191_CHIP_ID, &id);
+		if (ret)
+			return dev_err_probe(axp20x->dev, ret, "failed to read PMIC ID\n");
+		if (id != AXP8191_CHIP_ID_VALUE)
+			return dev_err_probe(axp20x->dev, -ENODEV, "unexpected PMIC ID %#x\n",
+					     id);
+	}
 
 	/*
 	 * The AXP806 supports either master/standalone or slave mode.
@@ -1458,7 +1496,7 @@ int axp20x_device_probe(struct axp20x_dev *axp20x)
 		return ret;
 	}
 
-	if (axp20x->variant != AXP288_ID)
+	if (axp20x->variant != AXP288_ID && axp20x->variant != AXP8191_ID)
 		devm_register_power_off_handler(axp20x->dev, axp20x_power_off, axp20x);
 
 	dev_info(axp20x->dev, "AXP20X driver loaded\n");

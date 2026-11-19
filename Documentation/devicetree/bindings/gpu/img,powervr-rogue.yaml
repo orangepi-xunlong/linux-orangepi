@@ -88,6 +88,9 @@ properties:
   resets:
     maxItems: 1
 
+  gpu-supply:
+    description: GPU core power supply.
+
 required:
   - compatible
   - reg

@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/mfd/x-powers,axp8191.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: X-Powers AXP8191 PMIC regulators
+
+maintainers:
+  - Orange Pi <support@orangepi.org>
+
+properties:
+  compatible:
+    const: x-powers,axp8191
+
+  reg:
+    maxItems: 1
+
+  vin1-supply: true
+  vin4-supply: true
+  bldoin-supply: true
+
+  regulators:
+    type: object
+    additionalProperties: false
+
+    patternProperties:
+      "^(dcdc[14]|bldo[24])$":
+        $ref: /schemas/regulator/regulator.yaml#
+        unevaluatedProperties: false
+
+    properties:
+      dc1sw1:
+        $ref: /schemas/regulator/regulator.yaml#
+        unevaluatedProperties: false
+
+        properties:
+          swin-supply:
+            description: Input supply to the DC1SW1 load switch.
+
+required:
+  - compatible
+  - reg
+
+additionalProperties: false

@@ -1307,6 +1307,33 @@ static const struct regulator_desc axp15060_regulators[] = {
 	AXP_DESC_FIXED(AXP15060, RTC_LDO, "rtc-ldo", NULL, 1800),
 };
 
+enum {
+	AXP8191_DCDC1,
+	AXP8191_DCDC4,
+	AXP8191_BLDO2,
+	AXP8191_BLDO4,
+	AXP8191_DC1SW1,
+};
+
+static const struct linear_range axp8191_dcdc4_ranges[] = {
+	REGULATOR_LINEAR_RANGE(500000, 0x00, 0x46, 10000),
+	REGULATOR_LINEAR_RANGE(1220000, 0x47, 0x57, 20000),
+};
+
+static const struct regulator_desc axp8191_regulators[] = {
+	AXP_DESC(AXP8191, DCDC1, "dcdc1", "vin1", 1000, 3800, 100,
+		 AXP8191_DCDC1_V_OUT, GENMASK(4, 0), AXP8191_DCDC_ENABLE1, BIT(0)),
+	AXP_DESC_RANGES_DELAY(AXP8191, DCDC4, "dcdc4", "vin4", axp8191_dcdc4_ranges,
+			      0x58, AXP8191_DCDC4_V_OUT, GENMASK(6, 0),
+			      AXP8191_DCDC_ENABLE1, BIT(3), 250),
+	AXP_DESC(AXP8191, BLDO2, "bldo2", "bldoin", 500, 3400, 100,
+		 AXP8191_BLDO2_V_OUT, GENMASK(4, 0), AXP8191_LDO_ENABLE1, BIT(7)),
+	AXP_DESC(AXP8191, BLDO4, "bldo4", "bldoin", 500, 3400, 100,
+		 AXP8191_BLDO4_V_OUT, GENMASK(4, 0), AXP8191_LDO_ENABLE2, BIT(1)),
+	AXP_DESC_SW(AXP8191, DC1SW1, "dc1sw1", "swin",
+		    AXP8191_DCDC_ENABLE2, BIT(3)),
+};
+
 static int axp20x_set_dcdc_freq(struct platform_device *pdev, u32 dcdcfreq)
 {
 	struct axp20x_dev *axp20x = dev_get_drvdata(pdev->dev.parent);
@@ -1612,6 +1639,10 @@ static int axp20x_regulator_probe(struct platform_device *pdev)
 	case AXP15060_ID:
 		regulators = axp15060_regulators;
 		nregulators = AXP15060_REG_ID_MAX;
+		break;
+	case AXP8191_ID:
+		regulators = axp8191_regulators;
+		nregulators = ARRAY_SIZE(axp8191_regulators);
 		break;
 	default:
 		dev_err(&pdev->dev, "Unsupported AXP variant: %d\n",
