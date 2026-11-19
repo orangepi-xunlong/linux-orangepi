@@ -16,6 +16,14 @@
 
 };
 
+&vdec_mmu {
+	compatible = "rockchip,rk3576-vdec-iommu", "rockchip,rk3568-iommu";
+	/* The MMU still needs the backup AXI clock after the decoder stops. */
+	clocks = <&cru CLK_RKVDEC_CORE>, <&cru HCLK_RKVDEC>,
+		 <&cru ACLK_RKVDEC_ROOT_BAK>;
+	clock-names = "aclk", "iface", "aclk_bak";
+};
+
 &{/soc} {
 	jpegd: jpegd@27910000 {
 		compatible = "rockchip,rkv-jpeg-decoder-v1";
