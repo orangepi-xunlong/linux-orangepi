@@ -7,6 +7,7 @@
 #include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/of.h>
 #include <linux/reset.h>
 
 #include <media/videobuf2-dma-contig.h>
@@ -26,6 +27,8 @@
 #define SUN55I_A523_CSI_CCU_MCSI_COMBO1_CLK_EN	BIT(9)
 #define SUN55I_A523_CSI_CCU_MCSI_MIPI0_CLK_EN	BIT(16)
 #define SUN55I_A523_CSI_CCU_MCSI_MIPI1_CLK_EN	BIT(17)
+
+#define SUN60I_A733_CSI_CCU_PORT2_EN (BIT(2) | BIT(10) | BIT(18))
 
 #define SUN55I_A523_CSI_CCU_ISP_CLK_EN		0x008
 #define SUN55I_A523_CSI_CCU_MISP0_CLK_EN	BIT(0)
@@ -58,6 +61,7 @@ struct sun55i_a523_csi {
 	struct clk		*clock_top;
 	struct clk		*clock_mbus;
 	struct reset_control	*reset;
+	bool			is_a733;
 };
 
 static irqreturn_t
@@ -165,6 +169,8 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 		return dev_err_probe(dev, PTR_ERR(a523->reset),
 				     "failed to acquire reset\n");
 
+	a523->is_a733 = of_device_is_compatible(dev_of_node(dev),
+					      "allwinner,sun60i-a733-csi");
 	csi_dev->priv = a523;
 
 	irq = platform_get_irq(platform_dev, 0);
@@ -253,12 +259,15 @@ sun55i_a523_csi_runtime_resume(struct sun6i_csi_device *csi_dev)
 	 * Enable clocks for parsers, combo modules, and MIPI receivers.
 	 */
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
-	value |= SUN55I_A523_CSI_CCU_MCSI_PARSER0_CLK_EN |
-		 SUN55I_A523_CSI_CCU_MCSI_PARSER1_CLK_EN |
-		 SUN55I_A523_CSI_CCU_MCSI_COMBO0_CLK_EN |
-		 SUN55I_A523_CSI_CCU_MCSI_COMBO1_CLK_EN |
-		 SUN55I_A523_CSI_CCU_MCSI_MIPI0_CLK_EN |
-		 SUN55I_A523_CSI_CCU_MCSI_MIPI1_CLK_EN;
+	if (a523->is_a733)
+		value |= SUN60I_A733_CSI_CCU_PORT2_EN;
+	else
+		value |= SUN55I_A523_CSI_CCU_MCSI_PARSER0_CLK_EN |
+			 SUN55I_A523_CSI_CCU_MCSI_PARSER1_CLK_EN |
+			 SUN55I_A523_CSI_CCU_MCSI_COMBO0_CLK_EN |
+			 SUN55I_A523_CSI_CCU_MCSI_COMBO1_CLK_EN |
+			 SUN55I_A523_CSI_CCU_MCSI_MIPI0_CLK_EN |
+			 SUN55I_A523_CSI_CCU_MCSI_MIPI1_CLK_EN;
 	writel(value, a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 	readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 
@@ -283,12 +292,15 @@ sun55i_a523_csi_runtime_suspend(struct sun6i_csi_device *csi_dev)
 	u32 value;
 
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
-	value &= ~(SUN55I_A523_CSI_CCU_MCSI_PARSER0_CLK_EN |
-		   SUN55I_A523_CSI_CCU_MCSI_PARSER1_CLK_EN |
-		   SUN55I_A523_CSI_CCU_MCSI_COMBO0_CLK_EN |
-		   SUN55I_A523_CSI_CCU_MCSI_COMBO1_CLK_EN |
-		   SUN55I_A523_CSI_CCU_MCSI_MIPI0_CLK_EN |
-		   SUN55I_A523_CSI_CCU_MCSI_MIPI1_CLK_EN);
+	if (a523->is_a733)
+		value &= ~SUN60I_A733_CSI_CCU_PORT2_EN;
+	else
+		value &= ~(SUN55I_A523_CSI_CCU_MCSI_PARSER0_CLK_EN |
+			   SUN55I_A523_CSI_CCU_MCSI_PARSER1_CLK_EN |
+			   SUN55I_A523_CSI_CCU_MCSI_COMBO0_CLK_EN |
+			   SUN55I_A523_CSI_CCU_MCSI_COMBO1_CLK_EN |
+			   SUN55I_A523_CSI_CCU_MCSI_MIPI0_CLK_EN |
+			   SUN55I_A523_CSI_CCU_MCSI_MIPI1_CLK_EN);
 	writel(value, a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_POST1_CLK_EN);
@@ -395,6 +407,9 @@ sun55i_a523_csi_buffer_configure(struct sun6i_csi_device *csi_dev,
 #define SUN55I_A523_CSI_TOP_ISP_F2S0_BRIDGE_EN	BIT(12)
 #define SUN55I_A523_CSI_TOP_ISP_S0F2_BRIDGE_EN	BIT(16)
 #define SUN55I_A523_CSI_TOP_ISP0_IN0		0x030
+#define SUN60I_A733_CSI_TOP_ISP1_IN0		0x040
+#define SUN60I_A733_CSI_TOP_DMA0_IN		0x0a0
+#define SUN60I_A733_CSI_TOP_DMA_IN_ISP1_CH0	4
 #define SUN55I_A523_CSI_TOP_VIPP0_IN		0x0a0
 #define SUN55I_A523_CSI_TOP_MBUS_REQ_MAX	0x0f0
 
@@ -445,10 +460,17 @@ sun55i_a523_csi_bridge_configure(struct sun6i_csi_device *csi_dev,
 		return;
 	}
 
-	/* CSI2 parser 1 channel 0 -> ISP0 input 0 -> VIPP0. */
-	writel(SUN55I_A523_CSI_TOP_PARSER1_CH0,
-	       a523->top_base + SUN55I_A523_CSI_TOP_ISP0_IN0);
-	writel(0, a523->top_base + SUN55I_A523_CSI_TOP_VIPP0_IN);
+	if (a523->is_a733) {
+		/* A733 ISP1 is a pass-through channel for raw capture. */
+		writel(SUN55I_A523_CSI_TOP_PARSER2_CH0,
+		       a523->top_base + SUN60I_A733_CSI_TOP_ISP1_IN0);
+		writel(SUN60I_A733_CSI_TOP_DMA_IN_ISP1_CH0,
+		       a523->top_base + SUN60I_A733_CSI_TOP_DMA0_IN);
+	} else {
+		writel(SUN55I_A523_CSI_TOP_PARSER1_CH0,
+		       a523->top_base + SUN55I_A523_CSI_TOP_ISP0_IN0);
+		writel(0, a523->top_base + SUN55I_A523_CSI_TOP_VIPP0_IN);
+	}
 
 	/* Progressive RAW input on MCSI channel 0. */
 	writel(0, a523->parser_base + SUN55I_A523_CSI_PRS_MCSI_IF_CFG);

@@ -471,6 +471,10 @@ static const struct of_device_id sun6i_csi_of_match[] = {
 		.compatible	= "allwinner,sun55i-a523-csi",
 		.data		= &sun55i_a523_csi_variant,
 	},
+	{
+		.compatible	= "allwinner,sun60i-a733-csi",
+		.data		= &sun55i_a523_csi_variant,
+	},
 	{},
 };
 

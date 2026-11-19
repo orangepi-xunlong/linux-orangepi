@@ -85,6 +85,7 @@
 struct sun55i_a523_mipi_dphy {
 	struct regmap *regs;
 	struct regmap *top_regs;
+	u32 trescal;
 	struct phy *phy;
 	struct phy_configure_opts_mipi_dphy config;
 	unsigned int id;
@@ -105,7 +106,7 @@ sun55i_a523_mipi_dphy_top_power_on(struct sun55i_a523_mipi_dphy *dphy)
                            SUN55I_A523_DPHY_TOP_TRESCAL_AUTO);
         regmap_update_bits(dphy->top_regs, SUN55I_A523_DPHY_TOP_TRESCAL_REG,
                            SUN55I_A523_DPHY_TOP_TRESCAL_SET,
-                           FIELD_PREP(SUN55I_A523_DPHY_TOP_TRESCAL_SET, 0xa));
+                           FIELD_PREP(SUN55I_A523_DPHY_TOP_TRESCAL_SET, dphy->trescal));
         regmap_update_bits(dphy->top_regs, SUN55I_A523_DPHY_TOP_TRESCAL_REG,
                            SUN55I_A523_DPHY_TOP_TRESCAL_SOFT,
                            SUN55I_A523_DPHY_TOP_TRESCAL_SOFT);
@@ -311,6 +312,9 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
 				     "invalid PHY register address\n");
 
 	dphy->id = offset / SUN55I_A523_DPHY_STRIDE;
+	dphy->trescal = of_device_is_compatible(pdev->dev.of_node,
+					       "allwinner,sun60i-a733-csi-dphy")
+			? 0x10 : 0xa;
 
 	base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(base))
@@ -345,6 +349,7 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
 
 static const struct of_device_id sun55i_a523_mipi_dphy_of_match[] = {
 	{ .compatible = "allwinner,sun55i-a523-mipi-dphy" },
+	{ .compatible = "allwinner,sun60i-a733-csi-dphy" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, sun55i_a523_mipi_dphy_of_match);

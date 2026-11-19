@@ -871,6 +871,12 @@ sun55i_a523_mipi_csi2_configure(struct sun6i_mipi_csi2_device *csi2_dev)
 		return -EINVAL;
 	}
 
+	if (of_device_is_compatible(csi2_dev->dev->of_node,
+				    "allwinner,sun60i-a733-mipi-csi2") &&
+	    (port_id != 2 || lanes_count != 2))
+		return -EINVAL;
+
+	/* A733 MIPI2 uses lanes 8 and 9, matching the first two A523 lanes. */
 	lane_map = sun55i_a523_mipi_csi2_lane_map[port_id];
 
 	for (lane = 0; lane < lanes_count; lane++)
@@ -954,6 +960,10 @@ static const struct of_device_id sun6i_mipi_csi2_of_match[] = {
 	},
 	{
 		.compatible     = "allwinner,sun55i-a523-mipi-csi2",
+		.data           = &sun55i_a523_mipi_csi2_variant,
+	},
+	{
+		.compatible     = "allwinner,sun60i-a733-mipi-csi2",
 		.data           = &sun55i_a523_mipi_csi2_variant,
 	},
 	{},
