@@ -8,7 +8,9 @@
 
 #include <drm/drm.h>
 #include <drm/drm_atomic.h>
+#include <drm/drm_crtc.h>
 #include <drm/drm_damage_helper.h>
+#include <drm/drm_file.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_framebuffer_helper.h>
@@ -18,10 +20,36 @@
 #include "rockchip_drm_fb.h"
 #include "rockchip_drm_gem.h"
 
+static int rockchip_drm_fb_dirty(struct drm_framebuffer *fb,
+				struct drm_file *file_priv, unsigned int flags,
+				unsigned int color, struct drm_clip_rect *clips,
+				unsigned int num_clips)
+{
+	struct drm_crtc *crtc;
+
+	/*
+	 * The atomic commit wakes panels out of self refresh. Without a
+	 * self-refresh CRTC it just adds a vblank wait to the DIRTYFB ioctl.
+	 * Keep the helper for internal framebuffer updates.
+	 */
+	if (file_priv && file_priv->filp) {
+		drm_for_each_crtc(crtc, fb->dev) {
+			if (crtc->self_refresh_data)
+				goto commit;
+		}
+
+		return -ENOSYS;
+	}
+
+commit:
+	return drm_atomic_helper_dirtyfb(fb, file_priv, flags, color, clips,
+					 num_clips);
+}
+
 static const struct drm_framebuffer_funcs rockchip_drm_fb_funcs = {
 	.destroy       = drm_gem_fb_destroy,
 	.create_handle = drm_gem_fb_create_handle,
-	.dirty	       = drm_atomic_helper_dirtyfb,
+	.dirty	       = rockchip_drm_fb_dirty,
 };
 
 static const struct drm_mode_config_helper_funcs rockchip_mode_config_helpers = {
