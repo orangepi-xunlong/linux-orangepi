@@ -1377,6 +1377,11 @@ properties:
           - const: xunlong,orangepi-zero-3w-pro
           - const: rockchip,rk3576
 
+      - description: Xunlong Orange Pi 4 Ultra
+        items:
+          - const: rockchip,rk3576-orangepi-4-ultra
+          - const: rockchip,rk3576
+
       - description: Xunlong Orange Pi 3B
         items:
           - enum:

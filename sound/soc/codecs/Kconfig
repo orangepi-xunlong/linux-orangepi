@@ -1311,6 +1311,14 @@ config SND_SOC_ES8375
 	tristate "Everest Semi ES8375 CODEC"
 	depends on I2C
 
+config SND_SOC_ES8390
+	tristate "Everest Semi ES8390 CODEC"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Enable the ES8390 codec with the Orange Pi 4 Ultra analog microphone
+	  and headset routing. The mixer exposes board/headset MIC selection.
+
 config SND_SOC_ES8389
 	tristate "Everest Semi ES8389 CODEC"
 	depends on I2C
