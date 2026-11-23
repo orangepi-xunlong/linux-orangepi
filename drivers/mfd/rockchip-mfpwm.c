@@ -23,6 +23,7 @@
 #include <linux/of.h>
 #include <linux/overflow.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/spinlock.h>
 
 /**
@@ -58,11 +59,6 @@ struct rockchip_mfpwm {
 };
 
 static atomic_t subdev_id = ATOMIC_INIT(0);
-
-static inline struct rockchip_mfpwm *to_rockchip_mfpwm(struct platform_device *pdev)
-{
-	return platform_get_drvdata(pdev);
-}
 
 static int mfpwm_check_pwmf(const struct rockchip_mfpwm_func *pwmf,
 			    const char *fname)
@@ -212,8 +208,8 @@ static int mfpwm_register_subdev(struct rockchip_mfpwm *mfpwm,
 	struct mfd_cell cell = {};
 
 	func = devm_kzalloc(&mfpwm->pdev->dev, sizeof(*func), GFP_KERNEL);
-	if (IS_ERR(func))
-		return PTR_ERR(func);
+	if (!func)
+		return -ENOMEM;
 	func->irq = mfpwm->irq;
 	func->parent = mfpwm;
 	func->id = atomic_inc_return(&subdev_id);
@@ -229,7 +225,11 @@ static int mfpwm_register_subdev(struct rockchip_mfpwm *mfpwm,
 
 static int mfpwm_register_subdevs(struct rockchip_mfpwm *mfpwm)
 {
+	const char *function = device_get_match_data(&mfpwm->pdev->dev);
 	int ret;
+
+	if (function)
+		return mfpwm_register_subdev(mfpwm, function);
 
 	ret = mfpwm_register_subdev(mfpwm, "rockchip-pwm-v4");
 	if (ret)
@@ -242,6 +242,14 @@ static int mfpwm_register_subdevs(struct rockchip_mfpwm *mfpwm)
 	return 0;
 }
 
+static void mfpwm_unregister_clk(void *data)
+{
+	struct clk *clk = data;
+
+	clk_unprepare(clk);
+	clk_unregister_mux(clk);
+}
+
 static int rockchip_mfpwm_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -251,8 +259,8 @@ static int rockchip_mfpwm_probe(struct platform_device *pdev)
 	int ret = 0;
 
 	mfpwm = devm_kzalloc(&pdev->dev, sizeof(*mfpwm), GFP_KERNEL);
-	if (IS_ERR(mfpwm))
-		return PTR_ERR(mfpwm);
+	if (!mfpwm)
+		return -ENOMEM;
 
 	mfpwm->pdev = pdev;
 
@@ -300,12 +308,21 @@ static int rockchip_mfpwm_probe(struct platform_device *pdev)
 					     mfpwm->base + PWMV4_REG_CLK_CTRL,
 					     PWMV4_CLK_SRC_SHIFT, PWMV4_CLK_SRC_WIDTH,
 					     CLK_MUX_HIWORD_MASK, NULL);
+	if (IS_ERR(mfpwm->chosen_clk))
+		return PTR_ERR(mfpwm->chosen_clk);
+
 	ret = clk_prepare(mfpwm->chosen_clk);
 	if (ret) {
+		clk_unregister_mux(mfpwm->chosen_clk);
 		dev_err(dev, "failed to prepare PWM clock mux: %pe\n",
 			ERR_PTR(ret));
 		return ret;
 	}
+
+	/* Keep the mux available until the function devices are removed. */
+	ret = devm_add_action_or_reset(dev, mfpwm_unregister_clk, mfpwm->chosen_clk);
+	if (ret)
+		return ret;
 
 	platform_set_drvdata(pdev, mfpwm);
 
@@ -319,24 +336,13 @@ static int rockchip_mfpwm_probe(struct platform_device *pdev)
 	return ret;
 }
 
-static void rockchip_mfpwm_remove(struct platform_device *pdev)
-{
-	struct rockchip_mfpwm *mfpwm = to_rockchip_mfpwm(pdev);
-	unsigned long flags;
-
-	spin_lock_irqsave(&mfpwm->state_lock, flags);
-
-	if (mfpwm->chosen_clk) {
-		clk_unprepare(mfpwm->chosen_clk);
-		clk_unregister_mux(mfpwm->chosen_clk);
-	}
-
-	spin_unlock_irqrestore(&mfpwm->state_lock, flags);
-}
-
 static const struct of_device_id rockchip_mfpwm_of_match[] = {
 	{
 		.compatible = "rockchip,rk3576-pwm",
+	},
+	{
+		.compatible = "rockchip,rk3576-pwm-ir",
+		.data = "rockchip-pwm-ir",
 	},
 	{ /* sentinel */ }
 };
@@ -348,7 +354,6 @@ static struct platform_driver rockchip_mfpwm_driver = {
 		.of_match_table = rockchip_mfpwm_of_match,
 	},
 	.probe = rockchip_mfpwm_probe,
-	.remove = rockchip_mfpwm_remove,
 };
 module_platform_driver(rockchip_mfpwm_driver);
 

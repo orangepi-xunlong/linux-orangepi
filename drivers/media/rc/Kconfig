@@ -340,6 +340,15 @@ config IR_REDRAT3
 	   To compile this driver as a module, choose M here: the
 	   module will be called redrat3.
 
+config IR_ROCKCHIP_PWM
+	tristate "Rockchip PWM infrared receiver"
+	depends on MFD_ROCKCHIP_MFPWM
+	help
+	   Receive infrared signals using Rockchip PWMv4 hardware capture.
+	   The rc-core subsystem decodes captured pulse and space timings.
+	   To compile this driver as a module, choose M here. The module
+	   will be called rockchip-pwm-ir.
+
 config IR_SERIAL
 	tristate "Homebrew Serial Port Receiver"
 	depends on HAS_IOPORT

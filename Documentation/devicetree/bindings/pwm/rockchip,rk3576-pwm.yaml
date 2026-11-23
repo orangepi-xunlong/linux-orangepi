@@ -20,8 +20,9 @@ allOf:
 
 properties:
   compatible:
-    items:
-      - const: rockchip,rk3576-pwm
+    enum:
+      - rockchip,rk3576-pwm
+      - rockchip,rk3576-pwm-ir
 
   reg:
     maxItems: 1
@@ -42,6 +43,9 @@ properties:
 
   interrupts:
     maxItems: 1
+
+  linux,rc-map-name:
+    $ref: /schemas/media/rc.yaml#/properties/linux,rc-map-name
 
   "#pwm-cells":
     const: 3
