@@ -5,6 +5,13 @@ if ARCH_ROCKCHIP || COMPILE_TEST
 # Rockchip Soc drivers
 #
 
+config ROCKCHIP_CPUINFO
+	def_bool y
+	depends on ARCH_ROCKCHIP && ARM64 && NVMEM_ROCKCHIP_OTP
+	select CRC32
+	help
+	  Report the legacy Rockchip SoC serial number in /proc/cpuinfo.
+
 config ROCKCHIP_GRF
 	bool "Rockchip General Register Files support" if COMPILE_TEST
 	default y if ARCH_ROCKCHIP

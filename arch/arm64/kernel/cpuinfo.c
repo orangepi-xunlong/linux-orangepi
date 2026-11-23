@@ -33,6 +33,16 @@
 DEFINE_PER_CPU(struct cpuinfo_arm64, cpu_data);
 static struct cpuinfo_arm64 boot_cpu_data;
 
+static u64 system_serial;
+static bool system_serial_valid;
+
+void cpuinfo_set_serial(u64 serial)
+{
+	WRITE_ONCE(system_serial, serial);
+	/* Publish the value before making the serial record visible. */
+	smp_store_release(&system_serial_valid, true);
+}
+
 static inline const char *icache_policy_str(int l1ip)
 {
 	switch (l1ip) {
@@ -225,7 +235,14 @@ static int c_show(struct seq_file *m, void *v)
 	int cpu = m->index;
 	bool compat = personality(current->personality) == PER_LINUX32;
 	struct cpuinfo_arm64 *cpuinfo = v;
-	u32 midr = cpuinfo->reg_midr;
+	u32 midr;
+
+	if (v == SEQ_START_TOKEN) {
+		seq_printf(m, "Serial\t\t: %016llx\n", READ_ONCE(system_serial));
+		return 0;
+	}
+
+	midr = cpuinfo->reg_midr;
 
 	/*
 	 * glibc reads /proc/cpuinfo to determine the number of
@@ -286,8 +303,17 @@ static int c_show(struct seq_file *m, void *v)
 
 static void *c_start(struct seq_file *m, loff_t *pos)
 {
+	if (*pos > nr_cpu_ids)
+		return NULL;
+
 	*pos = cpumask_next(*pos - 1, cpu_online_mask);
-	return *pos < nr_cpu_ids ? &per_cpu(cpu_data, *pos) : NULL;
+	if (*pos < nr_cpu_ids)
+		return &per_cpu(cpu_data, *pos);
+
+	/* Emit the SoC serial once, after all the processor records. */
+	*pos = nr_cpu_ids;
+	/* Pair with cpuinfo_set_serial() before reading the value in c_show(). */
+	return smp_load_acquire(&system_serial_valid) ? SEQ_START_TOKEN : NULL;
 }
 
 static void *c_next(struct seq_file *m, void *v, loff_t *pos)
