@@ -4,6 +4,7 @@
 #include <linux/clk.h>
 #include <linux/devfreq.h>
 #include <linux/devfreq_cooling.h>
+#include <linux/math64.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/platform_device.h>
 #include <linux/pm_opp.h>
@@ -49,6 +50,7 @@ static int panfrost_devfreq_target(struct device *dev, unsigned long *freq,
 
 static void panfrost_devfreq_reset(struct panfrost_devfreq *pfdevfreq)
 {
+	pfdevfreq->total_busy_time += pfdevfreq->busy_time;
 	pfdevfreq->busy_time = 0;
 	pfdevfreq->idle_time = 0;
 	pfdevfreq->time_last_update = ktime_get();
@@ -84,11 +86,49 @@ static int panfrost_devfreq_get_dev_status(struct device *dev,
 	return 0;
 }
 
+static ssize_t load_show(struct device *dev, struct device_attribute *attr,
+			 char *buf)
+{
+	struct panfrost_device *pfdev = dev_get_drvdata(dev->parent);
+	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
+	ktime_t now, interval, busy_time, busy_delta;
+	unsigned long irqflags;
+	unsigned int load;
+
+	spin_lock_irqsave(&pfdevfreq->lock, irqflags);
+	panfrost_devfreq_update_utilization(pfdevfreq);
+	now = pfdevfreq->time_last_update;
+	interval = ktime_sub(now, pfdevfreq->load_sample_time);
+	busy_time = ktime_add(pfdevfreq->total_busy_time, pfdevfreq->busy_time);
+
+	/* Keep a separate sampling window so reads don't reset governor stats. */
+	if (!pfdevfreq->load_sample_time || interval >= 50 * NSEC_PER_MSEC) {
+		busy_delta = ktime_sub(busy_time, pfdevfreq->load_sample_busy_time);
+		if (pfdevfreq->load_sample_time)
+			pfdevfreq->load = mul_u64_u64_div_u64(busy_delta, 100,
+							    interval);
+		pfdevfreq->load_sample_time = now;
+		pfdevfreq->load_sample_busy_time = busy_time;
+	}
+	load = pfdevfreq->load;
+	spin_unlock_irqrestore(&pfdevfreq->lock, irqflags);
+
+	return sysfs_emit(buf, "%u@%luHz\n", load, clk_get_rate(pfdev->clock));
+}
+static DEVICE_ATTR_RO(load);
+
+static struct attribute *panfrost_devfreq_attrs[] = {
+	&dev_attr_load.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(panfrost_devfreq);
+
 static struct devfreq_dev_profile panfrost_devfreq_profile = {
 	.timer = DEVFREQ_TIMER_DELAYED,
 	.polling_ms = 50, /* ~3 frames */
 	.target = panfrost_devfreq_target,
 	.get_dev_status = panfrost_devfreq_get_dev_status,
+	.dev_groups = panfrost_devfreq_groups,
 };
 
 static int panfrost_read_speedbin(struct device *dev)
@@ -236,11 +276,14 @@ void panfrost_devfreq_fini(struct panfrost_device *pfdev)
 void panfrost_devfreq_resume(struct panfrost_device *pfdev)
 {
 	struct panfrost_devfreq *pfdevfreq = &pfdev->pfdevfreq;
+	unsigned long irqflags;
 
 	if (!pfdevfreq->devfreq)
 		return;
 
+	spin_lock_irqsave(&pfdevfreq->lock, irqflags);
 	panfrost_devfreq_reset(pfdevfreq);
+	spin_unlock_irqrestore(&pfdevfreq->lock, irqflags);
 
 	devfreq_resume_device(pfdevfreq->devfreq);
 }

@@ -26,10 +26,13 @@ struct panfrost_devfreq {
 	ktime_t idle_time;
 	ktime_t time_last_update;
 	int busy_count;
-	/*
-	 * Protect busy_time, idle_time, time_last_update and busy_count
-	 * because these can be updated concurrently between multiple jobs.
-	 */
+
+	ktime_t total_busy_time;
+	ktime_t load_sample_time;
+	ktime_t load_sample_busy_time;
+	unsigned int load;
+
+	/* Protect the utilization counters and load sample. */
 	spinlock_t lock;
 };
 

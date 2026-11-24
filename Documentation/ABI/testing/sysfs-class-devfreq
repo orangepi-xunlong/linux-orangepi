@@ -141,3 +141,14 @@ Description:	The list of CPUs whose performance is closely related to the
 
 		This file is only present if a specific devfreq device is
 		closely associated with a subset of CPUs.
+
+What:		/sys/class/devfreq/.../load
+Date:		November 2026
+Description:
+		Panfrost GPU utilization followed by the current core clock,
+		in the form "<percent>@<frequency>Hz".
+
+		The first read starts a sampling interval and reports zero.
+		Subsequent reads report the percentage of time with at least
+		one job active. Reads less than 50 ms apart from the last
+		sample return the cached percentage.
