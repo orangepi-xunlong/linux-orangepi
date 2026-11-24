@@ -9,7 +9,7 @@
 			/* The base board uses this channel for infrared reception. */
 			compatible = "rockchip,rk3576-pwm";
 			status = "okay";
-			pinctrl-names = "active";
+			pinctrl-names = "default";
 			pinctrl-0 = <&pwm2m2_ch0>;
 		};
 	};
