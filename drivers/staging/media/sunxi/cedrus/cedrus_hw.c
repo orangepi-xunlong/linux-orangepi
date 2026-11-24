@@ -21,6 +21,7 @@
 #include <linux/clk.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
+#include <linux/mfd/syscon.h>
 #include <linux/reset.h>
 #include <linux/soc/sunxi/sunxi_sram.h>
 
@@ -243,6 +244,26 @@ err_rst:
 	return ret;
 }
 
+static int cedrus_claim_sram(struct device *dev, const struct cedrus_variant *variant)
+{
+	struct regmap *syscon;
+	int ret;
+
+	if (!variant->syscon_sram_mux)
+		return sunxi_sram_claim(dev);
+
+	/* A733 selects the decoder SRAM bank and clears its boot-mode mux. */
+	syscon = syscon_regmap_lookup_by_phandle(dev->of_node, "allwinner,sram-control");
+	if (IS_ERR(syscon))
+		return PTR_ERR(syscon);
+
+	ret = regmap_clear_bits(syscon, 0x0, BIT(0));
+	if (ret)
+		return ret;
+
+	return regmap_clear_bits(syscon, 0x4, BIT(24));
+}
+
 int cedrus_hw_probe(struct cedrus_dev *dev)
 {
 	const struct cedrus_variant *variant;
@@ -273,7 +294,7 @@ int cedrus_hw_probe(struct cedrus_dev *dev)
 		return ret;
 	}
 
-	ret = sunxi_sram_claim(dev->dev);
+	ret = cedrus_claim_sram(dev->dev, variant);
 	if (ret) {
 		dev_err(dev->dev, "Failed to claim SRAM\n");
 

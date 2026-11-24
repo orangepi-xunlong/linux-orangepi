@@ -175,6 +175,7 @@ struct cedrus_dec_ops {
 struct cedrus_variant {
 	unsigned int	capabilities;
 	unsigned int	mod_rate;
+	bool		syscon_sram_mux;
 };
 
 struct cedrus_dev {

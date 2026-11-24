@@ -24,6 +24,7 @@ properties:
       - allwinner,sun50i-a64-video-engine
       - allwinner,sun50i-h5-video-engine
       - allwinner,sun50i-h6-video-engine
+      - allwinner,sun60i-a733-video-engine
 
   reg:
     maxItems: 1
@@ -54,6 +55,13 @@ properties:
           - description: register value for device
     description: Phandle to the device SRAM
 
+  allwinner,sram-control:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: System control registers containing the A733 decoder SRAM mux.
+
+  power-domains:
+    maxItems: 1
+
   iommus:
     minItems: 1
     items:
@@ -83,7 +91,23 @@ required:
   - clocks
   - clock-names
   - resets
-  - allwinner,sram
+
+allOf:
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun60i-a733-video-engine
+    then:
+      required:
+        - allwinner,sram-control
+        - power-domains
+      properties:
+        allwinner,sram: false
+    else:
+      required:
+        - allwinner,sram
+      properties:
+        allwinner,sram-control: false
 
 allOf:
   - if:
