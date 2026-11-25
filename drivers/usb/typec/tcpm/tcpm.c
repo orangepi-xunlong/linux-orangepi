@@ -4984,9 +4984,12 @@ static int tcpm_init_vbus(struct tcpm_port *port)
 	int ret;
 
 	ret = port->tcpc->set_vbus(port->tcpc, false, false);
+	if (ret < 0)
+		return ret;
+
 	port->vbus_source = false;
 	port->vbus_charge = false;
-	return ret;
+	return 0;
 }
 
 static int tcpm_init_vconn(struct tcpm_port *port)
@@ -5024,6 +5027,25 @@ static void tcpm_typec_connect(struct tcpm_port *port)
 	}
 }
 
+static int tcpm_check_source_cc(struct tcpm_port *port,
+			       enum typec_cc_polarity polarity)
+{
+	enum typec_cc_status cc1, cc2;
+	int ret;
+
+	ret = port->tcpc->get_cc(port->tcpc, &cc1, &cc2);
+	if (ret < 0)
+		return ret;
+
+	if (polarity == TYPEC_POLARITY_CC2)
+		swap(cc1, cc2);
+
+	if (cc1 != TYPEC_CC_RD || (cc2 != TYPEC_CC_OPEN && cc2 != TYPEC_CC_RA))
+		return -ENOTCONN;
+
+	return 0;
+}
+
 static int tcpm_src_attach(struct tcpm_port *port)
 {
 	enum typec_cc_polarity polarity =
@@ -5033,6 +5055,10 @@ static int tcpm_src_attach(struct tcpm_port *port)
 
 	if (port->attached)
 		return 0;
+
+	ret = tcpm_check_source_cc(port, polarity);
+	if (ret < 0)
+		return ret;
 
 	ret = tcpm_set_polarity(port, polarity);
 	if (ret < 0)
@@ -5143,8 +5169,15 @@ static void tcpm_partner_source_caps_reset(struct tcpm_port *port)
 	port->spr_avs_data.active = false;
 }
 
-static void tcpm_reset_port(struct tcpm_port *port)
+static int tcpm_reset_port(struct tcpm_port *port)
 {
+	int ret;
+
+	/* Switch off VBUS before tearing down the PD and data connections. */
+	ret = tcpm_init_vbus(port);
+	if (ret < 0)
+		dev_err_ratelimited(port->dev, "Failed to disable VBUS: %d\n", ret);
+
 	tcpm_enable_auto_vbus_discharge(port, false);
 	port->in_ams = false;
 	port->ams = NONE_AMS;
@@ -5166,7 +5199,6 @@ static void tcpm_reset_port(struct tcpm_port *port)
 	port->rx_msgid_prime = -1;
 
 	port->tcpc->set_pd_rx(port->tcpc, false);
-	tcpm_init_vbus(port);	/* also disables charging */
 	tcpm_init_vconn(port);
 	tcpm_set_current_limit(port, 0, 0);
 	tcpm_set_polarity(port, TYPEC_POLARITY_CC1);
@@ -5187,27 +5219,24 @@ static void tcpm_reset_port(struct tcpm_port *port)
 	tcpm_partner_source_caps_reset(port);
 	usb_power_delivery_unregister(port->partner_pd);
 	port->partner_pd = NULL;
+
+	return ret;
 }
 
-static void tcpm_detach(struct tcpm_port *port)
+static int tcpm_detach(struct tcpm_port *port)
 {
 	if (tcpm_port_is_disconnected(port))
 		port->hard_reset_count = 0;
 
-	if (!port->attached)
-		return;
+	if (!port->attached && !port->vbus_source && !port->vbus_charge)
+		return 0;
 
 	if (port->tcpc->set_bist_data) {
 		tcpm_log(port, "disable BIST MODE TESTDATA");
 		port->tcpc->set_bist_data(port->tcpc, false);
 	}
 
-	tcpm_reset_port(port);
-}
-
-static void tcpm_src_detach(struct tcpm_port *port)
-{
-	tcpm_detach(port);
+	return tcpm_reset_port(port);
 }
 
 static int tcpm_snk_attach(struct tcpm_port *port)
@@ -5237,11 +5266,6 @@ static int tcpm_snk_attach(struct tcpm_port *port)
 	tcpm_update_vdm_discovery_state(port, VDM_DISCOVERY_UNKNOWN);
 
 	return 0;
-}
-
-static void tcpm_snk_detach(struct tcpm_port *port)
-{
-	tcpm_detach(port);
 }
 
 static int tcpm_acc_attach(struct tcpm_port *port)
@@ -5275,11 +5299,6 @@ static int tcpm_acc_attach(struct tcpm_port *port)
 	port->attached = true;
 
 	return 0;
-}
-
-static void tcpm_acc_detach(struct tcpm_port *port)
-{
-	tcpm_detach(port);
 }
 
 static inline enum tcpm_state hard_reset_state(struct tcpm_port *port)
@@ -5418,7 +5437,10 @@ static void run_state_machine(struct tcpm_port *port)
 	case SRC_UNATTACHED:
 		if (!port->non_pd_role_swap)
 			tcpm_swap_complete(port, -ENOTCONN);
-		tcpm_src_detach(port);
+		if (tcpm_detach(port) < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		if (port->potential_contaminant) {
 			tcpm_set_state(port, CHECK_CONTAMINANT, 0);
 			break;
@@ -5671,7 +5693,10 @@ static void run_state_machine(struct tcpm_port *port)
 		if (!port->non_pd_role_swap)
 			tcpm_swap_complete(port, -ENOTCONN);
 		tcpm_aug_supply_req_complete(port, -ENOTCONN);
-		tcpm_snk_detach(port);
+		if (tcpm_detach(port) < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		if (port->potential_contaminant) {
 			tcpm_set_state(port, CHECK_CONTAMINANT, 0);
 			break;
@@ -6040,7 +6065,10 @@ static void run_state_machine(struct tcpm_port *port)
 
 	/* Accessory states */
 	case ACC_UNATTACHED:
-		tcpm_acc_detach(port);
+		if (tcpm_detach(port) < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		if (port->port_type == TYPEC_PORT_SRC)
 			tcpm_set_state(port, SRC_UNATTACHED, 0);
 		else
@@ -6093,8 +6121,12 @@ static void run_state_machine(struct tcpm_port *port)
 		 * Source Shall stop driving VCONN, Shall remove Rp from the VCONN pin and Shall
 		 * drive VBUS to vSafe0V as shown in Figure 7-9.
 		 */
+		ret = tcpm_set_vbus(port, false);
+		if (ret < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		tcpm_set_vconn(port, false);
-		tcpm_set_vbus(port, false);
 		tcpm_set_roles(port, port->self_powered, TYPEC_STATE_USB, TYPEC_SOURCE,
 			       tcpm_data_role_for_source(port));
 		/*
@@ -6111,8 +6143,17 @@ static void run_state_machine(struct tcpm_port *port)
 		tcpm_set_state(port, SRC_HARD_RESET_VBUS_ON, PD_T_SAFE_0V + PD_T_SRC_RECOVER);
 		break;
 	case SRC_HARD_RESET_VBUS_ON:
+		ret = tcpm_check_source_cc(port, port->polarity);
+		if (ret < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		tcpm_set_vconn(port, true);
-		tcpm_set_vbus(port, true);
+		ret = tcpm_set_vbus(port, true);
+		if (ret < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		if (port->ams == HARD_RESET)
 			tcpm_ams_finish(port);
 		if (port->pd_supported)
@@ -6308,7 +6349,11 @@ static void run_state_machine(struct tcpm_port *port)
 		 * Prevent vbus discharge circuit from turning on during PR_SWAP
 		 * as this is not a disconnect.
 		 */
-		tcpm_set_vbus(port, false);
+		ret = tcpm_set_vbus(port, false);
+		if (ret < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		port->explicit_contract = false;
 		/* allow time for Vbus discharge, must be < tSrcSwapStdby */
 		tcpm_set_state(port, PR_SWAP_SRC_SNK_SOURCE_OFF,
@@ -6321,6 +6366,12 @@ static void run_state_machine(struct tcpm_port *port)
 			       port->timings.cc_debounce_time);
 		break;
 	case PR_SWAP_SRC_SNK_SOURCE_OFF_CC_DEBOUNCED:
+		if (port->tcpc->get_vbus(port->tcpc) != 0 ||
+		    (port->tcpc->is_vbus_vsafe0v &&
+		     !port->tcpc->is_vbus_vsafe0v(port->tcpc))) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		/*
 		 * USB-PD standard, 6.2.1.4, Port Power Role:
 		 * "During the Power Role Swap Sequence, for the initial Source
@@ -6356,7 +6407,11 @@ static void run_state_machine(struct tcpm_port *port)
 	case PR_SWAP_SNK_SRC_SOURCE_ON:
 		tcpm_enable_auto_vbus_discharge(port, true);
 		tcpm_set_cc(port, tcpm_rp_cc(port));
-		tcpm_set_vbus(port, true);
+		ret = tcpm_set_vbus(port, true);
+		if (ret < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		/*
 		 * allow time VBUS ramp-up, must be < tNewSrc
 		 * Also, this window overlaps with CC debounce as well.
@@ -6366,6 +6421,11 @@ static void run_state_machine(struct tcpm_port *port)
 			       PD_T_NEWSRC);
 		break;
 	case PR_SWAP_SNK_SRC_SOURCE_ON_VBUS_RAMPED_UP:
+		ret = tcpm_check_source_cc(port, port->polarity);
+		if (ret < 0) {
+			tcpm_set_state(port, ERROR_RECOVERY, 0);
+			break;
+		}
 		/*
 		 * USB PD standard, 6.2.1.4:
 		 * "Subsequent Messages initiated by the Policy Engine,
@@ -6495,7 +6555,11 @@ static void run_state_machine(struct tcpm_port *port)
 		tcpm_set_state(port, PORT_RESET, 0);
 		break;
 	case PORT_RESET:
-		tcpm_reset_port(port);
+		if (tcpm_reset_port(port) < 0) {
+			tcpm_set_cc(port, TYPEC_CC_OPEN);
+			tcpm_set_state(port, PORT_RESET, PD_T_ERROR_RECOVERY);
+			break;
+		}
 		if (port->self_powered)
 			tcpm_set_cc(port, TYPEC_CC_OPEN);
 		else
@@ -7103,9 +7167,19 @@ static void tcpm_pd_event_handler(struct kthread_work *work)
 		}
 		if (events & TCPM_CC_EVENT) {
 			enum typec_cc_status cc1, cc2;
+			int ret;
 
-			if (port->tcpc->get_cc(port->tcpc, &cc1, &cc2) == 0)
+			ret = port->tcpc->get_cc(port->tcpc, &cc1, &cc2);
+			if (ret < 0 && port->vbus_source) {
+				usleep_range(1000, 2000);
+				ret = port->tcpc->get_cc(port->tcpc, &cc1, &cc2);
+			}
+			if (!ret) {
 				_tcpm_cc_change(port, cc1, cc2);
+			} else if (port->vbus_source) {
+				tcpm_log_force(port, "CC read failed while sourcing VBUS: %d", ret);
+				tcpm_set_state(port, ERROR_RECOVERY, 0);
+			}
 		}
 		if (events & TCPM_FRS_EVENT) {
 			if (port->state == SNK_READY) {
