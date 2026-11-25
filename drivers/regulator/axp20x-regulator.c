@@ -1386,6 +1386,10 @@ static int axp20x_set_dcdc_freq(struct platform_device *pdev, u32 dcdcfreq)
 
 		return 0;
 	default:
+		/* Keep the hardware setting unless the board requested a frequency. */
+		if (!dcdcfreq)
+			return 0;
+
 		dev_err(&pdev->dev,
 			"Setting DCDC frequency for unsupported AXP variant\n");
 		return -EINVAL;
