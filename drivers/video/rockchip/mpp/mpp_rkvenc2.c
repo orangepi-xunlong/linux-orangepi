@@ -2693,7 +2693,6 @@ static const struct of_device_id mpp_rkvenc_dt_match[] = {
 		.data = &rkvenc_511a_data,
 	},
 #endif
-#ifdef CONFIG_CPU_RK3588
 	{
 		.compatible = "rockchip,rkv-encoder-v2-core",
 		.data = &rkvenc_ccu_data,
@@ -2701,7 +2700,6 @@ static const struct of_device_id mpp_rkvenc_dt_match[] = {
 	{
 		.compatible = "rockchip,rkv-encoder-v2-ccu",
 	},
-#endif
 	{},
 };
 

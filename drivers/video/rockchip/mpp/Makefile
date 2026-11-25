@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 rk_vcodec-objs := mpp_service.o mpp_common.o mpp_iommu.o
-CFLAGS_mpp_service.o += -DMPP_VERSION='"RK3576 Linux 6.12 codec port"'
+CFLAGS_mpp_service.o += -DMPP_VERSION='"Rockchip MPP codec service"'
 rk_vcodec-$(CONFIG_ROCKCHIP_MPP_RKVENC2) += mpp_rkvenc2.o
 rk_vcodec-$(CONFIG_ROCKCHIP_MPP_JPGDEC) += mpp_jpgdec.o
 rk_vcodec-$(CONFIG_ROCKCHIP_MPP_JPGENC) += mpp_jpgenc.o

@@ -4,7 +4,7 @@ config ROCKCHIP_MPP_SERVICE
 	depends on ARM64 && ARCH_ROCKCHIP && ROCKCHIP_IOMMU
 	select DMA_SHARED_BUFFER
 	help
-	  Rockchip MPP interface for the RK3576 hardware codecs.
+	  Rockchip MPP interface for the RK3576 codecs and the RK3588 video encoder.
 
 if ROCKCHIP_MPP_SERVICE
 config ROCKCHIP_MPP_PROC_FS
@@ -13,7 +13,7 @@ config ROCKCHIP_MPP_PROC_FS
 	default y
 
 config ROCKCHIP_MPP_RKVENC2
-	bool "RK3576 H.264/HEVC encoder"
+	bool "RK3576/RK3588 H.264/HEVC encoder"
 	default y
 
 config ROCKCHIP_MPP_JPGDEC
