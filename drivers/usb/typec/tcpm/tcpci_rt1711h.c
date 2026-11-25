@@ -28,6 +28,9 @@
 /* rx threshold of rd/rp: 1b0 for level 0.4V/0.7V, 1b1 for 0.35V/0.75V */
 #define RT1711H_BMCIO_RXDZSEL	BIT(0)
 
+#define RT1711H_RT_STATUS	0x97
+#define RT1711H_VBUS_80		BIT(1)
+
 #define RT1711H_RTCTRL8		0x9B
 /* Autoidle timeout = (tout * 2 + 1) * 6.4ms */
 #define RT1711H_RTCTRL8_SET(ck300, ship_off, auto_idle, tout) \
@@ -54,6 +57,7 @@
 struct rt1711h_chip_info {
 	u32 rxdz_sel;
 	bool enable_pd30_extended_message;
+	bool external_vbus_only;
 };
 
 struct rt1711h_chip {
@@ -152,19 +156,43 @@ static int rt1711h_set_vbus(struct tcpci *tcpci, struct tcpci_data *tdata,
 			    bool src, bool snk)
 {
 	struct rt1711h_chip *chip = tdata_to_rt1711h(tdata);
+	unsigned int status;
 	int ret;
 
 	if (chip->src_en == src)
-		return 0;
+		return chip->info->external_vbus_only;
+
+	if (src && chip->info->external_vbus_only) {
+		ret = regmap_read(tdata->regmap, TCPC_POWER_STATUS, &status);
+		if (ret)
+			return ret;
+
+		if ((status & TCPC_POWER_STATUS_UNINIT) ||
+		    !(status & TCPC_POWER_STATUS_VBUS_DET))
+			return -EIO;
+
+		/* HUSB311 reports vSafe0V in the vendor status register. */
+		if (status & TCPC_POWER_STATUS_VBUS_PRES)
+			return -EBUSY;
+
+		ret = regmap_read(tdata->regmap, RT1711H_RT_STATUS, &status);
+		if (ret)
+			return ret;
+		if (!(status & RT1711H_VBUS_80))
+			return -EBUSY;
+	}
 
 	if (src)
 		ret = regulator_enable(chip->vbus);
 	else
 		ret = regulator_disable(chip->vbus);
 
-	if (!ret)
-		chip->src_en = src;
-	return ret;
+	if (ret)
+		return ret;
+
+	chip->src_en = src;
+	/* HUSB311 has no TCPCI commands for switching the VBUS power path. */
+	return chip->info->external_vbus_only;
 }
 
 static int rt1711h_set_vconn(struct tcpci *tcpci, struct tcpci_data *tdata,
@@ -395,6 +423,10 @@ static void rt1711h_unregister_tcpci_port(void *tcpci)
 static const struct rt1711h_chip_info rt1711h = {
 };
 
+static const struct rt1711h_chip_info husb311 = {
+	.external_vbus_only = true,
+};
+
 static const struct rt1711h_chip_info rt1715 = {
 	.rxdz_sel = RT1711H_BMCIO_RXDZSEL,
 	.enable_pd30_extended_message = true,
@@ -410,6 +442,7 @@ MODULE_DEVICE_TABLE(i2c, rt1711h_id);
 
 static const struct of_device_id rt1711h_of_match[] = {
 	{ .compatible = "etekmicro,et7304", .data = &rt1715 },
+	{ .compatible = "hynetek,husb311", .data = &husb311 },
 	{ .compatible = "richtek,rt1711h", .data = &rt1711h },
 	{ .compatible = "richtek,rt1715", .data = &rt1715 },
 	{}
