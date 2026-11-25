@@ -29,7 +29,7 @@
 #include "rkvdec-vp9-common.h"
 
 #define RKVDEC_VP9_PROBE_SIZE      4864
-#define RKVDEC_VP9_COUNT_SIZE      13208
+#define RKVDEC_VP9_COUNT_SIZE      13232
 /*
  * VP9 segmap size: ceil(width/64) * ceil(height/64) * 256 / 4
  * For 4K (3840x2160): 60 * 34 * 64 = 130,560 bytes
@@ -85,6 +85,9 @@ struct rkvdec_vp9_intra_frame_symbol_counts {
 	u32 tx8p[2][2];
 	struct rkvdec_vp9_refs_counts ref_cnt[2][4][2][6][6];
 };
+
+static_assert(sizeof(struct rkvdec_vp9_inter_frame_symbol_counts) <= RKVDEC_VP9_COUNT_SIZE);
+static_assert(sizeof(struct rkvdec_vp9_intra_frame_symbol_counts) <= RKVDEC_VP9_COUNT_SIZE);
 
 struct rkvdec_vp9_frame_info {
 	u32 valid : 1;

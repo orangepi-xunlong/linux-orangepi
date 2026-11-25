@@ -107,9 +107,9 @@ static void rkvdec_fill_decoded_pixfmt(struct rkvdec_ctx *ctx,
 
 	v4l2_fill_pixfmt_mp(pix_mp, pix_mp->pixelformat, pix_mp->width, pix_mp->height);
 
-	/* ensure bpl is 64 byte aligned and scale sizeimage accordingly. */
-	aligned_bpl = ALIGN(plane->bytesperline, 64);
-	if (aligned_bpl != plane->bytesperline) {
+	/* The VDPU381 VP9 backend programs a 64-byte aligned pitch. */
+	if (ctx->coded_fmt_desc->ops == &rkvdec_vdpu381_vp9_fmt_ops) {
+		aligned_bpl = ALIGN(plane->bytesperline, 64);
 		plane->sizeimage = plane->sizeimage / plane->bytesperline * aligned_bpl;
 		plane->bytesperline = aligned_bpl;
 	}
@@ -594,10 +594,10 @@ static const struct rkvdec_coded_fmt_desc vdpu381_coded_fmts[] = {
 		.fourcc = V4L2_PIX_FMT_VP9_FRAME,
 		.frmsize = {
 			.min_width = 64,
-			.max_width = 65472,
+			.max_width = 7680,
 			.step_width = 64,
 			.min_height = 64,
-			.max_height = 65472,
+			.max_height = ALIGN(4320, 64),
 			.step_height = 64,
 		},
 		.ctrls = &vdpu381_vp9_ctrls,
@@ -865,7 +865,7 @@ static int rkvdec_s_output_fmt(struct file *file, void *priv,
 	/* VP9 bit depth is per-frame, not up-front like HEVC's SPS;
 	 * default to 8-bit/NV12 until get_image_fmt() switches it.
 	 */
-	if (desc->fourcc == V4L2_PIX_FMT_VP9_FRAME)
+	if (desc->ops == &rkvdec_vdpu381_vp9_fmt_ops)
 		ctx->image_fmt = RKVDEC_IMG_FMT_420_8BIT;
 
 	rkvdec_reset_decoded_fmt(ctx);
