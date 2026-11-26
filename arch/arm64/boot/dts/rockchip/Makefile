@@ -243,6 +243,8 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-can.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c3.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c5.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pwm.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-sata.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-spi4.dtbo
@@ -382,3 +384,7 @@ rk3588s-orangepi-5-uart-dtbs := rk3588s-orangepi-5.dtb \
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-ap6275p.dtb
 rk3588s-orangepi-5-ap6275p-dtbs := rk3588s-orangepi-5.dtb \
 	rk3588s-orangepi-5-ap6275p.dtbo
+
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd1-lcd2.dtb
+rk3588s-orangepi-5-lcd1-lcd2-dtbs := rk3588s-orangepi-5.dtb \
+	rk3588s-orangepi-5-lcd1.dtbo rk3588s-orangepi-5-lcd2.dtbo
