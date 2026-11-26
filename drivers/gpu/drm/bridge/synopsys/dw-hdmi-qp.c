@@ -893,7 +893,8 @@ static void dw_hdmi_qp_bridge_atomic_disable(struct drm_bridge *bridge,
 
 	connector = drm_atomic_get_old_connector_for_encoder(state, bridge->encoder);
 	/* Cancel training before a worker can re-enable the outgoing link. */
-	drm_connector_hdmi_disable_frl(connector);
+	if (connector)
+		drm_connector_hdmi_disable_frl(connector);
 	dw_hdmi_qp_tx_disable(hdmi);
 
 	scoped_guard(mutex, &hdmi->mutex) {
@@ -903,7 +904,8 @@ static void dw_hdmi_qp_bridge_atomic_disable(struct drm_bridge *bridge,
 		}
 	}
 
-	drm_connector_hdmi_disable_scrambling(connector);
+	if (connector)
+		drm_connector_hdmi_disable_scrambling(connector);
 
 	guard(mutex)(&hdmi->audio_mutex);
 	guard(mutex)(&hdmi->phy.lock);
@@ -1228,7 +1230,7 @@ static int dw_hdmi_qp_bridge_write_audio_infoframe(struct drm_bridge *bridge,
 	struct dw_hdmi_qp *hdmi = bridge->driver_private;
 
 	guard(mutex)(&hdmi->phy.lock);
-	if (!hdmi->phy.enabled || !hdmi->tmds_char_rate)
+	if (!dw_hdmi_qp_audio_clock_active(hdmi))
 		return 0;
 
 	dw_hdmi_qp_clear_audio_infoframe(hdmi);
