@@ -172,7 +172,12 @@ static int sun60i_gpu_probe(struct auxiliary_device *adev,
 	if (ret)
 		return ret;
 
-	config.parent = dev;
+	/*
+	 * The device core resumes the parent when registering a new device.
+	 * Parent the sequencer to PCK600 so registration cannot power up
+	 * GPU_CORE before sun60i_gpu_enable() enables clocks and releases reset.
+	 */
+	config.parent = dev->parent;
 	config.owner = THIS_MODULE;
 	config.drvdata = ctx;
 	config.match = sun60i_gpu_match;
