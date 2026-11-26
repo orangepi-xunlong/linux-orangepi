@@ -449,8 +449,10 @@ int spi_mem_exec_op(struct spi_mem *mem, const struct spi_mem_op *op)
 	 * Allocate a buffer to transmit the CMD, ADDR cycles with kmalloc() so
 	 * we're guaranteed that this buffer is DMA-able, as required by the
 	 * SPI layer.
+	 * Avoid reclaim that can reenter an MTD device whose lock is held
+	 * by the caller.
 	 */
-	tmpbuf = kzalloc(tmpbufsize, GFP_KERNEL | GFP_DMA);
+	tmpbuf = kzalloc(tmpbufsize, GFP_NOIO | GFP_DMA);
 	if (!tmpbuf)
 		return -ENOMEM;
 
