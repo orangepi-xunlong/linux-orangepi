@@ -953,8 +953,8 @@ mv64xxx_i2c_runtime_suspend(struct device *dev)
 	struct mv64xxx_i2c_data *drv_data = dev_get_drvdata(dev);
 
 	reset_control_assert(drv_data->rstc);
-	clk_disable_unprepare(drv_data->reg_clk);
-	clk_disable_unprepare(drv_data->clk);
+	clk_disable(drv_data->reg_clk);
+	clk_disable(drv_data->clk);
 
 	return 0;
 }
@@ -963,9 +963,18 @@ static int
 mv64xxx_i2c_runtime_resume(struct device *dev)
 {
 	struct mv64xxx_i2c_data *drv_data = dev_get_drvdata(dev);
+	int ret;
 
-	clk_prepare_enable(drv_data->clk);
-	clk_prepare_enable(drv_data->reg_clk);
+	ret = clk_enable(drv_data->clk);
+	if (ret)
+		return ret;
+
+	ret = clk_enable(drv_data->reg_clk);
+	if (ret) {
+		clk_disable(drv_data->clk);
+		return ret;
+	}
+
 	reset_control_reset(drv_data->rstc);
 
 	mv64xxx_i2c_hw_init(drv_data);
@@ -998,20 +1007,20 @@ mv64xxx_i2c_probe(struct platform_device *pd)
 	init_waitqueue_head(&drv_data->waitq);
 	spin_lock_init(&drv_data->lock);
 
-	/* Not all platforms have clocks */
-	drv_data->clk = devm_clk_get(&pd->dev, NULL);
-	if (IS_ERR(drv_data->clk)) {
-		if (PTR_ERR(drv_data->clk) == -EPROBE_DEFER)
-			return -EPROBE_DEFER;
-		drv_data->clk = NULL;
-	}
+	/*
+	 * Prepare the clocks before registering the adapter. Runtime resume
+	 * runs under the bus lock, while a clock provider on I2C can take the
+	 * bus lock under the common clock framework's prepare lock.
+	 */
+	drv_data->clk = devm_clk_get_optional_prepared(&pd->dev, NULL);
+	if (IS_ERR(drv_data->clk))
+		return dev_err_probe(&pd->dev, PTR_ERR(drv_data->clk),
+				     "failed to prepare controller clock\n");
 
-	drv_data->reg_clk = devm_clk_get(&pd->dev, "reg");
-	if (IS_ERR(drv_data->reg_clk)) {
-		if (PTR_ERR(drv_data->reg_clk) == -EPROBE_DEFER)
-			return -EPROBE_DEFER;
-		drv_data->reg_clk = NULL;
-	}
+	drv_data->reg_clk = devm_clk_get_optional_prepared(&pd->dev, "reg");
+	if (IS_ERR(drv_data->reg_clk))
+		return dev_err_probe(&pd->dev, PTR_ERR(drv_data->reg_clk),
+				     "failed to prepare register clock\n");
 
 	drv_data->irq = platform_get_irq(pd, 0);
 	if (drv_data->irq < 0)
@@ -1047,8 +1056,10 @@ mv64xxx_i2c_probe(struct platform_device *pd)
 	pm_runtime_enable(&pd->dev);
 	if (!pm_runtime_enabled(&pd->dev)) {
 		rc = mv64xxx_i2c_runtime_resume(&pd->dev);
-		if (rc)
-			goto exit_disable_pm;
+		if (rc) {
+			pm_runtime_disable(&pd->dev);
+			return rc;
+		}
 	}
 
 	rc = request_irq(drv_data->irq, mv64xxx_i2c_intr, 0,
