@@ -463,6 +463,16 @@ config VIDEO_OV08X40
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov08x40.
 
+config VIDEO_OV1385X
+	tristate "OmniVision OV13850 and OV13855 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a driver for the OmniVision OV13850 and OV13855
+	  MIPI CSI-2 raw Bayer image sensors.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called ov1385x.
+
 config VIDEO_OV13858
 	tristate "OmniVision OV13858 sensor support"
 	help
