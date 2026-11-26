@@ -473,6 +473,7 @@
 };
 
 &usb_host0_xhci {
+	role-switch-default-mode = "host";
 	usb-role-switch;
 
 	ports {
