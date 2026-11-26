@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+/* 26-pin header: SPI4 on pins 19, 21, 23 and 24. CS0 is not routed. */
+&spi4 {
+	pinctrl-0 = <&spi4m0_pins &spi4m0_cs1>;
+	pinctrl-names = "default";
+	status = "okay";
+};

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+/* 26-pin header: UART1 on pins 3 and 5, shared with I2C5. */
+&uart1 {
+	pinctrl-0 = <&uart1m1_xfer>;
+	pinctrl-names = "default";
+	status = "okay";
+};

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+/* 26-pin header: CAN1 on pins 11 and 13. */
+&can1 {
+	pinctrl-0 = <&can1m1_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* 26-pin header: CAN2 on pins 12 and 15. */
+&can2 {
+	pinctrl-0 = <&can2m1_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};

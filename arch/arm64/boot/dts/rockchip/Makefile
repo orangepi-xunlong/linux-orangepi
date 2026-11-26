@@ -238,6 +238,17 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-r6s.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-r6c.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-odroid-m2.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5.dtb
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-can.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c3.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c5.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pwm.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-sata.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-spi4.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart0.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart3.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart4.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5b.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pro.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-cm5-base.dtb
@@ -351,3 +362,18 @@ rk3588-tiger-haikou-haikou-video-demo-dtbs := rk3588-tiger-haikou.dtb \
 
 subdir-y += overlay
 DTC_FLAGS_rk3576-orangepi-zero-3w-pro += -@
+
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-sata-i2c-spi-can.dtb
+rk3588s-orangepi-5-sata-i2c-spi-can-dtbs := rk3588s-orangepi-5.dtb \
+	rk3588s-orangepi-5-sata.dtbo rk3588s-orangepi-5-i2c1.dtbo \
+	rk3588s-orangepi-5-i2c5.dtbo rk3588s-orangepi-5-spi4.dtbo \
+	rk3588s-orangepi-5-can.dtbo rk3588s-orangepi-5-pwm.dtbo
+
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c3.dtb
+rk3588s-orangepi-5-i2c3-dtbs := rk3588s-orangepi-5.dtb \
+	rk3588s-orangepi-5-i2c3.dtbo
+
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart.dtb
+rk3588s-orangepi-5-uart-dtbs := rk3588s-orangepi-5.dtb \
+	rk3588s-orangepi-5-uart0.dtbo rk3588s-orangepi-5-uart1.dtbo \
+	rk3588s-orangepi-5-uart3.dtbo rk3588s-orangepi-5-uart4.dtbo
