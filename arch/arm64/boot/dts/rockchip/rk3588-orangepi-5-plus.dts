@@ -16,6 +16,20 @@
 	model = "Xunlong Orange Pi 5 Plus";
 	compatible = "xunlong,orangepi-5-plus", "rockchip,rk3588";
 
+	dp0-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "rockchip,dp0";
+		simple-audio-card,format = "i2s";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s4_8ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&dp0>;
+		};
+	};
+
 	hdmi0-con {
 		compatible = "hdmi-connector";
 		type = "a";
@@ -275,6 +289,10 @@
 	};
 };
 
+&i2s4_8ch {
+	status = "okay";
+};
+
 &i2s5_8ch {
 	status = "okay";
 };
@@ -288,12 +306,15 @@
 };
 
 &led_blue_gpio {
+	label = "blue_led";
 	linux,default-trigger = "heartbeat";
 	gpios = <&gpio3 RK_PA6 GPIO_ACTIVE_HIGH>;
 	status = "okay";
 };
 
 &led_green_pwm {
+	label = "green_led";
+	linux,default-trigger = "heartbeat";
 	pwms = <&pwm2 0 25000 0>;
 };
 
