@@ -47,7 +47,7 @@
 	pwm-leds {
 		compatible = "pwm-leds";
 
-		led {
+		opi5_status_led: led {
 			color = <LED_COLOR_ID_GREEN>;
 			function = LED_FUNCTION_STATUS;
 			linux,default-trigger = "heartbeat";

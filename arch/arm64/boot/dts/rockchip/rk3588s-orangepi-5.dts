@@ -13,6 +13,20 @@
 		mmc0 = &sdmmc;
 	};
 
+	dp0-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "rockchip,dp0";
+		simple-audio-card,format = "i2s";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s4_8ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&dp0>;
+		};
+	};
+
 	vcc3v3_pcie20: regulator-vcc3v3-pcie20 {
 		compatible = "regulator-fixed";
 		enable-active-high;
@@ -24,6 +38,14 @@
 		startup-delay-us = <50000>;
 		vin-supply = <&vcc5v0_sys>;
 	};
+};
+
+&i2s4_8ch {
+	status = "okay";
+};
+
+&opi5_status_led {
+	label = "status_led";
 };
 
 &pcie2x1l2 {
