@@ -110,6 +110,8 @@ struct rockchip_hdmi_qp {
 	int port_id;
 	const struct rockchip_hdmi_qp_ctrl_ops *ctrl_ops;
 	unsigned long long tmds_char_rate;
+	u8 frl_rate_per_lane;
+	u8 frl_lanes;
 };
 
 struct rockchip_hdmi_qp_ctrl_ops {
@@ -253,6 +255,9 @@ dw_hdmi_qp_rockchip_encoder_atomic_check(struct drm_encoder *encoder,
 		return ingest_fmt;
 
 	if (hdmi->tmds_char_rate == conn_state->hdmi.tmds_char_rate &&
+	    hdmi->frl_rate_per_lane == conn_state->hdmi.frl_rate_per_lane &&
+	    hdmi->frl_lanes == conn_state->hdmi.frl_lanes &&
+	    s->frl_enabled == !!conn_state->hdmi.frl_rate_per_lane &&
 	    s->output_bpc == conn_state->hdmi.output_bpc &&
 	    s->bus_format == ingest_fmt)
 		return 0;
@@ -301,6 +306,8 @@ dw_hdmi_qp_rockchip_encoder_atomic_check(struct drm_encoder *encoder,
 	}
 
 	hdmi->tmds_char_rate = conn_state->hdmi.tmds_char_rate;
+	hdmi->frl_rate_per_lane = conn_state->hdmi.frl_rate_per_lane;
+	hdmi->frl_lanes = conn_state->hdmi.frl_lanes;
 
 	s->output_type = DRM_MODE_CONNECTOR_HDMIA;
 	s->output_bpc = conn_state->hdmi.output_bpc;
