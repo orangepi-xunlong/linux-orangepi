@@ -107,9 +107,12 @@ struct sun6i_spi {
 
 	struct completion	done;
 	struct completion	dma_rx_done;
+	int			irq;
 
 	const u8		*tx_buf;
 	u8			*rx_buf;
+	unsigned int		rx_remaining;
+	bool			rx_overflow;
 	int			len;
 	const struct sun6i_spi_cfg *cfg;
 };
@@ -156,8 +159,14 @@ static inline void sun6i_spi_drain_fifo(struct sun6i_spi *sspi)
 
 	while (len--) {
 		byte = readb(sspi->base_addr + SUN6I_RXDATA_REG);
-		if (sspi->rx_buf)
-			*sspi->rx_buf++ = byte;
+		if (!sspi->rx_buf)
+			continue;
+		if (!sspi->rx_remaining) {
+			sspi->rx_overflow = true;
+			continue;
+		}
+		*sspi->rx_buf++ = byte;
+		sspi->rx_remaining--;
 	}
 }
 
@@ -293,6 +302,8 @@ static int sun6i_spi_transfer_one(struct spi_controller *host,
 	reinit_completion(&sspi->dma_rx_done);
 	sspi->tx_buf = tfr->tx_buf;
 	sspi->rx_buf = tfr->rx_buf;
+	sspi->rx_remaining = tfr->rx_buf ? tfr->len : 0;
+	sspi->rx_overflow = false;
 	sspi->len = tfr->len;
 	use_dma = host->can_dma ? host->can_dma(host, spi, tfr) : false;
 
@@ -492,19 +503,27 @@ static int sun6i_spi_transfer_one(struct spi_controller *host,
 	time_left = wait_for_completion_timeout(&sspi->done,
 						msecs_to_jiffies(tx_time));
 
-	if (!use_dma) {
+	/* A pending FIFO interrupt must finish before the final drain. */
+	sun6i_spi_write(sspi, SUN6I_INT_CTL_REG, 0);
+	sun6i_spi_read(sspi, SUN6I_INT_CTL_REG);
+	synchronize_irq(sspi->irq);
+
+	if (!use_dma && time_left) {
 		sun6i_spi_drain_fifo(sspi);
-	} else {
-		if (time_left && rx_len) {
-			/*
-			 * Even though RX on the peripheral side has finished
-			 * RX DMA might still be in flight
-			 */
-			time_left = wait_for_completion_timeout(&sspi->dma_rx_done,
-								time_left);
-			if (!time_left)
-				dev_warn(&host->dev, "RX DMA timeout\n");
+		reg = sun6i_spi_read(sspi, SUN6I_INT_STA_REG);
+		if (rx_len && (sspi->rx_remaining || sspi->rx_overflow ||
+			       (reg & SUN6I_INT_CTL_RF_OVF))) {
+			dev_err_ratelimited(&spi->dev,
+					    "invalid RX FIFO data for %u byte transfer\n",
+					    tfr->len);
+			ret = -EIO;
 		}
+	} else if (use_dma && time_left && rx_len) {
+		/* The DMA engine can still be moving the final bytes. */
+		time_left = wait_for_completion_timeout(&sspi->dma_rx_done,
+							time_left);
+		if (!time_left)
+			dev_warn(&host->dev, "RX DMA timeout\n");
 	}
 
 	end = jiffies;
@@ -515,8 +534,6 @@ static int sun6i_spi_transfer_one(struct spi_controller *host,
 			 jiffies_to_msecs(end - start), tx_time);
 		ret = -ETIMEDOUT;
 	}
-
-	sun6i_spi_write(sspi, SUN6I_INT_CTL_REG, 0);
 
 	if (ret && use_dma) {
 		dmaengine_terminate_sync(host->dma_rx);
@@ -530,6 +547,8 @@ static irqreturn_t sun6i_spi_handler(int irq, void *dev_id)
 {
 	struct sun6i_spi *sspi = dev_id;
 	u32 status = sun6i_spi_read(sspi, SUN6I_INT_STA_REG);
+
+	status &= sun6i_spi_read(sspi, SUN6I_INT_CTL_REG);
 
 	/* Transfer complete */
 	if (status & SUN6I_INT_CTL_TC) {
@@ -649,6 +668,7 @@ static int sun6i_spi_probe(struct platform_device *pdev)
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0)
 		return -ENXIO;
+	sspi->irq = irq;
 
 	ret = devm_request_irq(&pdev->dev, irq, sun6i_spi_handler,
 			       0, "sun6i-spi", sspi);
