@@ -1855,7 +1855,7 @@ static void vop2_plane_atomic_update(struct drm_plane *plane,
 	if (WARN_ON(!crtc))
 		return;
 
-	if (!vp->enabled)
+	if (!to_vop2_video_port(crtc)->enabled)
 		return;
 
 	if (!pstate->visible) {
