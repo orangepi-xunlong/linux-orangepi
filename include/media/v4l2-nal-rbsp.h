@@ -44,8 +44,8 @@ struct rbsp {
 	int error;
 };
 
-extern struct nal_rbsp_ops write;
-extern struct nal_rbsp_ops read;
+extern struct nal_rbsp_ops nal_rbsp_write_ops;
+extern struct nal_rbsp_ops nal_rbsp_read_ops;
 
 void rbsp_init(struct rbsp *rbsp, void *addr, size_t size,
 	       struct nal_rbsp_ops *ops);

@@ -32,7 +32,7 @@
 #include <media/videobuf2-v4l2.h>
 
 #include "allegro-mail.h"
-#include "nal-h264.h"
+#include <media/v4l2-nal-h264.h>
 #include "nal-hevc.h"
 
 /*

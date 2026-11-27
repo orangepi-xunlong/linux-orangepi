@@ -21,8 +21,8 @@
 #include <linux/export.h>
 #include <linux/log2.h>
 
-#include "nal-h264.h"
-#include "nal-rbsp.h"
+#include <media/v4l2-nal-h264.h>
+#include <media/v4l2-nal-rbsp.h>
 
 /*
  * See Rec. ITU-T H.264 (04/2017) Table 7-1 - NAL unit type codes, syntax
@@ -327,7 +327,10 @@ static void nal_h264_rbsp_pps(struct rbsp *rbsp, struct nal_h264_pps *pps)
 	rbsp_bit(rbsp, &pps->deblocking_filter_control_present_flag);
 	rbsp_bit(rbsp, &pps->constrained_intra_pred_flag);
 	rbsp_bit(rbsp, &pps->redundant_pic_cnt_present_flag);
-	if (/* more_rbsp_data() */ false) {
+	/* Emit the optional High-profile extension when requested. */
+	if (rbsp->ops == &nal_rbsp_write_ops &&
+	    (pps->transform_8x8_mode_flag || pps->pic_scaling_matrix_present_flag ||
+	     pps->second_chroma_qp_index_offset != pps->chroma_qp_index_offset)) {
 		rbsp_bit(rbsp, &pps->transform_8x8_mode_flag);
 		rbsp_bit(rbsp, &pps->pic_scaling_matrix_present_flag);
 		if (pps->pic_scaling_matrix_present_flag)
@@ -355,13 +358,13 @@ ssize_t nal_h264_write_sps(const struct device *dev,
 {
 	struct rbsp rbsp;
 	unsigned int forbidden_zero_bit = 0;
-	unsigned int nal_ref_idc = 0;
+	unsigned int nal_ref_idc = 3;
 	unsigned int nal_unit_type = SEQUENCE_PARAMETER_SET;
 
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_h264_write_start_code_prefix(&rbsp);
 
@@ -402,7 +405,7 @@ ssize_t nal_h264_read_sps(const struct device *dev,
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_h264_read_start_code_prefix(&rbsp);
 
@@ -446,13 +449,13 @@ ssize_t nal_h264_write_pps(const struct device *dev,
 {
 	struct rbsp rbsp;
 	unsigned int forbidden_zero_bit = 0;
-	unsigned int nal_ref_idc = 0;
+	unsigned int nal_ref_idc = 3;
 	unsigned int nal_unit_type = PICTURE_PARAMETER_SET;
 
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_h264_write_start_code_prefix(&rbsp);
 
@@ -491,7 +494,7 @@ ssize_t nal_h264_read_pps(const struct device *dev,
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_h264_read_start_code_prefix(&rbsp);
 
@@ -536,7 +539,7 @@ ssize_t nal_h264_write_filler(const struct device *dev, void *dest, size_t n)
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_h264_write_start_code_prefix(&rbsp);
 
@@ -579,7 +582,7 @@ ssize_t nal_h264_read_filler(const struct device *dev, void *src, size_t n)
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_h264_read_start_code_prefix(&rbsp);
 

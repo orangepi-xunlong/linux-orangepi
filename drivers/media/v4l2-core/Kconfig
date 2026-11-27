@@ -48,6 +48,10 @@ config V4L2_H264
 config V4L2_VP9
 	tristate
 
+# Shared NAL unit helpers for encoders.
+config V4L2_NAL
+	tristate
+
 # Used by drivers that need v4l2-mem2mem.ko
 config V4L2_MEM2MEM_DEV
 	tristate

@@ -22,7 +22,7 @@
 #include <linux/log2.h>
 
 #include "nal-hevc.h"
-#include "nal-rbsp.h"
+#include <media/v4l2-nal-rbsp.h>
 
 /*
  * See Rec. ITU-T H.265 (02/2018) Table 7-1 - NAL unit type codes and NAL unit
@@ -528,7 +528,7 @@ ssize_t nal_hevc_write_vps(const struct device *dev,
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_hevc_write_start_code_prefix(&rbsp);
 
@@ -572,7 +572,7 @@ ssize_t nal_hevc_read_vps(const struct device *dev,
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_hevc_read_start_code_prefix(&rbsp);
 
@@ -623,7 +623,7 @@ ssize_t nal_hevc_write_sps(const struct device *dev,
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_hevc_write_start_code_prefix(&rbsp);
 
@@ -667,7 +667,7 @@ ssize_t nal_hevc_read_sps(const struct device *dev,
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_hevc_read_start_code_prefix(&rbsp);
 
@@ -718,7 +718,7 @@ ssize_t nal_hevc_write_pps(const struct device *dev,
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_hevc_write_start_code_prefix(&rbsp);
 
@@ -762,7 +762,7 @@ ssize_t nal_hevc_read_pps(const struct device *dev,
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_hevc_read_start_code_prefix(&rbsp);
 
@@ -811,7 +811,7 @@ ssize_t nal_hevc_write_filler(const struct device *dev, void *dest, size_t n)
 	if (!dest)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, dest, n, &write);
+	rbsp_init(&rbsp, dest, n, &nal_rbsp_write_ops);
 
 	nal_hevc_write_start_code_prefix(&rbsp);
 
@@ -858,7 +858,7 @@ ssize_t nal_hevc_read_filler(const struct device *dev, void *src, size_t n)
 	if (!src)
 		return -EINVAL;
 
-	rbsp_init(&rbsp, src, n, &read);
+	rbsp_init(&rbsp, src, n, &nal_rbsp_read_ops);
 
 	nal_hevc_read_start_code_prefix(&rbsp);
 

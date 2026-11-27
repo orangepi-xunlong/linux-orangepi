@@ -13,8 +13,9 @@
 #include <linux/device.h>
 #include <linux/export.h>
 #include <linux/log2.h>
+#include <linux/module.h>
 
-#include "nal-rbsp.h"
+#include <media/v4l2-nal-rbsp.h>
 
 void rbsp_init(struct rbsp *rbsp, void *addr, size_t size,
 	       struct nal_rbsp_ops *ops)
@@ -25,14 +26,17 @@ void rbsp_init(struct rbsp *rbsp, void *addr, size_t size,
 	rbsp->data = addr;
 	rbsp->size = size;
 	rbsp->pos = 0;
+	rbsp->num_consecutive_zeros = 0;
 	rbsp->ops = ops;
 	rbsp->error = 0;
 }
+EXPORT_SYMBOL_GPL(rbsp_init);
 
 void rbsp_unsupported(struct rbsp *rbsp)
 {
 	rbsp->error = -EINVAL;
 }
+EXPORT_SYMBOL_GPL(rbsp_unsupported);
 
 static int rbsp_read_bits(struct rbsp *rbsp, int n, unsigned int *value);
 static int rbsp_write_bits(struct rbsp *rbsp, int n, unsigned int value);
@@ -229,7 +233,7 @@ static int rbsp_write_sev(struct rbsp *rbsp, int *value)
 		return -EINVAL;
 
 	if (*value > 0)
-		tmp = (2 * (*value)) | 1;
+		tmp = 2 * (*value) - 1;
 	else
 		tmp = -2 * (*value);
 
@@ -246,12 +250,13 @@ static int __rbsp_write_bits(struct rbsp *rbsp, int n, unsigned int *value)
 	return rbsp_write_bits(rbsp, n, *value);
 }
 
-struct nal_rbsp_ops write = {
+struct nal_rbsp_ops nal_rbsp_write_ops = {
 	.rbsp_bit = __rbsp_write_bit,
 	.rbsp_bits = __rbsp_write_bits,
 	.rbsp_uev = rbsp_write_uev,
 	.rbsp_sev = rbsp_write_sev,
 };
+EXPORT_SYMBOL_GPL(nal_rbsp_write_ops);
 
 static int __rbsp_read_bit(struct rbsp *rbsp, int *value)
 {
@@ -264,12 +269,13 @@ static int __rbsp_read_bit(struct rbsp *rbsp, int *value)
 	return 0;
 }
 
-struct nal_rbsp_ops read = {
+struct nal_rbsp_ops nal_rbsp_read_ops = {
 	.rbsp_bit = __rbsp_read_bit,
 	.rbsp_bits = rbsp_read_bits,
 	.rbsp_uev = rbsp_read_uev,
 	.rbsp_sev = rbsp_read_sev,
 };
+EXPORT_SYMBOL_GPL(nal_rbsp_read_ops);
 
 void rbsp_bit(struct rbsp *rbsp, int *value)
 {
@@ -277,6 +283,7 @@ void rbsp_bit(struct rbsp *rbsp, int *value)
 		return;
 	rbsp->error = rbsp->ops->rbsp_bit(rbsp, value);
 }
+EXPORT_SYMBOL_GPL(rbsp_bit);
 
 void rbsp_bits(struct rbsp *rbsp, int n, int *value)
 {
@@ -284,6 +291,7 @@ void rbsp_bits(struct rbsp *rbsp, int n, int *value)
 		return;
 	rbsp->error = rbsp->ops->rbsp_bits(rbsp, n, value);
 }
+EXPORT_SYMBOL_GPL(rbsp_bits);
 
 void rbsp_uev(struct rbsp *rbsp, unsigned int *value)
 {
@@ -291,6 +299,7 @@ void rbsp_uev(struct rbsp *rbsp, unsigned int *value)
 		return;
 	rbsp->error = rbsp->ops->rbsp_uev(rbsp, value);
 }
+EXPORT_SYMBOL_GPL(rbsp_uev);
 
 void rbsp_sev(struct rbsp *rbsp, int *value)
 {
@@ -298,6 +307,7 @@ void rbsp_sev(struct rbsp *rbsp, int *value)
 		return;
 	rbsp->error = rbsp->ops->rbsp_sev(rbsp, value);
 }
+EXPORT_SYMBOL_GPL(rbsp_sev);
 
 void rbsp_trailing_bits(struct rbsp *rbsp)
 {
@@ -308,3 +318,7 @@ void rbsp_trailing_bits(struct rbsp *rbsp)
 	rbsp_bits(rbsp, round_up(rbsp->pos, 8) - rbsp->pos,
 		  &rbsp_alignment_zero_bit);
 }
+EXPORT_SYMBOL_GPL(rbsp_trailing_bits);
+
+MODULE_DESCRIPTION("V4L2 NAL unit helpers");
+MODULE_LICENSE("GPL");
