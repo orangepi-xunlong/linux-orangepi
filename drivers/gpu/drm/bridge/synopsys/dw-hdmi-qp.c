@@ -1334,11 +1334,22 @@ static irqreturn_t dw_hdmi_qp_main_hardirq(int irq, void *dev_id)
 	return IRQ_NONE;
 }
 
+/* A raw dump can touch reserved or unpowered registers and abort the CPU. */
+static const struct regmap_range dw_hdmi_qp_precious_ranges[] = {
+	regmap_reg_range(CORE_ID, EARCRX_1_INT_FORCE),
+};
+
+static const struct regmap_access_table dw_hdmi_qp_precious_table = {
+	.yes_ranges	= dw_hdmi_qp_precious_ranges,
+	.n_yes_ranges	= ARRAY_SIZE(dw_hdmi_qp_precious_ranges),
+};
+
 static const struct regmap_config dw_hdmi_qp_regmap_config = {
 	.reg_bits	= 32,
 	.val_bits	= 32,
 	.reg_stride	= 4,
 	.max_register	= EARCRX_1_INT_FORCE,
+	.precious_table	= &dw_hdmi_qp_precious_table,
 };
 
 static void dw_hdmi_qp_init_hw(struct dw_hdmi_qp *hdmi)
