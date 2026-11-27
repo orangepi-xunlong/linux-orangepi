@@ -3,16 +3,5 @@
 /dts-v1/;
 /plugin/;
 
-/* 26-pin header: PWM1 on pin 26. */
-&pwm1 {
-	pinctrl-0 = <&pwm1m2_pins>;
-	pinctrl-names = "default";
-	status = "okay";
-};
-
-/* 26-pin header: PWM15 on pin 7. */
-&pwm15 {
-	pinctrl-0 = <&pwm15m2_pins>;
-	pinctrl-names = "default";
-	status = "okay";
-};
+#include "overlay/rockchip-rk3588-pwm1-m2.dtsi"
+#include "overlay/rockchip-rk3588-pwm15-m2.dtsi"

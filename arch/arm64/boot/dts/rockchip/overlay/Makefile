@@ -44,3 +44,22 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-uart6-m1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-uart6-m3.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-uart8-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3576-uart9-m0.dtbo
+
+# Orange Pi 5 overlays supported by the 6.18 boot layout.
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-can1-m1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-can2-m1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-i2c1-m4.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-i2c3-m0.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-i2c5-m3.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-lcd1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-lcd2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-orangepi-5-ap6275p.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-pwm1-m2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-pwm15-m2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-sata0.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-spi4-m0-cs1-spidev.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-ssd-sata0.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart0-m2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart1-m1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart3-m0.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart4-m0.dtbo

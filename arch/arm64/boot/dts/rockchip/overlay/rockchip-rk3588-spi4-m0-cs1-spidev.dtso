@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+#include "../rk3588s-orangepi-5-spi4.dtso"
+
+&spi4 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	spidev@1 {
+		compatible = "armbian,spi-dev";
+		reg = <1>;
+		spi-max-frequency = <50000000>;
+	};
+};

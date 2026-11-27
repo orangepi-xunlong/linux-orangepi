@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/* Orange Pi 5 26-pin header: PWM1 on pin 26. */
+&pwm1 {
+	pinctrl-0 = <&pwm1m2_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
