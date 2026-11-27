@@ -33,7 +33,7 @@
 
 #include "allegro-mail.h"
 #include <media/v4l2-nal-h264.h>
-#include "nal-hevc.h"
+#include <media/v4l2-nal-hevc.h>
 
 /*
  * Support up to 4k video streams. The hardware actually supports higher

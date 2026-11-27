@@ -33,7 +33,7 @@ obj-$(CONFIG_V4L2_ISP) += v4l2-isp.o
 obj-$(CONFIG_V4L2_JPEG_HELPER) += v4l2-jpeg.o
 obj-$(CONFIG_V4L2_MEM2MEM_DEV) += v4l2-mem2mem.o
 
-v4l2-nal-y := v4l2-nal-h264.o v4l2-nal-rbsp.o
+v4l2-nal-y := v4l2-nal-h264.o v4l2-nal-hevc.o v4l2-nal-rbsp.o
 obj-$(CONFIG_V4L2_NAL) += v4l2-nal.o
 obj-$(CONFIG_V4L2_VP9) += v4l2-vp9.o
 

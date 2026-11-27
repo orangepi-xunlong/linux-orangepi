@@ -21,7 +21,7 @@
 #include <linux/export.h>
 #include <linux/log2.h>
 
-#include "nal-hevc.h"
+#include <media/v4l2-nal-hevc.h>
 #include <media/v4l2-nal-rbsp.h>
 
 /*
@@ -196,7 +196,7 @@ static void nal_hevc_rbsp_vps(struct rbsp *rbsp, struct nal_hevc_vps *vps)
 	}
 	rbsp_bits(rbsp, 6, &vps->max_layer_id);
 	rbsp_uev(rbsp, &vps->num_layer_sets_minus1);
-	for (i = 0; i <= vps->num_layer_sets_minus1; i++)
+	for (i = 1; i <= vps->num_layer_sets_minus1; i++)
 		for (j = 0; j <= vps->max_layer_id; j++)
 			rbsp_bit(rbsp, &vps->layer_id_included_flag[i][j]);
 	rbsp_bit(rbsp, &vps->timing_info_present_flag);
