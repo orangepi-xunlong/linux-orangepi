@@ -42,6 +42,13 @@ properties:
     items:
       - description: A 22.5792 or 11.2896 MHz clock
 
+  clock-names:
+    const: mclk
+
+  everest,mic-lrck-same:
+    type: boolean
+    description: The ADC and DAC share the same LRCK signal.
+
   DVDD-supply:
     description: Regulator providing digital core supply voltage 1.8 - 3.6V
 

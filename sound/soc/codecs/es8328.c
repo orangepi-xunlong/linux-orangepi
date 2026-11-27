@@ -11,6 +11,7 @@
 #include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/pm.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/slab.h>
 #include <linux/regulator/consumer.h>
@@ -836,8 +837,19 @@ static int es8328_component_probe(struct snd_soc_component *component)
 		goto clk_fail;
 	}
 
+	if (device_property_read_bool(component->dev, "everest,mic-lrck-same")) {
+		ret = regmap_set_bits(es8328->regmap, ES8328_DACCONTROL21,
+				      ES8328_DACCONTROL21_SLRCK);
+		if (ret) {
+			dev_err(component->dev, "unable to configure shared LRCK: %d\n", ret);
+			goto err_disable_clk;
+		}
+	}
+
 	return 0;
 
+err_disable_clk:
+	clk_disable_unprepare(es8328->clk);
 clk_fail:
 	regulator_bulk_disable(ARRAY_SIZE(es8328->supplies),
 			       es8328->supplies);

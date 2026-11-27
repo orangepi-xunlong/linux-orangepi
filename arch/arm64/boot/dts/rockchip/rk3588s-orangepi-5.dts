@@ -13,6 +13,18 @@
 		mmc0 = &sdmmc;
 	};
 
+	analog-sound {
+		simple-audio-card,bitclock-master = <&opi5_audio_cpu>;
+		simple-audio-card,frame-master = <&opi5_audio_cpu>;
+
+		opi5_audio_cpu: simple-audio-card,cpu {
+		};
+
+		simple-audio-card,codec {
+			/delete-property/ system-clock-frequency;
+		};
+	};
+
 	dp0-sound {
 		compatible = "simple-audio-card";
 		simple-audio-card,name = "rockchip,dp0";
@@ -38,6 +50,11 @@
 		startup-delay-us = <50000>;
 		vin-supply = <&vcc5v0_sys>;
 	};
+};
+
+&es8388 {
+	clock-names = "mclk";
+	everest,mic-lrck-same;
 };
 
 &i2s4_8ch {
