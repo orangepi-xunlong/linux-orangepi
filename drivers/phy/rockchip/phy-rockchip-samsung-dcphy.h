@@ -40,40 +40,56 @@ struct samsung_mipi_dcphy_plat_data {
 	u32 dphy_tx_max_lane_kbps;
 };
 
+struct samsung_mipi_phy {
+	struct phy *phy;
+	unsigned int lanes;
+	struct reset_control *phy_rst;
+	union {
+		/* RX only */
+		struct {
+			unsigned long long hs_clk_rate;
+			u16 hsfreq_cfg;
+		};
+		/* TX only */
+		struct {
+			struct {
+				unsigned long long rate;
+				u8 prediv;
+				u16 fbdiv;
+				long dsm;
+				u8 scaler;
+
+				bool ssc_en;
+				u8 mfr;
+				u8 mrr;
+			} pll;
+		};
+	};
+};
+
 struct samsung_mipi_dcphy {
 	struct device *dev;
 	struct clk *ref_clk;
 	struct clk *pclk;
 	struct regmap *regmap;
 	struct regmap *grf_regmap;
-	struct reset_control *m_phy_rst;
-	struct reset_control *s_phy_rst;
 	struct reset_control *apb_rst;
 	struct reset_control *grf_apb_rst;
+	struct samsung_mipi_phy tx;
+	struct samsung_mipi_phy rx;
+	u8 type;
+	bool legacy_mismatch;
+
+	/* State used by the Rockchip ISP39 subdevice receiver. */
 	struct mutex mutex;
 	struct csi2_dphy *dphy_dev[2];
 	atomic_t stream_cnt;
 	int dphy_dev_num;
 	bool c_option;
-	struct resource *res;
 	int (*stream_on)(struct csi2_dphy *dphy, struct v4l2_subdev *sd);
 	int (*stream_off)(struct csi2_dphy *dphy, struct v4l2_subdev *sd);
-	unsigned int lanes;
-	struct phy *phy;
-	u8 type;
 
 	const struct samsung_mipi_dcphy_plat_data *pdata;
-	struct {
-		unsigned long long rate;
-		u8 prediv;
-		u16 fbdiv;
-		long dsm;
-		u8 scaler;
-
-		bool ssc_en;
-		u8 mfr;
-		u8 mrr;
-	} pll;
 };
 
 #endif
