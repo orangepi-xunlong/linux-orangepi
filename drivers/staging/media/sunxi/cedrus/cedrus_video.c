@@ -70,6 +70,11 @@ static struct cedrus_format cedrus_formats[] = {
 		.directions	= CEDRUS_DECODE_DST,
 	},
 	{
+		.pixelformat	= V4L2_PIX_FMT_P010,
+		.directions	= CEDRUS_DECODE_DST,
+		.capabilities	= CEDRUS_CAPABILITY_VP9_DEC,
+	},
+	{
 		.pixelformat	= V4L2_PIX_FMT_NV21,
 		.directions	= CEDRUS_DECODE_DST,
 		.capabilities	= CEDRUS_CAPABILITY_UNTILED,
@@ -85,6 +90,14 @@ static struct cedrus_format cedrus_formats[] = {
 		.capabilities	= CEDRUS_CAPABILITY_UNTILED,
 	},
 };
+
+static bool cedrus_capture_format_supported(struct cedrus_ctx *ctx, u32 fmt)
+{
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME)
+		return fmt == V4L2_PIX_FMT_NV12 || fmt == V4L2_PIX_FMT_P010;
+
+	return fmt != V4L2_PIX_FMT_P010;
+}
 
 #define CEDRUS_FORMATS_COUNT	ARRAY_SIZE(cedrus_formats)
 
@@ -103,8 +116,7 @@ static struct cedrus_format *cedrus_find_format(struct cedrus_ctx *ctx,
 			continue;
 
 		if (directions == CEDRUS_DECODE_DST &&
-		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
-		    fmt->pixelformat != V4L2_PIX_FMT_NV12)
+		    !cedrus_capture_format_supported(ctx, fmt->pixelformat))
 			continue;
 
 		if (fmt->pixelformat == pixelformat)
@@ -158,6 +170,12 @@ void cedrus_prepare_format(struct v4l2_pix_format *pix_fmt)
 		/* Chroma plane size. */
 		sizeimage += bytesperline * ALIGN(height, 64) / 2;
 
+		break;
+
+	case V4L2_PIX_FMT_P010:
+		bytesperline = ALIGN(width, 64) * 2;
+		height = ALIGN(height, 16);
+		sizeimage = bytesperline * height * 3 / 2;
 		break;
 
 	case V4L2_PIX_FMT_NV12:
@@ -214,8 +232,7 @@ static int cedrus_enum_fmt(struct file *file, struct v4l2_fmtdesc *f,
 			continue;
 
 		if (direction == CEDRUS_DECODE_DST &&
-		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
-		    cedrus_formats[i].pixelformat != V4L2_PIX_FMT_NV12)
+		    !cedrus_capture_format_supported(ctx, cedrus_formats[i].pixelformat))
 			continue;
 
 		if (index == f->index)
@@ -280,7 +297,8 @@ static int cedrus_try_fmt_vid_cap_p(struct cedrus_ctx *ctx,
 	cedrus_prepare_format(pix_fmt);
 
 	/* VP9 requires the chroma DMA address to be aligned to 1 KiB. */
-	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME) {
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+	    pix_fmt->pixelformat == V4L2_PIX_FMT_NV12) {
 		pix_fmt->bytesperline = ALIGN(pix_fmt->width, 64);
 		pix_fmt->sizeimage = pix_fmt->bytesperline * pix_fmt->height * 3 / 2;
 	}
@@ -536,8 +554,14 @@ static int cedrus_buf_prepare(struct vb2_buffer *vb)
 	 * (for OUTPUT buffers, if userspace passes 0 bytesused, v4l2-core sets
 	 * it to buffer length).
 	 */
-	if (V4L2_TYPE_IS_CAPTURE(vq->type))
-		vb2_set_plane_payload(vb, 0, pix_fmt->sizeimage);
+	if (V4L2_TYPE_IS_CAPTURE(vq->type)) {
+		unsigned int payload = pix_fmt->sizeimage;
+
+		if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010)
+			payload = pix_fmt->bytesperline * pix_fmt->height * 3 / 2;
+
+		vb2_set_plane_payload(vb, 0, payload);
+	}
 
 	return 0;
 }

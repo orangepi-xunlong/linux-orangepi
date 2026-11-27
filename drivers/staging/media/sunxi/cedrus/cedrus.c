@@ -80,7 +80,8 @@ static int cedrus_try_ctrl(struct v4l2_ctrl *ctrl)
 	} else if (ctrl->id == V4L2_CID_STATELESS_VP9_FRAME) {
 		const struct v4l2_ctrl_vp9_frame *frame = ctrl->p_new.p_vp9_frame;
 
-		if (frame->profile != 0 || frame->bit_depth != 8)
+		if (!((frame->profile == 0 && frame->bit_depth == 8) ||
+		      (frame->profile == 2 && frame->bit_depth == 10)))
 			return -EINVAL;
 	}
 
