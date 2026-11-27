@@ -56,6 +56,11 @@ static struct cedrus_format cedrus_formats[] = {
 		.capabilities	= CEDRUS_CAPABILITY_VP8_DEC,
 	},
 	{
+		.pixelformat	= V4L2_PIX_FMT_VP9_FRAME,
+		.directions	= CEDRUS_DECODE_SRC,
+		.capabilities	= CEDRUS_CAPABILITY_VP9_DEC,
+	},
+	{
 		.pixelformat	= V4L2_PIX_FMT_NV12,
 		.directions	= CEDRUS_DECODE_DST,
 		.capabilities	= CEDRUS_CAPABILITY_UNTILED,
@@ -97,6 +102,11 @@ static struct cedrus_format *cedrus_find_format(struct cedrus_ctx *ctx,
 		    !(fmt->directions & directions))
 			continue;
 
+		if (directions == CEDRUS_DECODE_DST &&
+		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+		    fmt->pixelformat != V4L2_PIX_FMT_NV12)
+			continue;
+
 		if (fmt->pixelformat == pixelformat)
 			break;
 
@@ -128,6 +138,7 @@ void cedrus_prepare_format(struct v4l2_pix_format *pix_fmt)
 	case V4L2_PIX_FMT_H264_SLICE:
 	case V4L2_PIX_FMT_HEVC_SLICE:
 	case V4L2_PIX_FMT_VP8_FRAME:
+	case V4L2_PIX_FMT_VP9_FRAME:
 		/* Zero bytes per line for encoded source. */
 		bytesperline = 0;
 		/* Choose some minimum size since this can't be 0 */
@@ -202,6 +213,11 @@ static int cedrus_enum_fmt(struct file *file, struct v4l2_fmtdesc *f,
 		if (!(cedrus_formats[i].directions & direction))
 			continue;
 
+		if (direction == CEDRUS_DECODE_DST &&
+		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+		    cedrus_formats[i].pixelformat != V4L2_PIX_FMT_NV12)
+			continue;
+
 		if (index == f->index)
 			break;
 
@@ -262,6 +278,12 @@ static int cedrus_try_fmt_vid_cap_p(struct cedrus_ctx *ctx,
 	pix_fmt->width = ctx->src_fmt.width;
 	pix_fmt->height = ctx->src_fmt.height;
 	cedrus_prepare_format(pix_fmt);
+
+	/* VP9 requires the chroma DMA address to be aligned to 1 KiB. */
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME) {
+		pix_fmt->bytesperline = ALIGN(pix_fmt->width, 64);
+		pix_fmt->sizeimage = pix_fmt->bytesperline * pix_fmt->height * 3 / 2;
+	}
 
 	if (ctx->current_codec->extra_cap_size)
 		pix_fmt->sizeimage +=
@@ -362,6 +384,9 @@ static int cedrus_s_fmt_vid_out_p(struct cedrus_ctx *ctx,
 		break;
 	case V4L2_PIX_FMT_VP8_FRAME:
 		ctx->current_codec = &cedrus_dec_ops_vp8;
+		break;
+	case V4L2_PIX_FMT_VP9_FRAME:
+		ctx->current_codec = &cedrus_dec_ops_vp9;
 		break;
 	}
 
@@ -616,6 +641,8 @@ int cedrus_queue_init(void *priv, struct vb2_queue *src_vq,
 	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
 	dst_vq->lock = &ctx->dev->dev_mutex;
 	dst_vq->dev = ctx->dev->dev;
+	/* The engine also reads decoded surfaces as references. */
+	dst_vq->bidirectional = true;
 
 	return vb2_queue_init(dst_vq);
 }

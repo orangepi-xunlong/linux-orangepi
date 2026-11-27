@@ -32,6 +32,25 @@
 #include "cedrus_hw.h"
 #include "cedrus_regs.h"
 
+int cedrus_prepare_engine(struct cedrus_ctx *ctx)
+{
+	struct cedrus_dev *dev = ctx->dev;
+	u32 codec = ctx->src_fmt.pixelformat;
+	int ret;
+
+	/* VP9 and HEVC share a register bank but program different registers. */
+	if (dev->last_codec && dev->last_codec != codec &&
+	    (dev->last_codec == V4L2_PIX_FMT_VP9_FRAME ||
+	     codec == V4L2_PIX_FMT_VP9_FRAME)) {
+		ret = reset_control_reset(dev->rstc);
+		if (ret)
+			return ret;
+	}
+
+	dev->last_codec = codec;
+	return 0;
+}
+
 int cedrus_engine_enable(struct cedrus_ctx *ctx)
 {
 	u32 reg = 0;
@@ -54,7 +73,9 @@ int cedrus_engine_enable(struct cedrus_ctx *ctx)
 		reg |= VE_MODE_DEC_H264;
 		break;
 
+	/* VP9 runs on the H.265 engine, in its register block. */
 	case V4L2_PIX_FMT_HEVC_SLICE:
+	case V4L2_PIX_FMT_VP9_FRAME:
 		reg |= VE_MODE_DEC_H265;
 		break;
 
@@ -80,7 +101,7 @@ void cedrus_engine_disable(struct cedrus_dev *dev)
 void cedrus_dst_format_set(struct cedrus_dev *dev,
 			   struct v4l2_pix_format *fmt)
 {
-	unsigned int width = fmt->width;
+	unsigned int stride = fmt->bytesperline;
 	unsigned int height = fmt->height;
 	u32 chroma_size;
 	u32 reg;
@@ -90,7 +111,7 @@ void cedrus_dst_format_set(struct cedrus_dev *dev,
 	case V4L2_PIX_FMT_NV21:
 	case V4L2_PIX_FMT_YUV420:
 	case V4L2_PIX_FMT_YVU420:
-		chroma_size = ALIGN(width, 16) * ALIGN(height, 16) / 2;
+		chroma_size = stride * height / 2;
 
 		switch (fmt->pixelformat) {
 		case V4L2_PIX_FMT_NV12:
@@ -112,8 +133,8 @@ void cedrus_dst_format_set(struct cedrus_dev *dev,
 		reg = chroma_size / 2;
 		cedrus_write(dev, VE_PRIMARY_CHROMA_BUF_LEN, reg);
 
-		reg = VE_PRIMARY_FB_LINE_STRIDE_LUMA(ALIGN(width, 16)) |
-		      VE_PRIMARY_FB_LINE_STRIDE_CHROMA(ALIGN(width, 16) / 2);
+		reg = VE_PRIMARY_FB_LINE_STRIDE_LUMA(stride) |
+		      VE_PRIMARY_FB_LINE_STRIDE_CHROMA(stride / 2);
 		cedrus_write(dev, VE_PRIMARY_FB_LINE_STRIDE, reg);
 
 		break;
@@ -210,6 +231,8 @@ int cedrus_hw_resume(struct device *device)
 
 		return ret;
 	}
+
+	dev->last_codec = 0;
 
 	ret = clk_prepare_enable(dev->ahb_clk);
 	if (ret) {

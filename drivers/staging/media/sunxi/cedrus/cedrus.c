@@ -77,6 +77,11 @@ static int cedrus_try_ctrl(struct v4l2_ctrl *ctrl)
 			ctx->bit_depth = bit_depth;
 			cedrus_reset_cap_format(ctx);
 		}
+	} else if (ctrl->id == V4L2_CID_STATELESS_VP9_FRAME) {
+		const struct v4l2_ctrl_vp9_frame *frame = ctrl->p_new.p_vp9_frame;
+
+		if (frame->profile != 0 || frame->bit_depth != 8)
+			return -EINVAL;
 	}
 
 	return 0;
@@ -237,6 +242,19 @@ static const struct cedrus_control cedrus_controls[] = {
 	},
 	{
 		.cfg = {
+			.id	= V4L2_CID_STATELESS_VP9_FRAME,
+			.ops	= &cedrus_ctrl_ops,
+		},
+		.capabilities	= CEDRUS_CAPABILITY_VP9_DEC,
+	},
+	{
+		.cfg = {
+			.id	= V4L2_CID_STATELESS_VP9_COMPRESSED_HDR,
+		},
+		.capabilities	= CEDRUS_CAPABILITY_VP9_DEC,
+	},
+	{
+		.cfg = {
 			.id = V4L2_CID_STATELESS_HEVC_DECODE_PARAMS,
 		},
 		.capabilities	= CEDRUS_CAPABILITY_H265_DEC,
@@ -347,6 +365,23 @@ static int cedrus_request_validate(struct media_request *req)
 		v4l2_info(&ctx->dev->v4l2_dev,
 			  "More than one buffer was provided with the request\n");
 		return -EINVAL;
+	}
+
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME) {
+		struct v4l2_ctrl_handler *hdl;
+		bool complete;
+
+		hdl = v4l2_ctrl_request_hdl_find(req, &ctx->hdl);
+		if (!hdl)
+			return -ENOENT;
+
+		complete = v4l2_ctrl_request_hdl_ctrl_find(hdl,
+					V4L2_CID_STATELESS_VP9_FRAME) &&
+			   v4l2_ctrl_request_hdl_ctrl_find(hdl,
+					V4L2_CID_STATELESS_VP9_COMPRESSED_HDR);
+		v4l2_ctrl_request_hdl_put(hdl);
+		if (!complete)
+			return -ENOENT;
 	}
 
 	return vb2_request_validate(req);
@@ -659,7 +694,8 @@ static const struct cedrus_variant sun60i_a733_cedrus_variant = {
 			  CEDRUS_CAPABILITY_H264_DEC |
 			  CEDRUS_CAPABILITY_H265_DEC |
 			  CEDRUS_CAPABILITY_H265_10_DEC |
-			  CEDRUS_CAPABILITY_VP8_DEC,
+			  CEDRUS_CAPABILITY_VP8_DEC |
+			  CEDRUS_CAPABILITY_VP9_DEC,
 	.mod_rate	= 624000000,
 	.syscon_sram_mux = true,
 };

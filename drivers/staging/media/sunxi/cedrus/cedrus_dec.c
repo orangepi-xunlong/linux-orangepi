@@ -86,15 +86,24 @@ void cedrus_device_run(void *priv)
 			V4L2_CID_STATELESS_VP8_FRAME);
 		break;
 
+	case V4L2_PIX_FMT_VP9_FRAME:
+		run.vp9.frame = cedrus_find_control_data(ctx,
+			V4L2_CID_STATELESS_VP9_FRAME);
+		run.vp9.compressed_hdr = cedrus_find_control_data(ctx,
+			V4L2_CID_STATELESS_VP9_COMPRESSED_HDR);
+		break;
+
 	default:
 		break;
 	}
 
 	v4l2_m2m_buf_copy_metadata(run.src, run.dst);
 
-	cedrus_dst_format_set(dev, &ctx->dst_fmt);
-
-	error = ctx->current_codec->setup(ctx, &run);
+	error = cedrus_prepare_engine(ctx);
+	if (!error) {
+		cedrus_dst_format_set(dev, &ctx->dst_fmt);
+		error = ctx->current_codec->setup(ctx, &run);
+	}
 	if (error)
 		v4l2_err(&ctx->dev->v4l2_dev,
 			 "Failed to setup decoding job: %d\n", error);
