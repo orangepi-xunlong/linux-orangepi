@@ -100,7 +100,8 @@ static void sun8i_ui_layer_update_coord(struct sun8i_layer *layer,
 		hscale = state->src_w / state->crtc_w;
 		vscale = state->src_h / state->crtc_h;
 
-		if (layer->cfg->de_type == SUN8I_MIXER_DE33) {
+		if (layer->cfg->de_type == SUN8I_MIXER_DE33 ||
+		    layer->cfg->de_type == SUN8I_MIXER_DE35) {
 			sun8i_vi_scaler_setup(layer, src_w, src_h, dst_w, dst_h,
 					      hscale, vscale, hphase, vphase,
 					      state->fb->format);
@@ -112,7 +113,8 @@ static void sun8i_ui_layer_update_coord(struct sun8i_layer *layer,
 		}
 	} else {
 		DRM_DEBUG_DRIVER("HW scaling is not needed\n");
-		if (layer->cfg->de_type == SUN8I_MIXER_DE33)
+		if (layer->cfg->de_type == SUN8I_MIXER_DE33 ||
+		    layer->cfg->de_type == SUN8I_MIXER_DE35)
 			sun8i_vi_scaler_enable(layer, false);
 		else
 			sun8i_ui_scaler_enable(layer, false);
@@ -143,6 +145,12 @@ static void sun8i_ui_layer_update_buffer(struct sun8i_layer *layer,
 	regmap_write(layer->regs,
 		     SUN8I_MIXER_CHAN_UI_LAYER_TOP_LADDR(ch_base, layer->overlay),
 		     lower_32_bits(dma_addr));
+	if (layer->cfg->de_type == SUN8I_MIXER_DE35)
+		regmap_update_bits(layer->regs,
+				   SUN8I_MIXER_CHAN_UI_TOP_HADDR(ch_base),
+				   0xff << (8 * layer->overlay),
+				   (upper_32_bits(dma_addr) & 0xff) <<
+				   (8 * layer->overlay));
 }
 
 static int sun8i_ui_layer_atomic_check(struct drm_plane *plane,

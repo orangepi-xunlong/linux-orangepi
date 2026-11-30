@@ -18,6 +18,8 @@
 		((base) + 0x30 * (layer) + 0xc + 4 * (plane))
 #define SUN8I_MIXER_CHAN_VI_LAYER_TOP_LADDR(base, layer, plane) \
 		((base) + 0x30 * (layer) + 0x18 + 4 * (plane))
+#define SUN8I_MIXER_CHAN_VI_TOP_HADDR(base, plane) \
+		((base) + 0xd0 + 4 * (plane))
 #define SUN8I_MIXER_CHAN_VI_OVL_SIZE(base) \
 		((base) + 0xe8)
 #define SUN8I_MIXER_CHAN_VI_HDS_Y(base) \

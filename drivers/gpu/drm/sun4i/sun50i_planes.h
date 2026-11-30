@@ -23,20 +23,25 @@ struct default_map {
 	unsigned int num_ch;
 };
 
+struct sun60i_de35_rcq;
+
 struct sun50i_planes_quirks {
 	struct default_map	def_map[MAX_DISP];
 	struct sun8i_layer_cfg	cfg;
+	bool			is_de35;
 };
 
 struct sun50i_planes {
 	struct regmap				*regs;
 	struct regmap				*mapping;
 	const struct sun50i_planes_quirks	*quirks;
+	struct sun60i_de35_rcq			*rcq;
 };
 
 struct drm_plane **
 sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 		    unsigned int mixer);
+struct sun60i_de35_rcq *sun50i_planes_get_rcq(struct device *dev);
 
 extern struct platform_driver sun50i_planes_platform_driver;
 

@@ -15,6 +15,7 @@
 #include <linux/of_graph.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/reset.h>
 
 #include <drm/drm_atomic.h>
@@ -30,6 +31,7 @@
 #include "sun8i_ui_layer.h"
 #include "sun8i_vi_layer.h"
 #include "sun50i_planes.h"
+#include "sun60i_de35_rcq.h"
 #include "sunxi_engine.h"
 
 struct de2_fmt_info {
@@ -307,9 +309,19 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 	regmap_write(engine->regs, SUN8I_MIXER_BLEND_PIPE_CTL(bld_base),
 		     pipe_en | SUN8I_MIXER_BLEND_PIPE_CTL_FC_EN(0));
 
-	if (mixer->cfg->de_type != SUN8I_MIXER_DE33)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		struct sun60i_de35_rcq *planes_rcq;
+
+		planes_rcq = sun50i_planes_get_rcq(mixer->planes_dev);
+		sun60i_de35_rcq_commit(mixer->top_regs,
+				       mixer->rcq, planes_rcq,
+				       mixer->rcq_heads,
+				       mixer->rcq_heads_dma,
+				       mixer->rcq_max_heads);
+	} else if (mixer->cfg->de_type != SUN8I_MIXER_DE33) {
 		regmap_write(engine->regs, SUN8I_MIXER_GLOBAL_DBUFF,
 			     SUN8I_MIXER_GLOBAL_DBUFF_ENABLE);
+	}
 }
 
 static struct drm_plane **sun8i_layers_init(struct drm_device *drm,
@@ -403,7 +415,9 @@ static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
 	DRM_DEBUG_DRIVER("Updating global size W: %u H: %u\n",
 			 mode->hdisplay, mode->vdisplay);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+		regmap_write(mixer->top_regs, SUN60I_DE35_TOP_OUT_SIZE, size);
+	else if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
 		regmap_write(mixer->top_regs, SUN50I_MIXER_GLOBAL_SIZE, size);
 	else
 		regmap_write(mixer->engine.regs, SUN8I_MIXER_GLOBAL_SIZE, size);
@@ -450,6 +464,19 @@ static const struct regmap_config sun8i_top_regmap_config = {
 	.max_register	= 0x3c,
 };
 
+static const struct regmap_config sun60i_de35_top_regmap_config = {
+	.name		= "top",
+	.reg_bits	= 32,
+	.val_bits	= 32,
+	.reg_stride	= 4,
+	.max_register	= 0x1fc,
+};
+
+static const struct sun60i_de35_rcq_block_desc sun60i_de35_mixer_rcq_blocks[] = {
+	{ .offset = 0x1000, .size = 0x60 },
+	{ .offset = 0x1080, .size = 0x80 },
+};
+
 static const struct regmap_config sun50i_mixer33_regmap_config = {
 	.name		= "display",
 	.reg_bits	= 32,
@@ -484,17 +511,40 @@ static void sun8i_mixer_init(struct sun8i_mixer *mixer)
 	struct regmap *top_regs;
 	int plane_cnt, i;
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    mixer->cfg->de_type == SUN8I_MIXER_DE35)
 		top_regs = mixer->top_regs;
 	else
 		top_regs = mixer->engine.regs;
 
-	/* Enable the mixer */
-	regmap_write(top_regs, SUN8I_MIXER_GLOBAL_CTL,
-		     SUN8I_MIXER_GLOBAL_CTL_RT_EN);
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		regmap_set_bits(top_regs, SUN60I_DE35_TOP_RESET,
+				BIT(0) | BIT(16));
+		regmap_set_bits(top_regs, SUN60I_DE35_TOP_CLK,
+				BIT(0) | BIT(16));
+		regmap_set_bits(top_regs, SUN60I_DE35_TOP_MBUS_CLK,
+				BIT(0) | BIT(4));
+		/* Route mixer0 to TCON_TV0 (index 4); leave disp1-3 unrouted */
+		regmap_write(top_regs, SUN60I_DE35_TOP_DE2TCON_MUX, 0x0000fff4);
+		/* Route all VCH/UCH channels to mixer0 */
+		regmap_write(top_regs, SUN60I_DE35_TOP_VCH2CORE_MUX, 0);
+		regmap_write(top_regs, SUN60I_DE35_TOP_UCH2CORE_MUX, 0);
+		/*
+		 * Map blender ports 0..5 to match sun60i_a733_planes_quirks
+		 * def_map {0, 6, 7, 1, 2, 8}: vch0, uch0, uch1, vch1, vch2, uch2.
+		 */
+		regmap_write(top_regs, SUN60I_DE35_TOP_PORT2CHN_MUX, 0x00a21980);
+		regmap_write(top_regs, SUN60I_DE35_TOP_BUF_DEPTH, 0x3000);
+		regmap_write(top_regs, SUN60I_DE35_TOP_GLB_CTL, 0x1);
+		regmap_write(top_regs, SUN60I_DE35_TOP_AUTO_CLK, 0x1);
+	} else {
+		/* Enable the mixer */
+		regmap_write(top_regs, SUN8I_MIXER_GLOBAL_CTL,
+			     SUN8I_MIXER_GLOBAL_CTL_RT_EN);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
-		regmap_write(top_regs, SUN50I_MIXER_GLOBAL_CLK, 1);
+		if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+			regmap_write(top_regs, SUN50I_MIXER_GLOBAL_CLK, 1);
+	}
 
 	/* Set background color to black */
 	regmap_write(mixer->engine.regs, SUN8I_MIXER_BLEND_BKCOLOR(base),
@@ -533,24 +583,27 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	void __iomem *regs;
 	int i, ret;
 
-	/*
-	 * The mixer uses single 32-bit register to store memory
-	 * addresses, so that it cannot deal with 64-bit memory
-	 * addresses.
-	 * Restrict the DMA mask so that the mixer won't be
-	 * allocated some memory that is too high.
-	 */
-	ret = dma_set_mask(dev, DMA_BIT_MASK(32));
-	if (ret) {
-		dev_err(dev, "Cannot do 32-bit DMA.\n");
-		return ret;
-	}
-
 	mixer = devm_kzalloc(dev, sizeof(*mixer), GFP_KERNEL);
 	if (!mixer)
 		return -ENOMEM;
 	dev_set_drvdata(dev, mixer);
 	mixer->engine.node = dev->of_node;
+
+	mixer->cfg = of_device_get_match_data(dev);
+	if (!mixer->cfg)
+		return -EINVAL;
+
+	/*
+	 * DE2/DE3/DE33 mixers use 32-bit DMA addresses; DE3.5 supports 40-bit
+	 * addresses via RCQ and layer top_haddr registers.
+	 */
+	ret = dma_set_mask_and_coherent(dev,
+					mixer->cfg->de_type == SUN8I_MIXER_DE35 ?
+					DMA_BIT_MASK(40) : DMA_BIT_MASK(32));
+	if (ret) {
+		dev_err(dev, "Cannot set DMA mask.\n");
+		return ret;
+	}
 
 	/*
 	 * This assume we have the same DMA constraints for all our the
@@ -578,11 +631,8 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	 */
 	mixer->engine.id = sun8i_mixer_of_get_id(dev->of_node);
 
-	mixer->cfg = of_device_get_match_data(dev);
-	if (!mixer->cfg)
-		return -EINVAL;
-
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33) {
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    mixer->cfg->de_type == SUN8I_MIXER_DE35) {
 		/*
 		 * The original DE33 binding described planes as part of
 		 * the mixer, which can't work with more than one mixer.
@@ -592,7 +642,7 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 		if (of_property_match_string(dev->of_node, "reg-names", "layers") >= 0 ||
 		    !of_property_present(dev->of_node, "allwinner,planes"))
 			return dev_err_probe(dev, -EINVAL,
-					     "Unsupported DE33 mixer binding, please update the device tree\n");
+					     "Unsupported DE33/DE35 mixer binding, please update the device tree\n");
 
 		mixer->engine.ops = &sun50i_engine_ops;
 	} else {
@@ -603,7 +653,14 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	if (IS_ERR(regs))
 		return PTR_ERR(regs);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+		mixer->engine.regs =
+			sun60i_de35_rcq_regmap_init(dev, regs, 0x280000,
+						    sun60i_de35_mixer_rcq_blocks,
+						    ARRAY_SIZE(sun60i_de35_mixer_rcq_blocks),
+						    &sun50i_mixer33_regmap_config,
+						    &mixer->rcq);
+	else if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
 		mixer->engine.regs = devm_regmap_init_mmio(dev, regs,
 							   &sun50i_mixer33_regmap_config);
 	else
@@ -614,36 +671,79 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 		return PTR_ERR(mixer->engine.regs);
 	}
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33) {
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		const struct regmap_config *top_cfg;
+
 		regs = devm_platform_ioremap_resource_byname(pdev, "top");
 		if (IS_ERR(regs))
 			return PTR_ERR(regs);
 
-		mixer->top_regs = devm_regmap_init_mmio(dev, regs,
-							&sun8i_top_regmap_config);
+		top_cfg = mixer->cfg->de_type == SUN8I_MIXER_DE35 ?
+			  &sun60i_de35_top_regmap_config :
+			  &sun8i_top_regmap_config;
+		mixer->top_regs = devm_regmap_init_mmio(dev, regs, top_cfg);
 		if (IS_ERR(mixer->top_regs)) {
 			dev_err(dev, "Couldn't create the top regmap\n");
 			return PTR_ERR(mixer->top_regs);
 		}
 	}
 
-	mixer->reset = devm_reset_control_get(dev, NULL);
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		size_t heads_size;
+
+		mixer->rcq_max_heads = 32;
+		heads_size = mixer->rcq_max_heads * sizeof(*mixer->rcq_heads);
+		mixer->rcq_heads = dmam_alloc_coherent(dev, heads_size,
+						       &mixer->rcq_heads_dma,
+						       GFP_KERNEL);
+		if (!mixer->rcq_heads)
+			return -ENOMEM;
+	}
+
+	pm_runtime_enable(dev);
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0)
+		goto err_pm_disable;
+
+	mixer->reset = devm_reset_control_array_get_exclusive(dev);
 	if (IS_ERR(mixer->reset)) {
 		dev_err(dev, "Couldn't get our reset line\n");
-		return PTR_ERR(mixer->reset);
+		ret = PTR_ERR(mixer->reset);
+		goto err_pm_put;
 	}
 
 	ret = reset_control_deassert(mixer->reset);
 	if (ret) {
 		dev_err(dev, "Couldn't deassert our reset line\n");
-		return ret;
+		goto err_pm_put;
 	}
+
+	mixer->ahb_clk = devm_clk_get_optional(dev, "ahb");
+	if (IS_ERR(mixer->ahb_clk)) {
+		ret = PTR_ERR(mixer->ahb_clk);
+		goto err_assert_reset;
+	}
+
+	ret = clk_prepare_enable(mixer->ahb_clk);
+	if (ret)
+		goto err_assert_reset;
+
+	mixer->mbus_clk = devm_clk_get_optional(dev, "mbus");
+	if (IS_ERR(mixer->mbus_clk)) {
+		ret = PTR_ERR(mixer->mbus_clk);
+		goto err_disable_ahb_clk;
+	}
+
+	ret = clk_prepare_enable(mixer->mbus_clk);
+	if (ret)
+		goto err_disable_ahb_clk;
 
 	mixer->bus_clk = devm_clk_get(dev, "bus");
 	if (IS_ERR(mixer->bus_clk)) {
 		dev_err(dev, "Couldn't get the mixer bus clock\n");
 		ret = PTR_ERR(mixer->bus_clk);
-		goto err_assert_reset;
+		goto err_disable_mbus_clk;
 	}
 	clk_prepare_enable(mixer->bus_clk);
 
@@ -664,7 +764,8 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 
 	clk_prepare_enable(mixer->mod_clk);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33) {
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    mixer->cfg->de_type == SUN8I_MIXER_DE35) {
 		struct platform_device *planes_pdev;
 		struct device_node *np;
 
@@ -729,14 +830,23 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	return 0;
 
 err_put_device:
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    mixer->cfg->de_type == SUN8I_MIXER_DE35)
 		put_device(mixer->planes_dev);
 err_disable_mod_clk:
 	clk_disable_unprepare(mixer->mod_clk);
 err_disable_bus_clk:
 	clk_disable_unprepare(mixer->bus_clk);
+err_disable_mbus_clk:
+	clk_disable_unprepare(mixer->mbus_clk);
+err_disable_ahb_clk:
+	clk_disable_unprepare(mixer->ahb_clk);
 err_assert_reset:
 	reset_control_assert(mixer->reset);
+err_pm_put:
+	pm_runtime_put_sync(dev);
+err_pm_disable:
+	pm_runtime_disable(dev);
 	return ret;
 }
 
@@ -747,12 +857,17 @@ static void sun8i_mixer_unbind(struct device *dev, struct device *master,
 
 	list_del(&mixer->engine.list);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    mixer->cfg->de_type == SUN8I_MIXER_DE35)
 		put_device(mixer->planes_dev);
 
 	clk_disable_unprepare(mixer->mod_clk);
 	clk_disable_unprepare(mixer->bus_clk);
+	clk_disable_unprepare(mixer->mbus_clk);
+	clk_disable_unprepare(mixer->ahb_clk);
 	reset_control_assert(mixer->reset);
+	pm_runtime_put_sync(dev);
+	pm_runtime_disable(dev);
 }
 
 static const struct component_ops sun8i_mixer_ops = {
@@ -935,6 +1050,11 @@ static const struct sun8i_mixer_cfg sun50i_h616_mixer0_cfg = {
 	.mod_rate	= 600000000,
 };
 
+static const struct sun8i_mixer_cfg sun60i_a733_mixer0_cfg = {
+	.de_type	= SUN8I_MIXER_DE35,
+	.mod_rate	= 600000000,
+};
+
 static const struct of_device_id sun8i_mixer_of_table[] = {
 	{
 		.compatible = "allwinner,sun8i-a83t-de2-mixer-0",
@@ -983,6 +1103,10 @@ static const struct of_device_id sun8i_mixer_of_table[] = {
 	{
 		.compatible = "allwinner,sun50i-h616-de33-mixer-0",
 		.data = &sun50i_h616_mixer0_cfg,
+	},
+	{
+		.compatible = "allwinner,sun60i-a733-de35-mixer-0",
+		.data = &sun60i_a733_mixer0_cfg,
 	},
 	{ }
 };

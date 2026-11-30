@@ -222,6 +222,12 @@ static void sun8i_vi_layer_update_buffer(struct sun8i_layer *layer,
 			     SUN8I_MIXER_CHAN_VI_LAYER_TOP_LADDR(ch_base,
 								 layer->overlay, i),
 			     lower_32_bits(dma_addr));
+		if (layer->cfg->de_type == SUN8I_MIXER_DE35)
+			regmap_update_bits(layer->regs,
+					   SUN8I_MIXER_CHAN_VI_TOP_HADDR(ch_base, i),
+					   0xff << (8 * layer->overlay),
+					   (upper_32_bits(dma_addr) & 0xff) <<
+					   (8 * layer->overlay));
 	}
 }
 

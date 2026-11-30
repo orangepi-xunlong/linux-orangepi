@@ -835,7 +835,8 @@ static const u32 bicubic4coefftab32[480] = {
 
 static u32 sun8i_vi_scaler_base(struct sun8i_layer *layer)
 {
-	if (layer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (layer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    layer->cfg->de_type == SUN8I_MIXER_DE35)
 		return DE33_VI_SCALER_UNIT_BASE +
 		       DE33_CH_SIZE * layer->channel;
 	else if (layer->cfg->de_type == SUN8I_MIXER_DE3)

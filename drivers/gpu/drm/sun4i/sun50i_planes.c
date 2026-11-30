@@ -4,6 +4,7 @@
 #include <drm/drm_device.h>
 
 #include <linux/device.h>
+#include <linux/dma-mapping.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -12,6 +13,7 @@
 #include <linux/regmap.h>
 
 #include "sun50i_planes.h"
+#include "sun60i_de35_rcq.h"
 #include "sun8i_ui_layer.h"
 #include "sun8i_vi_layer.h"
 
@@ -37,10 +39,38 @@ static const struct sun50i_planes_quirks sun50i_h616_planes_quirks = {
 	},
 };
 
+static const struct sun50i_planes_quirks sun60i_a733_planes_quirks = {
+	.is_de35 = true,
+	.def_map = {
+		{
+			.map = {0, 6, 7, 1, 2, 8},
+			.num_ch = 6,
+		},
+	},
+	.cfg = {
+		.de_type	= SUN8I_MIXER_DE35,
+		.scaler_mask	= 0,
+		.scanline_yuv	= 4096,
+	},
+};
+
+static const struct sun60i_de35_rcq_block_desc sun60i_a733_plane_blocks[] = {
+	{ 0x001000, 0x100 }, { 0x001800, 0x80 }, /* vch0 */
+	{ 0x021000, 0x100 }, { 0x021800, 0x80 }, /* vch1 */
+	{ 0x041000, 0x100 }, { 0x041800, 0x80 }, /* vch2 */
+	{ 0x0c1000, 0x90 }, /* uch0 */
+	{ 0x0e1000, 0x90 }, /* uch1 */
+	{ 0x101000, 0x90 }, /* uch2 */
+};
+
 static const struct of_device_id sun50i_planes_of_table[] = {
 	{
 		.compatible = "allwinner,sun50i-h616-de33-planes",
 		.data = &sun50i_h616_planes_quirks
+	},
+	{
+		.compatible = "allwinner,sun60i-a733-de35-planes",
+		.data = &sun60i_a733_planes_quirks
 	},
 	{ }
 };
@@ -105,6 +135,13 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 	return drm_planes;
 }
 
+struct sun60i_de35_rcq *sun50i_planes_get_rcq(struct device *dev)
+{
+	struct sun50i_planes *planes = dev_get_drvdata(dev);
+
+	return planes ? planes->rcq : NULL;
+}
+
 static void sun50i_planes_init_mapping(struct sun50i_planes *planes)
 {
 	const struct sun50i_planes_quirks *quirks = planes->quirks;
@@ -161,39 +198,56 @@ static int sun50i_planes_probe(struct platform_device *pdev)
 	if (!planes->quirks)
 		return dev_err_probe(dev, -EINVAL, "Unable to get quirks\n");
 
-	np = of_parse_phandle(dev->of_node,
-			      "allwinner,plane-mapping", 0);
-	if (!np)
-		return dev_err_probe(dev, -EINVAL, "Missing mapping phandle\n");
+	if (!planes->quirks->is_de35) {
+		np = of_parse_phandle(dev->of_node,
+				      "allwinner,plane-mapping", 0);
+		if (!np)
+			return dev_err_probe(dev, -EINVAL, "Missing mapping phandle\n");
 
-	clk_pdev = of_find_device_by_node(np);
-	of_node_put(np);
-	if (!clk_pdev)
-		return dev_err_probe(dev, -EPROBE_DEFER, "Unable to get mapping\n");
+		clk_pdev = of_find_device_by_node(np);
+		of_node_put(np);
+		if (!clk_pdev)
+			return dev_err_probe(dev, -EPROBE_DEFER, "Unable to get mapping\n");
 
-	/* Regmap is registered by display clocks driver during its probe. */
-	planes->mapping = dev_get_regmap(&clk_pdev->dev, NULL);
-	if (!planes->mapping) {
+		/* Regmap is registered by display clocks driver during its probe. */
+		planes->mapping = dev_get_regmap(&clk_pdev->dev, NULL);
+		if (!planes->mapping) {
+			platform_device_put(clk_pdev);
+			return dev_err_probe(dev, -EPROBE_DEFER, "Unable to get regmap\n");
+		}
+
+		if (!device_link_add(dev, &clk_pdev->dev,
+				     DL_FLAG_AUTOREMOVE_CONSUMER)) {
+			platform_device_put(clk_pdev);
+			return dev_err_probe(dev, -EINVAL, "Failed to create link\n");
+		}
 		platform_device_put(clk_pdev);
-		return dev_err_probe(dev, -EPROBE_DEFER, "Unable to get regmap\n");
 	}
-
-	if (!device_link_add(dev, &clk_pdev->dev,
-			     DL_FLAG_AUTOREMOVE_CONSUMER)) {
-		platform_device_put(clk_pdev);
-		return dev_err_probe(dev, -EINVAL, "Failed to create link\n");
-	}
-	platform_device_put(clk_pdev);
 
 	regs = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(regs))
 		return PTR_ERR(regs);
 
-	planes->regs = devm_regmap_init_mmio(dev, regs, &sun50i_planes_regmap_config);
+	if (planes->quirks->is_de35) {
+		int ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(40));
+
+		if (ret)
+			return ret;
+
+		planes->regs = sun60i_de35_rcq_regmap_init(dev, regs, 0x100000,
+							   sun60i_a733_plane_blocks,
+							   ARRAY_SIZE(sun60i_a733_plane_blocks),
+							   &sun50i_planes_regmap_config,
+							   &planes->rcq);
+	} else {
+		planes->regs = devm_regmap_init_mmio(dev, regs,
+						     &sun50i_planes_regmap_config);
+	}
 	if (IS_ERR(planes->regs))
 		return PTR_ERR(planes->regs);
 
-	sun50i_planes_init_mapping(planes);
+	if (!planes->quirks->is_de35)
+		sun50i_planes_init_mapping(planes);
 
 	dev_set_drvdata(dev, planes);
 

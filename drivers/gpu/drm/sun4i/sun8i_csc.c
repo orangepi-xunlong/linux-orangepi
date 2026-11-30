@@ -304,7 +304,8 @@ void sun8i_csc_config(struct sun8i_layer *layer,
 				     mode, state->color_encoding,
 				     state->color_range);
 		return;
-	} else if (layer->cfg->de_type == SUN8I_MIXER_DE33) {
+	} else if (layer->cfg->de_type == SUN8I_MIXER_DE33 ||
+		   layer->cfg->de_type == SUN8I_MIXER_DE35) {
 		sun8i_de33_ccsc_setup(layer->regs, layer->channel,
 				      mode, state->color_encoding,
 				      state->color_range);
