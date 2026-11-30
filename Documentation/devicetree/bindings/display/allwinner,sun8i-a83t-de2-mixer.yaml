@@ -25,30 +25,43 @@ properties:
       - allwinner,sun50i-a64-de2-mixer-1
       - allwinner,sun50i-h6-de3-mixer-0
       - allwinner,sun50i-h616-de33-mixer-0
+      - allwinner,sun60i-a733-de35-mixer-0
 
   reg: true
 
   reg-names: true
 
   clocks:
+    minItems: 2
     items:
       - description: The mixer interface clock
       - description: The mixer module clock
+      - description: The mixer AHB clock
+      - description: The mixer MBUS clock
 
   clock-names:
+    minItems: 2
     items:
       - const: bus
       - const: mod
+      - const: ahb
+      - const: mbus
 
   iommus:
     maxItems: 1
 
-  resets:
+  power-domains:
     maxItems: 1
+
+  resets:
+    minItems: 1
+    items:
+      - description: The mixer interface reset
+      - description: The display engine subsystem reset
 
   allwinner,planes:
     $ref: /schemas/types.yaml#/definitions/phandle
-    description: Phandle of Display Engine 3.3 planes node
+    description: Phandle of Display Engine 3.3 or 3.5 planes node
 
   ports:
     $ref: /schemas/graph.yaml#/properties/ports
@@ -74,12 +87,14 @@ allOf:
           contains:
             enum:
               - allwinner,sun50i-h616-de33-mixer-0
+              - allwinner,sun60i-a733-de35-mixer-0
     then:
       properties:
         reg:
           description: |
             Registers for display blending control (display) and global
             control (top). Names are from Allwinner BSP kernel.
+          minItems: 2
           maxItems: 2
         reg-names:
           items:
@@ -93,7 +108,34 @@ allOf:
       properties:
         reg:
           maxItems: 1
+        reg-names: false
         allwinner,planes: false
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun60i-a733-de35-mixer-0
+    then:
+      properties:
+        clocks:
+          minItems: 4
+        clock-names:
+          minItems: 4
+        resets:
+          minItems: 2
+      required:
+        - power-domains
+
+    else:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          maxItems: 2
+        resets:
+          maxItems: 1
+        power-domains: false
 
 required:
   - compatible

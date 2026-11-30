@@ -18,6 +18,7 @@ properties:
   compatible:
     enum:
       - allwinner,sun50i-h616-de33-planes
+      - allwinner,sun60i-a733-de35-planes
 
   reg:
     maxItems: 1
@@ -31,7 +32,17 @@ properties:
 required:
   - compatible
   - reg
-  - allwinner,plane-mapping
+
+if:
+  properties:
+    compatible:
+      const: allwinner,sun50i-h616-de33-planes
+then:
+  required:
+    - allwinner,plane-mapping
+else:
+  properties:
+    allwinner,plane-mapping: false
 
 additionalProperties: false
 
