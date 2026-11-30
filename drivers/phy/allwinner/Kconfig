@@ -82,3 +82,14 @@ config PHY_SUN60I_U2PHY
 	  controller on Allwinner A733 SoCs. This driver handles UTMI
 	  PHY initialization, tuning, and host/device mode switching.
 	  If unsure, say N.
+
+config PHY_SUN60I_COMBOPHY0
+	tristate "Allwinner A733 USB3 Combo PHY"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on HAS_IOMEM && COMMON_CLK && OF
+	depends on RESET_CONTROLLER
+	depends on TYPEC || !TYPEC
+	select GENERIC_PHY
+	select MFD_SYSCON
+	help
+	  Enable the USB3 PHY and lane orientation switch on Allwinner A733.
