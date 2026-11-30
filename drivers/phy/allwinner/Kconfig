@@ -57,3 +57,16 @@ config PHY_SUN50I_USB3
 	  part of Allwinner H6 SoC.
 
 	  This driver controls each individual USB 2+3 host PHY combo.
+
+config PHY_SUN60I_COMBOPHY
+	tristate "Allwinner A733 (sun60i) Cadence Combo PHY driver"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on HAS_IOMEM && OF
+	depends on RESET_CONTROLLER
+	select GENERIC_PHY
+	select MFD_SYSCON
+	help
+	  Enable this to support the Cadence Combo PHY in the SerDes
+	  subsystem of Allwinner A733 (sun60i) SoCs. The driver
+	  configures clocks, resets, and analog tuning parameters
+	  for PCIe Gen3 operation.

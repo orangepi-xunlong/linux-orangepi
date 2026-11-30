@@ -892,6 +892,14 @@ T:	git git://linuxtv.org/media.git
 F:	Documentation/devicetree/bindings/media/allwinner,sun6i-a31-mipi-csi2.yaml
 F:	drivers/media/platform/sunxi/sun6i-mipi-csi2/
 
+ALLWINNER A733 COMBO PHY DRIVER
+M:	Alastair D'Silva <alastair@d-silva.org>
+L:	linux-phy@lists.infradead.org
+L:	linux-sunxi@lists.linux.dev
+S:	Maintained
+F:	Documentation/devicetree/bindings/phy/allwinner,sun60i-a733-combophy.yaml
+F:	drivers/phy/allwinner/phy-sun60i-combophy.c
+
 ALLWINNER CPUFREQ DRIVER
 M:	Yangtao Li <tiny.windzz@gmail.com>
 L:	linux-pm@vger.kernel.org
