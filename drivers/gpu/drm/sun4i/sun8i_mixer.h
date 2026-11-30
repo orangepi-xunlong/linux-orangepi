@@ -148,6 +148,23 @@
 #define SUN50I_MIXER_CDC0_EN			0xd0000
 #define SUN50I_MIXER_CDC1_EN			0xd8000
 
+/* DE3.5 TOP registers (relative to 0x05008000) */
+#define SUN60I_DE35_TOP_RESET			0x000
+#define SUN60I_DE35_TOP_CLK			0x004
+#define SUN60I_DE35_TOP_MBUS_CLK		0x008
+#define SUN60I_DE35_TOP_DE2TCON_MUX		0x010
+#define SUN60I_DE35_TOP_VCH2CORE_MUX		0x028
+#define SUN60I_DE35_TOP_UCH2CORE_MUX		0x02c
+#define SUN60I_DE35_TOP_PORT2CHN_MUX		0x030
+#define SUN60I_DE35_TOP_BUF_DEPTH		0x050
+#define SUN60I_DE35_TOP_GLB_CTL			0x100
+#define SUN60I_DE35_TOP_OUT_SIZE		0x108
+#define SUN60I_DE35_TOP_AUTO_CLK		0x10c
+#define SUN60I_DE35_TOP_RCQ_CTL			0x110
+#define SUN60I_DE35_TOP_RCQ_HADDR_L		0x114
+#define SUN60I_DE35_TOP_RCQ_HADDR_H		0x118
+#define SUN60I_DE35_TOP_RCQ_LEN			0x11c
+
 enum {
 	/* First mixer or second mixer with VEP support. */
 	CCSC_MIXER0_LAYOUT,
@@ -161,6 +178,7 @@ enum sun8i_mixer_type {
 	SUN8I_MIXER_DE2,
 	SUN8I_MIXER_DE3,
 	SUN8I_MIXER_DE33,
+	SUN8I_MIXER_DE35,
 };
 
 /**
@@ -203,6 +221,9 @@ struct sun8i_mixer_cfg {
 	unsigned long		mod_rate;
 };
 
+struct sun60i_de35_rcq;
+struct sun60i_de35_rcq_head;
+
 struct sun8i_mixer {
 	struct sunxi_engine		engine;
 
@@ -212,9 +233,16 @@ struct sun8i_mixer {
 
 	struct clk			*bus_clk;
 	struct clk			*mod_clk;
+	struct clk			*ahb_clk;
+	struct clk			*mbus_clk;
 
 	struct regmap			*top_regs;
 	struct device			*planes_dev;
+
+	struct sun60i_de35_rcq		*rcq;
+	struct sun60i_de35_rcq_head	*rcq_heads;
+	dma_addr_t			rcq_heads_dma;
+	unsigned int			rcq_max_heads;
 };
 
 enum {
@@ -253,7 +281,8 @@ sun8i_blender_base(struct sun8i_mixer *mixer)
 static inline u32
 sun8i_channel_base(struct sun8i_layer *layer)
 {
-	if (layer->cfg->de_type == SUN8I_MIXER_DE33)
+	if (layer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	    layer->cfg->de_type == SUN8I_MIXER_DE35)
 		return DE33_CH_BASE + layer->channel * DE33_CH_SIZE;
 	else if (layer->cfg->de_type == SUN8I_MIXER_DE3)
 		return DE3_CH_BASE + layer->channel * DE3_CH_SIZE;
