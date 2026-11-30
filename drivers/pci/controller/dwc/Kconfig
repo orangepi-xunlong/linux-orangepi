@@ -487,6 +487,21 @@ config PCIE_STM32_EP
 	  This driver can also be built as a module. If so, the module
 	  will be called pcie-stm32-ep.
 
+config PCIE_SUNXI
+	tristate "Allwinner A733 (sun60i) PCIe host controller"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on HAS_IOMEM && OF
+	depends on RESET_CONTROLLER
+	depends on PCI_MSI
+	select GENERIC_PHY
+	select MFD_SYSCON
+	select PCIE_DW_HOST
+	help
+	  Enable support for the Synopsys DesignWare PCIe Root Complex
+	  controller found on Allwinner A733 (sun60i) SoCs. It uses
+	  the generic DesignWare host core and handles Allwinner
+	  clocks, resets, PHY, and legacy INTx interrupts.
+
 config PCI_DRA7XX
 	tristate
 
