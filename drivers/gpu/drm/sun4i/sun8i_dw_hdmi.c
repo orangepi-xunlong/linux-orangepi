@@ -7,6 +7,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 
 #include <drm/drm_modeset_helper_vtables.h>
 #include <drm/drm_encoder.h>
@@ -133,56 +134,108 @@ static int sun8i_dw_hdmi_bind(struct device *dev, struct device *master,
 	if (encoder->possible_crtcs == 0)
 		return -EPROBE_DEFER;
 
-	hdmi->rst_ctrl = devm_reset_control_get(dev, "ctrl");
+	hdmi->rst_ctrl = devm_reset_control_array_get_exclusive(dev);
 	if (IS_ERR(hdmi->rst_ctrl))
 		return dev_err_probe(dev, PTR_ERR(hdmi->rst_ctrl),
-				     "Could not get ctrl reset control\n");
+				     "Could not get reset controls\n");
 
 	hdmi->clk_tmds = devm_clk_get(dev, "tmds");
 	if (IS_ERR(hdmi->clk_tmds))
 		return dev_err_probe(dev, PTR_ERR(hdmi->clk_tmds),
 				     "Couldn't get the tmds clock\n");
 
-	hdmi->regulator = devm_regulator_get(dev, "hvcc");
-	if (IS_ERR(hdmi->regulator))
-		return dev_err_probe(dev, PTR_ERR(hdmi->regulator),
-				     "Couldn't get regulator\n");
+	hdmi->clk_ahb = devm_clk_get_optional(dev, "ahb");
+	if (IS_ERR(hdmi->clk_ahb))
+		return dev_err_probe(dev, PTR_ERR(hdmi->clk_ahb),
+				     "Couldn't get the ahb clock\n");
 
-	ret = regulator_enable(hdmi->regulator);
-	if (ret) {
-		dev_err(dev, "Failed to enable regulator\n");
-		return ret;
+	/*
+	 * Enable iahb/isfr before sun8i_hdmi_phy_init(), as A733 TOP PHY
+	 * registers are accessed before dw_hdmi_bind() enables them.
+	 */
+	hdmi->clk_iahb = devm_clk_get(dev, "iahb");
+	if (IS_ERR(hdmi->clk_iahb))
+		return dev_err_probe(dev, PTR_ERR(hdmi->clk_iahb),
+				     "Couldn't get the iahb clock\n");
+
+	hdmi->clk_isfr = devm_clk_get(dev, "isfr");
+	if (IS_ERR(hdmi->clk_isfr))
+		return dev_err_probe(dev, PTR_ERR(hdmi->clk_isfr),
+				     "Couldn't get the isfr clock\n");
+
+	if (hdmi->quirks->optional_hvcc)
+		hdmi->regulator = devm_regulator_get_optional(dev, "hvcc");
+	else
+		hdmi->regulator = devm_regulator_get(dev, "hvcc");
+	if (IS_ERR(hdmi->regulator)) {
+		if (hdmi->quirks->optional_hvcc &&
+		    PTR_ERR(hdmi->regulator) == -ENODEV)
+			hdmi->regulator = NULL;
+		else
+			return dev_err_probe(dev, PTR_ERR(hdmi->regulator),
+					     "Couldn't get regulator\n");
+	}
+
+	pm_runtime_enable(dev);
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret < 0)
+		goto err_pm_disable;
+
+	if (hdmi->regulator) {
+		ret = regulator_enable(hdmi->regulator);
+		if (ret) {
+			dev_err(dev, "Failed to enable regulator\n");
+			goto err_pm_put;
+		}
 	}
 
 	ret = reset_control_deassert(hdmi->rst_ctrl);
 	if (ret) {
-		dev_err(dev, "Could not deassert ctrl reset control\n");
+		dev_err(dev, "Could not deassert reset controls\n");
 		goto err_disable_regulator;
+	}
+
+	ret = clk_prepare_enable(hdmi->clk_ahb);
+	if (ret) {
+		dev_err(dev, "Could not enable ahb clock\n");
+		goto err_assert_ctrl_reset;
 	}
 
 	ret = clk_prepare_enable(hdmi->clk_tmds);
 	if (ret) {
 		dev_err(dev, "Could not enable tmds clock\n");
-		goto err_assert_ctrl_reset;
+		goto err_disable_clk_ahb;
+	}
+
+	ret = clk_prepare_enable(hdmi->clk_iahb);
+	if (ret) {
+		dev_err(dev, "Could not enable iahb clock\n");
+		goto err_disable_clk_tmds;
+	}
+
+	ret = clk_prepare_enable(hdmi->clk_isfr);
+	if (ret) {
+		dev_err(dev, "Could not enable isfr clock\n");
+		goto err_disable_clk_iahb;
 	}
 
 	phy_node = of_parse_phandle(dev->of_node, "phys", 0);
 	if (!phy_node) {
 		dev_err(dev, "Can't found PHY phandle\n");
 		ret = -EINVAL;
-		goto err_disable_clk_tmds;
+		goto err_disable_clk_isfr;
 	}
 
 	ret = sun8i_hdmi_phy_get(hdmi, phy_node);
 	of_node_put(phy_node);
 	if (ret) {
 		dev_err(dev, "Couldn't get the HDMI PHY\n");
-		goto err_disable_clk_tmds;
+		goto err_disable_clk_isfr;
 	}
 
 	ret = sun8i_hdmi_phy_init(hdmi->phy);
 	if (ret)
-		goto err_disable_clk_tmds;
+		goto err_disable_clk_isfr;
 
 	drm_encoder_helper_add(encoder, &sun8i_dw_hdmi_encoder_helper_funcs);
 	drm_encoder_init(drm, encoder, &sun8i_dw_hdmi_encoder_funcs,
@@ -209,12 +262,24 @@ static int sun8i_dw_hdmi_bind(struct device *dev, struct device *master,
 
 cleanup_encoder:
 	drm_encoder_cleanup(encoder);
+	sun8i_hdmi_phy_deinit(hdmi->phy);
+err_disable_clk_isfr:
+	clk_disable_unprepare(hdmi->clk_isfr);
+err_disable_clk_iahb:
+	clk_disable_unprepare(hdmi->clk_iahb);
 err_disable_clk_tmds:
 	clk_disable_unprepare(hdmi->clk_tmds);
+err_disable_clk_ahb:
+	clk_disable_unprepare(hdmi->clk_ahb);
 err_assert_ctrl_reset:
 	reset_control_assert(hdmi->rst_ctrl);
 err_disable_regulator:
-	regulator_disable(hdmi->regulator);
+	if (hdmi->regulator)
+		regulator_disable(hdmi->regulator);
+err_pm_put:
+	pm_runtime_put_sync(dev);
+err_pm_disable:
+	pm_runtime_disable(dev);
 
 	return ret;
 }
@@ -226,9 +291,15 @@ static void sun8i_dw_hdmi_unbind(struct device *dev, struct device *master,
 
 	dw_hdmi_unbind(hdmi->hdmi);
 	sun8i_hdmi_phy_deinit(hdmi->phy);
+	clk_disable_unprepare(hdmi->clk_isfr);
+	clk_disable_unprepare(hdmi->clk_iahb);
 	clk_disable_unprepare(hdmi->clk_tmds);
+	clk_disable_unprepare(hdmi->clk_ahb);
 	reset_control_assert(hdmi->rst_ctrl);
-	regulator_disable(hdmi->regulator);
+	if (hdmi->regulator)
+		regulator_disable(hdmi->regulator);
+	pm_runtime_put_sync(dev);
+	pm_runtime_disable(dev);
 }
 
 static const struct component_ops sun8i_dw_hdmi_ops = {
@@ -255,6 +326,12 @@ static const struct sun8i_dw_hdmi_quirks sun50i_h6_quirks = {
 	.use_drm_infoframe = true,
 };
 
+static const struct sun8i_dw_hdmi_quirks sun60i_a733_quirks = {
+	.mode_valid = sun8i_dw_hdmi_mode_valid_h6,
+	.use_drm_infoframe = true,
+	.optional_hvcc = true,
+};
+
 static const struct of_device_id sun8i_dw_hdmi_dt_ids[] = {
 	{
 		.compatible = "allwinner,sun8i-a83t-dw-hdmi",
@@ -263,6 +340,10 @@ static const struct of_device_id sun8i_dw_hdmi_dt_ids[] = {
 	{
 		.compatible = "allwinner,sun50i-h6-dw-hdmi",
 		.data = &sun50i_h6_quirks,
+	},
+	{
+		.compatible = "allwinner,sun60i-a733-dw-hdmi",
+		.data = &sun60i_a733_quirks,
 	},
 	{ /* sentinel */ },
 };
