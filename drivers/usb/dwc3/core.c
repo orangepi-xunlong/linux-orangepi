@@ -1503,13 +1503,16 @@ int dwc3_core_init(struct dwc3 *dwc)
 	dwc3_config_threshold(dwc);
 
 	if (hw_mode != DWC3_GHWPARAMS0_MODE_GADGET &&
-	    (DWC3_IP_IS(DWC31)) &&
-	    dwc->maximum_speed == USB_SPEED_SUPER) {
+	    DWC3_IP_IS(DWC31) &&
+	    (dwc->maximum_speed == USB_SPEED_SUPER || dwc->inv_sync_hdr)) {
 		int i;
 
 		for (i = 0; i < dwc->num_usb3_ports; i++) {
 			reg = dwc3_readl(dwc, DWC3_LLUCTL(i));
-			reg |= DWC3_LLUCTL_FORCE_GEN1;
+			if (dwc->maximum_speed == USB_SPEED_SUPER)
+				reg |= DWC3_LLUCTL_FORCE_GEN1;
+			if (dwc->inv_sync_hdr)
+				reg |= DWC3_LLUCTL_INV_SYNC_HDR;
 			dwc3_writel(dwc, DWC3_LLUCTL(i), reg);
 		}
 	}
@@ -1693,6 +1696,15 @@ static void dwc3_get_software_properties(struct dwc3 *dwc,
 
 	if (properties->needs_full_reinit)
 		dwc->needs_full_reinit = true;
+
+	if (properties->inv_sync_hdr)
+		dwc->inv_sync_hdr = true;
+
+	if (properties->calibrate_on_start)
+		dwc->calibrate_on_start = true;
+
+	if (properties->xhci_w1c_port_change)
+		dwc->xhci_w1c_port_change = true;
 
 	dwc->gsbuscfg0_reqinfo = DWC3_GSBUSCFG0_REQINFO_UNSPECIFIED;
 

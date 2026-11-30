@@ -71,7 +71,7 @@ static int dwc3_eic7700_init(struct dwc3_generic *dwc3g)
 	return 0;
 }
 
-static int dwc3_spacemit_k1_init(struct dwc3_generic *dwc3g)
+static int dwc3_host_vbus_init(struct dwc3_generic *dwc3g)
 {
 	struct device *dev = dwc3g->dev;
 
@@ -218,8 +218,18 @@ static const struct dev_pm_ops dwc3_generic_dev_pm_ops = {
 };
 
 static const struct dwc3_generic_config spacemit_k1_dwc3 = {
-	.init = dwc3_spacemit_k1_init,
+	.init = dwc3_host_vbus_init,
 	.properties = DWC3_DEFAULT_PROPERTIES,
+};
+
+static const struct dwc3_generic_config sun60i_a733_dwc3 = {
+	.init = dwc3_host_vbus_init,
+	.properties = {
+		.gsbuscfg0_reqinfo = DWC3_GSBUSCFG0_REQINFO_UNSPECIFIED,
+		.inv_sync_hdr = true,
+		.calibrate_on_start = true,
+		.xhci_w1c_port_change = true,
+	},
 };
 
 static const struct dwc3_generic_config fsl_ls1028_dwc3 = {
@@ -232,6 +242,7 @@ static const struct dwc3_generic_config eic7700_dwc3 =  {
 };
 
 static const struct of_device_id dwc3_generic_of_match[] = {
+	{ .compatible = "allwinner,sun60i-a733-dwc3", &sun60i_a733_dwc3 },
 	{ .compatible = "spacemit,k1-dwc3", &spacemit_k1_dwc3},
 	{ .compatible = "spacemit,k3-dwc3", },
 	{ .compatible = "fsl,ls1028a-dwc3", &fsl_ls1028_dwc3},

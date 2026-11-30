@@ -68,12 +68,19 @@ static void dwc3_xhci_plat_start(struct usb_hcd *hcd)
 {
 	struct platform_device *pdev;
 	struct dwc3 *dwc;
+	int i;
 
 	if (!usb_hcd_is_primary_hcd(hcd))
 		return;
 
 	pdev = to_platform_device(hcd->self.controller);
 	dwc = dev_get_drvdata(pdev->dev.parent);
+
+	/* Calibrate PHYs after xHCI reset to complete clock handover. */
+	if (dwc->calibrate_on_start) {
+		for (i = 0; i < dwc->num_usb3_ports; i++)
+			phy_calibrate(dwc->usb3_generic_phy[i]);
+	}
 
 	dwc3_enable_susphy(dwc, true);
 }
@@ -173,6 +180,9 @@ int dwc3_host_init(struct dwc3 *dwc)
 
 	if (dwc->usb2_lpm_disable)
 		props[prop_idx++] = PROPERTY_ENTRY_BOOL("usb2-lpm-disable");
+
+	if (dwc->xhci_w1c_port_change)
+		props[prop_idx++] = PROPERTY_ENTRY_BOOL("xhci-w1c-port-change-quirk");
 
 	/**
 	 * WORKAROUND: dwc3 revisions <=3.00a have a limitation
