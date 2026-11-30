@@ -23,13 +23,12 @@
 #include <media/v4l2-subdev.h>
 
 #define OV1385X_REG_MODE		CCI_REG8(0x0100)
-#define OV1385X_REG_CHIP_ID		CCI_REG16(0x300a)
 #define OV13850_REG_CHIP_REVISION	CCI_REG8(0x302a)
 #define OV13850_REVISION_R2A		0xb2
 #define OV1385X_REG_EXPOSURE		CCI_REG24(0x3500)
 #define OV1385X_REG_VTS			CCI_REG16(0x380e)
-#define OV1385X_REG_PATTERN		CCI_REG8(0x5e00)
 #define OV1385X_PATTERN_ENABLE		BIT(7)
+#define OV1385X_PATTERN_STYLE		GENMASK(1, 0)
 #define OV1385X_VTS_MAX			0x7fff
 #define OV1385X_XCLK			24000000
 #define OV1385X_FORMAT			MEDIA_BUS_FMT_SBGGR10_1X10
@@ -51,7 +50,9 @@ struct ov1385x_mode {
 };
 
 struct ov1385x_variant {
-	u16 chip_id;
+	u32 chip_id_reg;
+	u32 chip_id;
+	u32 pattern_reg;
 	u8 lanes;
 	s64 link_frequency;
 	u32 gain_reg;
@@ -990,6 +991,111 @@ static const struct cci_reg_sequence ov13855_4224x3136_30fps_regs[] = {
 	{ CCI_REG8(0x4837), 0x0e },
 };
 
+/*
+ * The two-lane mode uses a 540 Mbit/s lane rate and 2x2 binning to
+ * preserve the full field of view. 0x3016[7:5] encodes lanes minus one.
+ */
+static const struct cci_reg_sequence ov13855_2112x1568_2lane_regs[] = {
+	{ CCI_REG8(0x0300), 0x02 },
+	{ CCI_REG8(0x0301), 0x00 },
+	{ CCI_REG8(0x0302), 0x5a },
+	{ CCI_REG8(0x0303), 0x01 },
+	{ CCI_REG8(0x0304), 0x00 },
+	{ CCI_REG8(0x0305), 0x01 },
+	{ CCI_REG8(0x3022), 0x01 },
+	{ CCI_REG8(0x3013), 0x32 },
+	{ CCI_REG8(0x3016), 0x32 },
+	{ CCI_REG8(0x301b), 0xf0 },
+	{ CCI_REG8(0x301f), 0xd0 },
+	{ CCI_REG8(0x3106), 0x15 },
+	{ CCI_REG8(0x3107), 0x23 },
+	{ CCI_REG8(0x3500), 0x00 },
+	{ CCI_REG8(0x3501), 0x64 },
+	{ CCI_REG8(0x3502), 0x00 },
+	{ CCI_REG8(0x3622), 0x30 },
+	{ CCI_REG8(0x3624), 0x1c },
+	{ CCI_REG8(0x3662), 0x10 },
+	{ CCI_REG8(0x3709), 0x5f },
+	{ CCI_REG8(0x3714), 0x28 },
+	{ CCI_REG8(0x3737), 0x08 },
+	{ CCI_REG8(0x3739), 0x20 },
+	{ CCI_REG8(0x37a1), 0x36 },
+	{ CCI_REG8(0x37a8), 0x3b },
+	{ CCI_REG8(0x37ab), 0x31 },
+	{ CCI_REG8(0x37c2), 0x14 },
+	{ CCI_REG8(0x37d9), 0x0c },
+	{ CCI_REG8(0x37e1), 0x0a },
+	{ CCI_REG8(0x37e2), 0x14 },
+	{ CCI_REG8(0x37e3), 0x08 },
+	{ CCI_REG8(0x37e4), 0x38 },
+	{ CCI_REG8(0x37e5), 0x03 },
+	{ CCI_REG8(0x37e6), 0x08 },
+	{ CCI_REG8(0x3800), 0x00 },
+	{ CCI_REG8(0x3801), 0x00 },
+	{ CCI_REG8(0x3802), 0x00 },
+	{ CCI_REG8(0x3803), 0x08 },
+	{ CCI_REG8(0x3804), 0x10 },
+	{ CCI_REG8(0x3805), 0x9f },
+	{ CCI_REG8(0x3806), 0x0c },
+	{ CCI_REG8(0x3807), 0x4f },
+	{ CCI_REG8(0x3808), 0x08 },
+	{ CCI_REG8(0x3809), 0x40 },
+	{ CCI_REG8(0x380a), 0x06 },
+	{ CCI_REG8(0x380b), 0x20 },
+	{ CCI_REG8(0x380c), 0x04 },
+	{ CCI_REG8(0x380d), 0x62 },
+	{ CCI_REG8(0x380e), 0x06 },
+	{ CCI_REG8(0x380f), 0x48 },
+	{ CCI_REG8(0x3811), 0x08 },
+	{ CCI_REG8(0x3812), 0x00 },
+	{ CCI_REG8(0x3813), 0x02 },
+	{ CCI_REG8(0x3814), 0x03 },
+	{ CCI_REG8(0x3815), 0x01 },
+	{ CCI_REG8(0x3816), 0x03 },
+	{ CCI_REG8(0x3817), 0x01 },
+	{ CCI_REG8(0x3820), 0xab },
+	{ CCI_REG8(0x3821), 0x00 },
+	{ CCI_REG8(0x3826), 0x04 },
+	{ CCI_REG8(0x3827), 0x90 },
+	{ CCI_REG8(0x3829), 0x07 },
+	{ CCI_REG8(0x3f03), 0x00 },
+	{ CCI_REG8(0x4009), 0x0d },
+	{ CCI_REG8(0x4011), 0xf0 },
+	{ CCI_REG8(0x4050), 0x04 },
+	{ CCI_REG8(0x4051), 0x0b },
+	{ CCI_REG8(0x4500), 0x07 },
+	{ CCI_REG8(0x4837), 0x1c },
+	{ CCI_REG8(0x4902), 0x01 },
+	{ CCI_REG8(0x4d00), 0x03 },
+	{ CCI_REG8(0x4d01), 0xc9 },
+	{ CCI_REG8(0x4d02), 0xbc },
+	{ CCI_REG8(0x4d03), 0xd7 },
+	{ CCI_REG8(0x4d04), 0xf0 },
+	{ CCI_REG8(0x4d05), 0xa2 },
+	{ CCI_REG8(0x5000), 0xff },
+	{ CCI_REG8(0x5041), 0x10 },
+	{ CCI_REG8(0x5042), 0x10 },
+	{ CCI_REG8(0x5043), 0x84 },
+	{ CCI_REG8(0x5044), 0x62 },
+	{ CCI_REG8(0x5300), 0x04 },
+	{ CCI_REG8(0x5301), 0x0c },
+	{ CCI_REG8(0x5302), 0x0c },
+	{ CCI_REG8(0x5303), 0x0f },
+	{ CCI_REG8(0x5305), 0x70 },
+	{ CCI_REG8(0x5307), 0x80 },
+	{ CCI_REG8(0x5309), 0xa5 },
+	{ CCI_REG8(0x530b), 0xd3 },
+	{ CCI_REG8(0x5319), 0x88 },
+	{ CCI_REG8(0x531a), 0x88 },
+	{ CCI_REG8(0x531b), 0xa9 },
+	{ CCI_REG8(0x531c), 0xaa },
+	{ CCI_REG8(0x531d), 0x0a },
+	{ CCI_REG8(0x5405), 0x02 },
+	{ CCI_REG8(0x5406), 0x67 },
+	{ CCI_REG8(0x5407), 0x01 },
+	{ CCI_REG8(0x5408), 0x4a },
+};
+
 static const struct ov1385x_mode ov13850_modes[] = {
 	{
 		.width = 2112,
@@ -1021,8 +1127,21 @@ static const struct ov1385x_mode ov13855_modes[] = {
 	},
 };
 
+static const struct ov1385x_mode ov13855_2lane_modes[] = {
+	{
+		.width = 2112,
+		.height = 1568,
+		.pixels_per_line = 0x0462 * 2,
+		.lines_per_frame = 0x0648,
+		.exposure = 0x0640,
+		.sequence = OV1385X_SEQUENCE(ov13855_2112x1568_2lane_regs),
+	},
+};
+
 static const struct ov1385x_variant ov13850 = {
+	.chip_id_reg = CCI_REG16(0x300a),
 	.chip_id = 0xd850,
+	.pattern_reg = CCI_REG8(0x5e00),
 	.lanes = 2,
 	.link_frequency = 300000000,
 	.gain_reg = CCI_REG16(0x350a),
@@ -1037,7 +1156,9 @@ static const struct ov1385x_variant ov13850 = {
 };
 
 static const struct ov1385x_variant ov13855 = {
-	.chip_id = 0xd855,
+	.chip_id_reg = CCI_REG24(0x300a),
+	.chip_id = 0x00d855,
+	.pattern_reg = CCI_REG8(0x4503),
 	.lanes = 4,
 	.link_frequency = 540000000,
 	.gain_reg = CCI_REG16(0x3508),
@@ -1047,6 +1168,22 @@ static const struct ov1385x_variant ov13855 = {
 	.exposure_margin = 4,
 	.modes = ov13855_modes,
 	.num_modes = ARRAY_SIZE(ov13855_modes),
+	.setup = OV1385X_SEQUENCE(ov13855_global_regs),
+};
+
+static const struct ov1385x_variant ov13855_2lane = {
+	.chip_id_reg = CCI_REG24(0x300a),
+	.chip_id = 0x00d855,
+	.pattern_reg = CCI_REG8(0x4503),
+	.lanes = 2,
+	.link_frequency = 270000000,
+	.gain_reg = CCI_REG16(0x3508),
+	.gain_min = 0x80,
+	.gain_max = 0x7c0,
+	.exposure_min = 4,
+	.exposure_margin = 4,
+	.modes = ov13855_2lane_modes,
+	.num_modes = ARRAY_SIZE(ov13855_2lane_modes),
 	.setup = OV1385X_SEQUENCE(ov13855_global_regs),
 };
 
@@ -1106,7 +1243,7 @@ static int ov1385x_identify(struct ov1385x *sensor)
 	u64 id;
 	int ret;
 
-	ret = cci_read(sensor->regmap, OV1385X_REG_CHIP_ID, &id, NULL);
+	ret = cci_read(sensor->regmap, sensor->variant->chip_id_reg, &id, NULL);
 	if (ret)
 		return ret;
 	if (id != sensor->variant->chip_id)
@@ -1152,9 +1289,10 @@ static int ov1385x_set_control(struct v4l2_ctrl *ctrl)
 		ret = cci_write(sensor->regmap, variant->gain_reg, ctrl->val, NULL);
 		break;
 	case V4L2_CID_TEST_PATTERN:
-		ret = cci_write(sensor->regmap, OV1385X_REG_PATTERN,
-				ctrl->val ? OV1385X_PATTERN_ENABLE | (ctrl->val - 1) : 0,
-				NULL);
+		ret = cci_update_bits(sensor->regmap, variant->pattern_reg,
+				      OV1385X_PATTERN_ENABLE | OV1385X_PATTERN_STYLE,
+				      ctrl->val ? OV1385X_PATTERN_ENABLE | (ctrl->val - 1) : 0,
+				      NULL);
 		break;
 	default:
 		ret = -EINVAL;
@@ -1392,6 +1530,9 @@ static int ov1385x_parse_endpoint(struct ov1385x *sensor)
 	if (ret)
 		return dev_err_probe(dev, ret, "invalid CSI-2 endpoint\n");
 
+	if (sensor->variant == &ov13855 && bus.bus.mipi_csi2.num_data_lanes == 2)
+		sensor->variant = &ov13855_2lane;
+
 	if (bus.bus.mipi_csi2.num_data_lanes != sensor->variant->lanes ||
 	    bus.nr_of_link_frequencies != 1 ||
 	    bus.link_frequencies[0] != sensor->variant->link_frequency) {
@@ -1422,11 +1563,10 @@ static int ov1385x_probe(struct i2c_client *client)
 	sensor->variant = i2c_get_match_data(client);
 	if (!sensor->variant)
 		return -ENODEV;
-	sensor->mode = &sensor->variant->modes[0];
-
 	ret = ov1385x_parse_endpoint(sensor);
 	if (ret)
 		return ret;
+	sensor->mode = &sensor->variant->modes[0];
 
 	sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
 	if (IS_ERR(sensor->regmap))
