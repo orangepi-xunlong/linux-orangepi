@@ -10,6 +10,7 @@
 #include <linux/spinlock.h>
 
 #define TCON_TOP_TCON_TV_SETUP_REG	0x00
+#define TCON_TOP_TV_SETUP_TVE_MODE		BIT(3)
 
 #define TCON_TOP_PORT_SEL_REG		0x1C
 #define TCON_TOP_PORT_DE0_MSK			GENMASK(1, 0)
@@ -29,11 +30,13 @@
 
 struct sun8i_tcon_top {
 	struct clk			*bus;
+	struct clk			*ahb;
 	struct clk_hw_onecell_data	*clk_data;
 	void __iomem			*regs;
 	struct reset_control		*rst;
 
 	unsigned int			tcon_map;
+	bool				no_de_mux;
 
 	/*
 	 * spinlock is used to synchronize access to same

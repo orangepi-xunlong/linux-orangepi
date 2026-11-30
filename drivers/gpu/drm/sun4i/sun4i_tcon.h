@@ -229,6 +229,12 @@
 #define SUN4I_TCON1_FILL_BEG2_REG		0x31c
 #define SUN4I_TCON1_FILL_END2_REG		0x320
 #define SUN4I_TCON1_FILL_DATA2_REG		0x324
+#define SUN4I_TCON1_DATA_IO_POL0_REG		0x330
+#define SUN4I_TCON1_DATA_IO_POL1_REG		0x334
+#define SUN4I_TCON1_DATA_IO_TRI0_REG		0x338
+#define SUN4I_TCON1_DATA_IO_TRI1_REG		0x33c
+#define SUN4I_TCON1_PIXEL_DEPTH_REG		0x340
+#define SUN4I_TCON1_PIXEL_DEPTH_8BIT		0
 #define SUN4I_TCON1_GAMMA_TABLE_REG		0x400
 
 #define SUN4I_TCON_MAX_CHANNELS		2
@@ -243,6 +249,8 @@ struct sun4i_tcon_quirks {
 	bool    needs_edp_reset; /* a80 edp reset needed for tcon0 access */
 	bool	supports_lvds;   /* Does the TCON support an LVDS output? */
 	bool	polarity_in_ch0; /* some tcon1 channels have polarity bits in tcon0 pol register */
+	bool	basic1_vtotal; /* sun60i tcon-tv stores extended vtotal in BASIC1 */
+	bool	has_pixel_depth; /* sun60i tcon-tv has data io pol/tri and pixel depth regs */
 	u8	dclk_min_div;	/* minimum divider for TCON0 DCLK */
 
 	/* callback to handle tcon muxing options */
