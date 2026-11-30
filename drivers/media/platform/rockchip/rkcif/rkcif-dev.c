@@ -150,13 +150,20 @@ static const struct v4l2_async_notifier_operations rkcif_notifier_ops = {
 
 static irqreturn_t rkcif_isr(int irq, void *ctx)
 {
+	struct device *dev = ctx;
 	irqreturn_t ret = IRQ_NONE;
+
+	/* A shared interrupt can arrive with the CIF clocks gated. */
+	if (pm_runtime_get_if_active(dev) <= 0)
+		return IRQ_NONE;
 
 	if (rkcif_dvp_isr(irq, ctx) == IRQ_HANDLED)
 		ret = IRQ_HANDLED;
 
 	if (rkcif_mipi_isr(irq, ctx) == IRQ_HANDLED)
 		ret = IRQ_HANDLED;
+
+	pm_runtime_put(dev);
 
 	return ret;
 }
@@ -274,13 +281,15 @@ static int rkcif_runtime_suspend(struct device *dev)
 	struct rkcif_device *rkcif = dev_get_drvdata(dev);
 
 	/*
-	 * Reset CIF (CRU, DMA, FIFOs) to allow a clean resume.
-	 * Since this resets the IOMMU too, we cannot issue this reset when
-	 * resuming.
+	 * The RK3588 CIF reset also resets the VICAP IOMMU. An IOTLB
+	 * invalidation racing with that reset can hang the system.
 	 */
-	reset_control_assert(rkcif->reset);
-	udelay(5);
-	reset_control_deassert(rkcif->reset);
+	if (rkcif->match_data != &rk3588_vicap_match_data) {
+		reset_control_assert(rkcif->reset);
+		udelay(5);
+		reset_control_deassert(rkcif->reset);
+	}
+	rkcif_mipi_irq_mask(rkcif);
 
 	clk_bulk_disable_unprepare(rkcif->clks_num, rkcif->clks);
 
@@ -297,6 +306,8 @@ static int rkcif_runtime_resume(struct device *dev)
 		dev_err(dev, "failed to enable clocks\n");
 		return ret;
 	}
+
+	rkcif_mipi_irq_mask(rkcif);
 
 	return 0;
 }

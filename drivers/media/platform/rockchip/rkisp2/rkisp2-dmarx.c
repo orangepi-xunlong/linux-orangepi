@@ -5,6 +5,7 @@
  * Rockchip ISP2 Driver - RAWRD support (memory input to ISP)
  */
 
+#include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
 #include <media/v4l2-fh.h>
@@ -305,14 +306,17 @@ void rkisp2_dmarx_isr(struct rkisp2_device *rkisp2, u32 status)
 
 	for (i = 0; i < dmarx->num_chans; i++) {
 		struct rkisp2_dmarx_chan *chan = &dmarx->chan[i];
-		struct rkisp2_buffer *done = NULL;
+		struct rkisp2_buffer *done;
 
 		if (!(status & chan->cfg->ready_mask))
 			continue;
-		if (!chan->streaming)
-			continue;
 
 		spin_lock(&chan->buf_lock);
+		if (!chan->streaming || !chan->curr_buf) {
+			spin_unlock(&chan->buf_lock);
+			continue;
+		}
+
 		done = chan->curr_buf;
 		chan->curr_buf = NULL;
 		if (!list_empty(&chan->buf_queue)) {
@@ -320,16 +324,12 @@ void rkisp2_dmarx_isr(struct rkisp2_device *rkisp2, u32 status)
 					struct rkisp2_buffer, queue);
 			list_del(&chan->curr_buf->queue);
 		}
+		rkisp2_rawrd_update_mi(chan, chan->curr_buf);
 		spin_unlock(&chan->buf_lock);
-
-		if (chan->curr_buf)
-			rkisp2_rawrd_update_mi(chan, chan->curr_buf);
-
-		if (done)
-			vb2_buffer_done(&done->vb.vb2_buf, VB2_BUF_STATE_DONE);
 
 		dev_dbg(rkisp2->dev, "%s: %s buffer %pad done\n",
 			__func__, chan->cfg->name, &done->buff_addr[0]);
+		vb2_buffer_done(&done->vb.vb2_buf, VB2_BUF_STATE_DONE);
 	}
 }
 
@@ -379,19 +379,15 @@ static void rkisp2_rawrd_buf_queue(struct vb2_buffer *vb)
 	struct rkisp2_dmarx_chan *chan = vb->vb2_queue->drv_priv;
 	struct vb2_v4l2_buffer *vbuf = to_vb2_v4l2_buffer(vb);
 	struct rkisp2_buffer *buf = container_of(vbuf, struct rkisp2_buffer, vb);
-	bool start = false;
 
 	spin_lock_irq(&chan->buf_lock);
 	if (chan->streaming && !chan->curr_buf) {
 		chan->curr_buf = buf;
-		start = true;
+		rkisp2_rawrd_update_mi(chan, buf);
 	} else {
 		list_add_tail(&buf->queue, &chan->buf_queue);
 	}
 	spin_unlock_irq(&chan->buf_lock);
-
-	if (start)
-		rkisp2_rawrd_update_mi(chan, buf);
 }
 
 static void rkisp2_rawrd_stop_streaming(struct vb2_queue *queue)
@@ -401,8 +397,8 @@ static void rkisp2_rawrd_stop_streaming(struct vb2_queue *queue)
 	struct media_entity *entity = &chan->vnode.vdev.entity;
 
 	mutex_lock(&rkisp2->stream_lock);
+	spin_lock_irq(&chan->buf_lock);
 	chan->streaming = false;
-	rkisp2_rawrd_return_all_buffers(chan, VB2_BUF_STATE_ERROR);
 
 	/*
 	 * TODO Use stream counter to stop/start all video nodes when all are
@@ -411,6 +407,12 @@ static void rkisp2_rawrd_stop_streaming(struct vb2_queue *queue)
 	 * writing 0 is ok for now
 	 */
 	rkisp2_write(rkisp2, MI_RD_CTRL2, 0);
+	/* Flush the disable before waiting for a pending MI interrupt. */
+	rkisp2_read(rkisp2, MI_RD_CTRL2);
+	spin_unlock_irq(&chan->buf_lock);
+
+	synchronize_irq(rkisp2->irqs[RKISP2_IRQ_MI]);
+	rkisp2_rawrd_return_all_buffers(chan, VB2_BUF_STATE_ERROR);
 
 	v4l2_pipeline_pm_put(entity);
 	pm_runtime_put(rkisp2->dev);
@@ -443,18 +445,17 @@ static int rkisp2_rawrd_start_streaming(struct vb2_queue *queue,
 		goto err_pm_put;
 
 	rkisp2_rawrd_config_mi(chan);
-	chan->streaming = true;
 
 	spin_lock_irq(&chan->buf_lock);
+	chan->streaming = true;
 	if (!list_empty(&chan->buf_queue)) {
 		buf = list_first_entry(&chan->buf_queue,
 				       struct rkisp2_buffer, queue);
 		list_del(&buf->queue);
 	}
 	chan->curr_buf = buf;
-	spin_unlock_irq(&chan->buf_lock);
-
 	rkisp2_rawrd_update_mi(chan, buf);
+	spin_unlock_irq(&chan->buf_lock);
 
 	// Enable CSI2 Receiver
 	val = rkisp2_read(rkisp2,  CSI2RX_CTRL0);
