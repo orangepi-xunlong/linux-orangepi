@@ -21,25 +21,25 @@ properties:
       - allwinner,sun8i-r40-hdmi-phy
       - allwinner,sun50i-a64-hdmi-phy
       - allwinner,sun50i-h6-hdmi-phy
+      - allwinner,sun60i-a733-hdmi-phy
 
   reg:
     maxItems: 1
 
+  allwinner,rescal:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the RESCAL syscon node for PHY calibration
+
+  power-domains:
+    maxItems: 1
+
   clocks:
-    minItems: 2
-    items:
-      - description: Bus Clock
-      - description: Module Clock
-      - description: Parent of the PHY clock
-      - description: Second possible parent of the PHY clock
+    minItems: 1
+    maxItems: 4
 
   clock-names:
-    minItems: 2
-    items:
-      - const: bus
-      - const: mod
-      - const: pll-0
-      - const: pll-1
+    minItems: 1
+    maxItems: 4
 
   resets:
     maxItems: 1
@@ -52,48 +52,88 @@ required:
   - reg
   - clocks
   - clock-names
-  - resets
-  - reset-names
 
-if:
-  properties:
-    compatible:
-      contains:
-        enum:
-          - allwinner,sun8i-r40-hdmi-phy
+allOf:
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun60i-a733-hdmi-phy
+    then:
+      properties:
+        clocks:
+          items:
+            - description: Reference oscillator clock (24 MHz or 26 MHz)
+        clock-names:
+          const: ref
+        resets: false
+        reset-names: false
+      required:
+        - allwinner,rescal
+        - power-domains
+    else:
+      properties:
+        allwinner,rescal: false
+        power-domains: false
+        clocks:
+          minItems: 2
+          items:
+            - description: Bus Clock
+            - description: Module Clock
+            - description: Parent of the PHY clock
+            - description: Second possible parent of the PHY clock
+        clock-names:
+          minItems: 2
+          items:
+            - const: bus
+            - const: mod
+            - const: pll-0
+            - const: pll-1
+      required:
+        - resets
+        - reset-names
 
-then:
-  properties:
-    clocks:
-      minItems: 4
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun8i-r40-hdmi-phy
+    then:
+      properties:
+        clocks:
+          minItems: 4
+        clock-names:
+          minItems: 4
 
-    clock-names:
-      minItems: 4
+  - if:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - allwinner,sun8i-h3-hdmi-phy
+              - allwinner,sun50i-a64-hdmi-phy
+    then:
+      properties:
+        clocks:
+          minItems: 3
+          maxItems: 3
+        clock-names:
+          minItems: 3
+          maxItems: 3
 
-else:
-  if:
-    properties:
-      compatible:
-        contains:
-          enum:
-            - allwinner,sun8i-h3-hdmi-phy
-            - allwinner,sun50i-a64-hdmi-phy
-
-  then:
-    properties:
-      clocks:
-        minItems: 3
-
-      clock-names:
-        minItems: 3
-
-  else:
-    properties:
-      clocks:
-        maxItems: 2
-
-      clock-names:
-        maxItems: 2
+  - if:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - allwinner,sun8i-a83t-hdmi-phy
+              - allwinner,sun50i-h6-hdmi-phy
+    then:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          maxItems: 2
 
 additionalProperties: false
 

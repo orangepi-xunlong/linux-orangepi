@@ -7,7 +7,7 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
 title: Allwinner A83t DWC HDMI TX Encoder
 
 description: |
-  The HDMI transmitter is a Synopsys DesignWare HDMI 1.4 TX controller
+  The HDMI transmitter is a Synopsys DesignWare HDMI 1.4/2.0 TX controller
   IP with Allwinner\'s own PHY IP. It supports audio and video outputs
   and CEC.
 
@@ -27,6 +27,7 @@ properties:
     oneOf:
       - const: allwinner,sun8i-a83t-dw-hdmi
       - const: allwinner,sun50i-h6-dw-hdmi
+      - const: allwinner,sun60i-a733-dw-hdmi
 
       - items:
           - enum:
@@ -46,35 +47,22 @@ properties:
 
   clocks:
     minItems: 3
-    items:
-      - description: Bus Clock
-      - description: Register Clock
-      - description: TMDS Clock
-      - description: HDMI CEC Clock
-      - description: HDCP Clock
-      - description: HDCP Bus Clock
+    maxItems: 6
 
   clock-names:
     minItems: 3
-    items:
-      - const: iahb
-      - const: isfr
-      - const: tmds
-      - const: cec
-      - const: hdcp
-      - const: hdcp-bus
+    maxItems: 6
 
   resets:
     minItems: 1
-    items:
-      - description: HDMI Controller Reset
-      - description: HDCP Reset
+    maxItems: 3
 
   reset-names:
     minItems: 1
-    items:
-      - const: ctrl
-      - const: hdcp
+    maxItems: 3
+
+  power-domains:
+    maxItems: 1
 
   phys:
     maxItems: 1
@@ -121,26 +109,98 @@ required:
   - phy-names
   - ports
 
-if:
-  properties:
-    compatible:
-      contains:
-        enum:
-          - allwinner,sun50i-h6-dw-hdmi
+allOf:
+  - if:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - allwinner,sun50i-h6-dw-hdmi
 
-then:
-  properties:
-    clocks:
-      minItems: 6
+    then:
+      properties:
+        clocks:
+          minItems: 6
 
-    clock-names:
-      minItems: 6
+        clock-names:
+          minItems: 6
 
-    resets:
-      minItems: 2
+        resets:
+          minItems: 2
 
-    reset-names:
-      minItems: 2
+        reset-names:
+          minItems: 2
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun60i-a733-dw-hdmi
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: Bus Clock
+            - description: Register Clock
+            - description: TMDS Clock
+            - description: AHB Clock
+
+        clock-names:
+          items:
+            - const: iahb
+            - const: isfr
+            - const: tmds
+            - const: ahb
+
+        resets:
+          items:
+            - description: HDMI Controller Reset
+            - description: HDMI Sub-module Reset
+            - description: HDCP Reset
+
+        reset-names:
+          items:
+            - const: ctrl
+            - const: sub
+            - const: hdcp
+      required:
+        - power-domains
+
+    else:
+      properties:
+        power-domains: false
+        clocks:
+          minItems: 3
+          items:
+            - description: Bus Clock
+            - description: Register Clock
+            - description: TMDS Clock
+            - description: HDMI CEC Clock
+            - description: HDCP Clock
+            - description: HDCP Bus Clock
+
+        clock-names:
+          minItems: 3
+          items:
+            - const: iahb
+            - const: isfr
+            - const: tmds
+            - const: cec
+            - const: hdcp
+            - const: hdcp-bus
+
+        resets:
+          minItems: 1
+          items:
+            - description: HDMI Controller Reset
+            - description: HDCP Reset
+
+        reset-names:
+          minItems: 1
+          items:
+            - const: ctrl
+            - const: hdcp
 
 additionalProperties: false
 

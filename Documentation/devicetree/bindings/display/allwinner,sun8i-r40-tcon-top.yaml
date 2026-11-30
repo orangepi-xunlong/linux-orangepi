@@ -43,6 +43,7 @@ properties:
       - allwinner,sun8i-r40-tcon-top
       - allwinner,sun20i-d1-tcon-top
       - allwinner,sun50i-h6-tcon-top
+      - allwinner,sun60i-a733-tcon-top
 
   reg:
     maxItems: 1
@@ -59,8 +60,12 @@ properties:
     minItems: 1
     maxItems: 3
 
-  resets:
+  power-domains:
     maxItems: 1
+
+  resets:
+    minItems: 1
+    maxItems: 2
 
   ports:
     $ref: /schemas/graph.yaml#/properties/ports
@@ -200,6 +205,43 @@ allOf:
         clock-output-names:
           items:
             - description: TCON TV0 output clock name
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun60i-a733-tcon-top
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: The TCON TOP interface clock
+            - description: The TCON TOP TV0 clock
+            - description: The TCON TOP AHB clock
+
+        clock-names:
+          items:
+            - const: bus
+            - const: tcon-tv0
+            - const: ahb
+
+        clock-output-names:
+          items:
+            - description: TCON TV0 output clock name
+
+        resets:
+          items:
+            - description: The TCON TOP interface reset
+            - description: The video output subsystem reset
+      required:
+        - power-domains
+
+    else:
+      properties:
+        power-domains: false
+        resets:
+          maxItems: 1
 
 examples:
   - |

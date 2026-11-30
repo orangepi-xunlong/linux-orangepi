@@ -35,6 +35,7 @@ properties:
       - const: allwinner,sun9i-a80-tcon-tv
       - const: allwinner,sun20i-d1-tcon-lcd
       - const: allwinner,sun20i-d1-tcon-tv
+      - const: allwinner,sun60i-a733-tcon-tv
 
       - items:
           - enum:
@@ -78,6 +79,9 @@ properties:
     maxItems: 1
 
   dmas:
+    maxItems: 1
+
+  power-domains:
     maxItems: 1
 
   resets:
@@ -254,6 +258,7 @@ allOf:
               - allwinner,sun8i-r40-tcon-tv
               - allwinner,sun9i-a80-tcon-tv
               - allwinner,sun20i-d1-tcon-tv
+              - allwinner,sun60i-a733-tcon-tv
 
     then:
       properties:
@@ -360,6 +365,20 @@ allOf:
     then:
       required:
         - dmas
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: allwinner,sun60i-a733-tcon-tv
+
+    then:
+      required:
+        - power-domains
+
+    else:
+      properties:
+        power-domains: false
 
 examples:
   - |
