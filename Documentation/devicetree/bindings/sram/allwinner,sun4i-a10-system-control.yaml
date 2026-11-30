@@ -37,6 +37,7 @@ properties:
           - allwinner,sun50i-a64-system-control
           - allwinner,sun50i-h5-system-control
           - allwinner,sun50i-h616-system-control
+          - allwinner,sun60i-a733-system-control
       - items:
           - enum:
               - allwinner,suniv-f1c100s-system-control
