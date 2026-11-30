@@ -623,6 +623,9 @@ static void xhci_clear_port_change_bit(struct xhci_hcd *xhci, u16 wValue, struct
 	xhci_portsc_writel(port, portsc | status);
 	portsc = xhci_portsc_readl(port);
 
+	if (xhci->quirks & XHCI_W1C_PORT_CHANGE_QUIRK)
+		port->cleared_change_bits |= (portsc & status);
+
 	xhci_dbg(xhci, "clear port%d %s change, portsc: 0x%x\n",
 		 port->hcd_portnum + 1, port_change_bit, portsc);
 }
@@ -1122,6 +1125,33 @@ static void xhci_get_usb2_port_status(struct xhci_port *port, u32 *status,
 	}
 }
 
+static u32 xhci_w1c_filter_portsc(struct xhci_hcd *xhci, struct xhci_port *port,
+				  u32 portsc)
+{
+	u32 pls;
+
+	if (!(xhci->quirks & XHCI_W1C_PORT_CHANGE_QUIRK))
+		return portsc;
+
+	/*
+	 * Stuck W1C bits prevent new Port Status Change Events after initial
+	 * attach, so keep port->connected and port->link_inactive synced here.
+	 */
+	pls = portsc & PORT_PLS_MASK;
+	if (!(portsc & PORT_RESET)) {
+		port->link_inactive = (pls == XDEV_INACTIVE);
+		port->connected = !!(portsc & PORT_CONNECT);
+	}
+
+	if (!(portsc & PORT_CONNECT) || pls == XDEV_RXDETECT ||
+	    pls == XDEV_DISABLED || pls == XDEV_INACTIVE) {
+		port->cleared_change_bits = 0;
+		return portsc;
+	}
+
+	return portsc & ~port->cleared_change_bits;
+}
+
 /*
  * Converts a raw xHCI port status into the format that external USB 2.0 or USB
  * 3.0 hubs use.
@@ -1138,11 +1168,14 @@ static u32 xhci_get_port_status(struct usb_hcd *hcd, struct xhci_bus_state *bus_
 	__acquires(&xhci->lock)
 {
 	u32 status = 0;
+	struct xhci_hcd *xhci = hcd_to_xhci(hcd);
 	struct xhci_hub *rhub;
 	struct xhci_port *port;
 
 	rhub = xhci_get_rhub(hcd);
 	port = rhub->ports[portnum];
+
+	portsc = xhci_w1c_filter_portsc(xhci, port, portsc);
 
 	/* common wPortChange bits */
 	if (portsc & PORT_CSC)
@@ -1472,7 +1505,21 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 			xhci_set_port_power(xhci, port, true, &flags);
 			break;
 		case USB_PORT_FEAT_RESET:
-			portsc |= PORT_RESET;
+			if (xhci->quirks & XHCI_W1C_PORT_CHANGE_QUIRK) {
+				port->cleared_change_bits &= ~PORT_RC;
+				/*
+				 * A733 SuperSpeed ports fail to re-enumerate
+				 * after a hot reset; issue a warm reset.
+				 */
+				if (hcd->speed >= HCD_USB3) {
+					port->cleared_change_bits &= ~PORT_WRC;
+					portsc |= PORT_WR;
+				} else {
+					portsc |= PORT_RESET;
+				}
+			} else {
+				portsc |= PORT_RESET;
+			}
 			xhci_portsc_writel(port, portsc);
 
 			portsc = xhci_portsc_readl(port);
@@ -1487,6 +1534,8 @@ int xhci_hub_control(struct usb_hcd *hcd, u16 typeReq, u16 wValue,
 				 hcd->self.busnum, portnum + 1, portsc);
 			break;
 		case USB_PORT_FEAT_BH_PORT_RESET:
+			if (xhci->quirks & XHCI_W1C_PORT_CHANGE_QUIRK)
+				port->cleared_change_bits &= ~PORT_WRC;
 			portsc |= PORT_WR;
 			xhci_portsc_writel(port, portsc);
 			portsc = xhci_portsc_readl(port);
@@ -1666,6 +1715,8 @@ int xhci_hub_status_data(struct usb_hcd *hcd, char *buf)
 			break;
 		}
 		trace_xhci_hub_status_data(ports[i], temp);
+
+		temp = xhci_w1c_filter_portsc(xhci, ports[i], temp);
 
 		if ((temp & mask) != 0 ||
 			(bus_state->port_c_suspend & 1 << i) ||
