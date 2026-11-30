@@ -11,6 +11,7 @@
 
 #include <linux/bitfield.h>
 #include <linux/bits.h>
+#include <linux/clk.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -75,9 +76,22 @@ static const struct regmap_config sun60i_a733_regmap_cfg = {
 static int sun60i_gmac210_init_resources(struct platform_device *pdev,
 					 struct sun55i_gmac *gmac)
 {
+	static const char * const msi_clks[] = {
+		"ahb-msi-lite0",
+		"mbus-msi-lite0",
+	};
 	struct device *dev = &pdev->dev;
 	struct reset_control *ahb_reset;
 	void __iomem *base;
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(msi_clks); i++) {
+		struct clk *clk = devm_clk_get_optional_enabled(dev, msi_clks[i]);
+
+		if (IS_ERR(clk))
+			return dev_err_probe(dev, PTR_ERR(clk),
+					     "Failed to enable %s clock\n",
+					     msi_clks[i]);
+	}
 
 	/*
 	 * Get the configuration region out of reset before changing it.
