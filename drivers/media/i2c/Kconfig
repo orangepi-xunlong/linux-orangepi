@@ -959,6 +959,12 @@ config VIDEO_DW9807_VCM
 	  capability. This is designed for linear control of
 	  voice coil motors, controlled via I2C serial interface.
 
+config VIDEO_VM149C
+	tristate "VM149C lens voice coil support"
+	select V4L2_ASYNC
+	help
+	  Enable support for the Silicon Touch VM149C lens actuator.
+
 endif
 
 menu "Flash devices"
