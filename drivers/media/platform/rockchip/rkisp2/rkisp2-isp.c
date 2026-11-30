@@ -149,6 +149,13 @@ static int rkisp2_config_isp(struct rkisp2_isp *isp,
 
 	irq_mask |= RKISP2_CIF_ISP_FRAME | RKISP2_CIF_ISP_V_START |
 		    RKISP2_CIF_ISP_PIC_SIZE_ERROR;
+	/*
+	 * 3A status is collected at ISP frame end. On RK3588, enabling
+	 * measurement interrupts can hold the ISP IRQ line asserted
+	 * before the frame-end handler can acknowledge them.
+	 */
+	rkisp2_write(rkisp2, ISP_ISP3A_IMSC, 0);
+	rkisp2_write(rkisp2, ISP_ISP3A_ICR, ~0);
 	rkisp2_write(rkisp2, RKISP2_CIF_ISP_IMSC, irq_mask);
 
 	sp_src_frm = v4l2_subdev_state_get_format(sd_state,

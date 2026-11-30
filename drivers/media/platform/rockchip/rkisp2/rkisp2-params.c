@@ -592,7 +592,6 @@ static void rkisp2_params_ae_lite(struct rkisp2_params *params,
 	if (block.header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE) {
 		rkisp2_param_clear_bits(params, ISP_RAWAE_LITE_CTRL,
 					ISP3X_RAWAE_LITE_EN);
-		rkisp2_param_clear_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWAE_CH0);
 		return;
 	}
 
@@ -616,8 +615,6 @@ static void rkisp2_params_ae_lite(struct rkisp2_params *params,
 
 	rkisp2_param_set_bits(params, ISP_RAWAE_LITE_CTRL,
 			      control);
-	/* TODO figure out CH1 and CH2 */
-	rkisp2_param_set_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWAE_CH0);
 }
 
 static void rkisp2_params_hist_lite(struct rkisp2_params *params,
@@ -629,7 +626,6 @@ static void rkisp2_params_hist_lite(struct rkisp2_params *params,
 
 	if (block.header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE) {
 		rkisp2_param_clear_bits(params, ISP_RAWHIST_LITE_BASE, ISP_RAWHIST_CTRL_EN);
-		rkisp2_param_clear_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWHIST_CH0);
 		return;
 	}
 
@@ -666,8 +662,6 @@ static void rkisp2_params_hist_lite(struct rkisp2_params *params,
 		  ISP_RAWHIST_CTRL_WATERLINE(arg->waterline) |
 		  ISP_RAWHIST_CTRL_DATA_SEL(arg->data_sel);
 	rkisp2_write(params->rkisp2, ISP_RAWHIST_LITE_CTRL, control);
-	// I think you can choose the channels in VI_ISP_PATH
-	rkisp2_param_set_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWHIST_CH0);
 }
 
 static void rkisp2_params_hist_big(struct rkisp2_params *params,
@@ -696,7 +690,6 @@ static void rkisp2_params_hist_big(struct rkisp2_params *params,
 
 	if (block.header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE) {
 		rkisp2_param_clear_bits(params, ctrl, ISP_RAWHIST_CTRL_EN);
-		rkisp2_param_clear_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWHIST_BIG);
 		return;
 	}
 
@@ -738,7 +731,6 @@ static void rkisp2_params_hist_big(struct rkisp2_params *params,
 		  ISP_RAWHIST_CTRL_DATA_SEL(arg->data_sel) |
 		  (arg->window_num & ISP_RAWHIST_BIG_CTRL_WND_MASK);
 	rkisp2_write(params->rkisp2, ctrl, control);
-	rkisp2_param_set_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWHIST_BIG);
 }
 
 static void rkisp2_params_awb_meas(struct rkisp2_params *params,
@@ -752,7 +744,6 @@ static void rkisp2_params_awb_meas(struct rkisp2_params *params,
 	if (block.header->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE) {
 		rkisp2_param_clear_bits(params, ISP3X_RAWAWB_CTRL,
 					ISP3X_RAWAWB_CTRL_EN);
-		rkisp2_param_clear_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWAWB);
 		rkisp2_param_clear_bits(params, ISP21_RAWAWB_BLK_CTRL, 0x1);
 		return;
 	}
@@ -790,7 +781,6 @@ static void rkisp2_params_awb_meas(struct rkisp2_params *params,
 
 	control |= ISP3X_RAWAWB_CTRL_EN;
 	rkisp2_write(params->rkisp2, ISP3X_RAWAWB_CTRL, control);
-	rkisp2_param_set_bits(params, ISP_ISP3A_IMSC, ISP2X_3A_RAWAWB);
 }
 
 static void rkisp2_params_configure(struct rkisp2_params *params,

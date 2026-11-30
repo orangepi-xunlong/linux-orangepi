@@ -357,7 +357,6 @@ struct rkisp2_stats {
 	struct list_head stat;
 	struct v4l2_format vdev_fmt;
 
-	u32 icr;
 	struct rkisp2_buffer *cur_buf;
 
 	unsigned int awb_window_offset;

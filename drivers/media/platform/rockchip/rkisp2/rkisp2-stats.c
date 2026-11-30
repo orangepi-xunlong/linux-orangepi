@@ -154,7 +154,6 @@ static int rkisp2_stats_vb2_start_streaming(struct vb2_queue *vq, unsigned int c
 {
 	struct rkisp2_stats *stats = vq->drv_priv;
 
-	stats->icr = 0;
 	stats->cur_buf = NULL;
 	stats->awb_window_offset = 0;
 
@@ -228,7 +227,6 @@ static void rkisp2_stats_get_rawae_lite(struct rkisp2_stats *stats,
 	/* TODO figure out what the other channels are for */
 	if (!(status & ISP2X_3A_RAWAE_CH0))
 		return;
-	stats->icr |= ISP2X_3A_RAWAE_CH0;
 
 	for (i = 0; i < RKISP2_ISP_AE_MEAN_MAX_LITE; i++) {
 		val = rkisp2_read(rkisp2, ISP_RAWAE_LITE_RO_MEAN(i));
@@ -301,14 +299,12 @@ static void rkisp2_stats_get_hist(struct rkisp2_stats *stats,
 
 	if (status & ISP2X_3A_RAWHIST_CH0) {
 		stats->rkisp2->debug.stats3a_hist_ch0_count++;
-		stats->icr |= ISP2X_3A_RAWHIST_CH0;
 		rkisp2_stats_hist_read(stats, ISP_RAWHIST_LITE_BASE, pbuf,
 				       RKISP2_STATS_BLOCK_HIST_LITE);
 	}
 
 	if (status & ISP2X_3A_RAWHIST_BIG) {
 		stats->rkisp2->debug.stats3a_hist_big_count++;
-		stats->icr |= ISP2X_3A_RAWHIST_BIG;
 		rkisp2_stats_hist_read(stats, ISP_RAWHIST_BIG1_BASE, pbuf,
 				       RKISP2_STATS_BLOCK_HIST_BIG0);
 		rkisp2_stats_hist_read(stats, ISP_RAWHIST_BIG2_BASE, pbuf,
@@ -339,7 +335,6 @@ static void rkisp2_stats_get_rawawb(struct rkisp2_stats *stats,
 
 	if (!(status & ISP2X_3A_RAWAWB))
 		return;
-	stats->icr |= ISP2X_3A_RAWAWB;
 
 	rkisp2->debug.stats3a_awb_count++;
 
@@ -420,19 +415,18 @@ static void rkisp2_stats_send_measurement_3a(struct rkisp2_stats *stats, u32 sta
 
 	rkisp2_stats_get_rawawb(stats, status, cur_stat_buf);
 
-	rkisp2_write(stats->rkisp2, ISP_ISP3A_ICR, stats->icr);
-
 	rkisp2_stats_complete_buf(stats, cur_buf);
-	stats->icr = 0;
 }
 
 irqreturn_t rkisp2_stats_isr_eof(struct rkisp2_stats *stats)
 {
 	struct rkisp2_device *rkisp2 = stats->rkisp2;
-	u32 status = rkisp2_read(rkisp2, ISP_ISP3A_MIS);
+	u32 status = rkisp2_read(rkisp2, ISP_ISP3A_RIS);
 
 	spin_lock(&stats->lock);
 	rkisp2_stats_send_measurement_3a(stats, status);
+	/* Acknowledge the sampled status even without a queued stats buffer. */
+	rkisp2_write(rkisp2, ISP_ISP3A_ICR, status);
 	spin_unlock(&stats->lock);
 
 	return IRQ_HANDLED;
