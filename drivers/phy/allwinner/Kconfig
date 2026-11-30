@@ -70,3 +70,15 @@ config PHY_SUN60I_COMBOPHY
 	  subsystem of Allwinner A733 (sun60i) SoCs. The driver
 	  configures clocks, resets, and analog tuning parameters
 	  for PCIe Gen3 operation.
+
+config PHY_SUN60I_U2PHY
+	tristate "Allwinner A733 USB 2.0 PHY driver"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on HAS_IOMEM && COMMON_CLK && OF
+	depends on RESET_CONTROLLER
+	select GENERIC_PHY
+	help
+	  Enable this to support the USB 2.0 PHY paired with the DWC3
+	  controller on Allwinner A733 SoCs. This driver handles UTMI
+	  PHY initialization, tuning, and host/device mode switching.
+	  If unsure, say N.
