@@ -13,11 +13,13 @@ maintainers:
 
 description: |
   The Allwinner A733 (sun60i) SoC integrates a Cadence Combo PHY within its
-  SerDes subsystem, supporting PCIe Gen3 (up to 8.0 GT/s).
+  SerDes subsystem, supporting PCIe Gen3 or USB 3.0.
 
 properties:
   compatible:
-    const: allwinner,sun60i-a733-combophy1
+    enum:
+      - allwinner,sun60i-a733-combophy0
+      - allwinner,sun60i-a733-combophy1
 
   reg:
     maxItems: 1
@@ -52,8 +54,27 @@ properties:
 
   "#phy-cells":
     const: 1
-    description: PHY type (e.g. PHY_TYPE_PCIE from dt-bindings/phy/phy.h)
+    description: PHY_TYPE_PCIE for combophy1 or PHY_TYPE_USB3 for combophy0
 
+  orientation-switch:
+    description:
+      Indicates the PHY handles USB Type-C lane orientation switching.
+    type: boolean
+
+  port:
+    $ref: /schemas/graph.yaml#/properties/port
+    description:
+      OF graph port connecting to a USB Type-C connector for orientation
+      switching.
+
+allOf:
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun60i-a733-combophy1
+    then:
+      properties:
+      
 required:
   - compatible
   - reg
