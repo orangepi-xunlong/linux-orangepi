@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/* VICAP stores RAW in memory. Either ISP can read it back. */
+&isp0 {
+	status = "okay";
+};
+
+&isp0_mmu {
+	status = "okay";
+};
+
+&isp1 {
+	status = "okay";
+};
+
+&isp1_mmu {
+	status = "okay";
+};

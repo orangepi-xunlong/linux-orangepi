@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/ {
+	opi5_cam1: camera-connector-1 {
+		compatible = "xunlong,orangepi-5-camera-connector";
+		i2c-parent = <&i2c7>;
+		xunlong,shared-i2c-port = <&opi5_cam2>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&mipim0_camera3_clk>;
+		clocks = <&cru CLK_MIPI_CAMARAOUT_M3>;
+		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M3>;
+		assigned-clock-rates = <24000000>;
+		vdd-supply = <&vcc_3v3_s3>;
+		reset-gpios = <&gpio3 RK_PC4 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_LOW>;
+		status = "disabled";
+
+		lens-dw9714 {
+			compatible = "dongwoon,dw9714";
+			vcc-supply = <&vcc_3v3_s3>;
+		};
+
+		lens-vm149c {
+			compatible = "silicon-touch,vm149c";
+			vcc-supply = <&vcc_3v3_s3>;
+		};
+	};
+
+	opi5_cam2: camera-connector-2 {
+		compatible = "xunlong,orangepi-5-camera-connector";
+		i2c-parent = <&i2c7>;
+		xunlong,shared-i2c-port = <&opi5_cam1>;
+		clocks = <&cru CLK_MIPI_CAMARAOUT_M4>;
+		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M4>;
+		assigned-clock-rates = <24000000>;
+		vdd-supply = <&vcc_3v3_s3>;
+		reset-gpios = <&gpio1 RK_PB2 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_LOW>;
+		status = "disabled";
+
+		lens-dw9714 {
+			compatible = "dongwoon,dw9714";
+			vcc-supply = <&vcc_3v3_s3>;
+		};
+
+		lens-vm149c {
+			compatible = "silicon-touch,vm149c";
+			vcc-supply = <&vcc_3v3_s3>;
+		};
+	};
+
+	opi5_cam3: camera-connector-3 {
+		compatible = "xunlong,orangepi-5-camera-connector";
+		i2c-parent = <&i2c2>;
+		clocks = <&cru CLK_MIPI_CAMARAOUT_M4>;
+		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M4>;
+		assigned-clock-rates = <24000000>;
+		vdd-supply = <&vcc_3v3_s3>;
+		reset-gpios = <&gpio1 RK_PA6 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&gpio3 RK_PC5 GPIO_ACTIVE_LOW>;
+		status = "disabled";
+
+		lens-dw9714 {
+			compatible = "dongwoon,dw9714";
+			vcc-supply = <&vcc_3v3_s3>;
+		};
+
+		lens-vm149c {
+			compatible = "silicon-touch,vm149c";
+			vcc-supply = <&vcc_3v3_s3>;
+		};
+	};
+};

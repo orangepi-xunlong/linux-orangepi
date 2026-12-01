@@ -12,6 +12,8 @@
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
 
@@ -1514,11 +1516,12 @@ static const struct v4l2_subdev_internal_ops ov1385x_internal_ops = {
 	.init_state = ov1385x_init_state,
 };
 
-static int ov1385x_parse_endpoint(struct ov1385x *sensor)
+static int ov1385x_parse_endpoint(struct ov1385x *sensor, bool connector)
 {
 	struct device *dev = sensor->sd.dev;
 	struct v4l2_fwnode_endpoint bus = { .bus_type = V4L2_MBUS_CSI2_DPHY };
 	struct fwnode_handle *endpoint;
+	unsigned int i;
 	int ret;
 
 	endpoint = fwnode_graph_get_next_endpoint(dev_fwnode(dev), NULL);
@@ -1533,44 +1536,29 @@ static int ov1385x_parse_endpoint(struct ov1385x *sensor)
 	if (sensor->variant == &ov13855 && bus.bus.mipi_csi2.num_data_lanes == 2)
 		sensor->variant = &ov13855_2lane;
 
-	if (bus.bus.mipi_csi2.num_data_lanes != sensor->variant->lanes ||
-	    bus.nr_of_link_frequencies != 1 ||
-	    bus.link_frequencies[0] != sensor->variant->link_frequency) {
+	for (i = 0; i < bus.nr_of_link_frequencies; i++)
+		if (bus.link_frequencies[i] == sensor->variant->link_frequency)
+			break;
+
+	if ((connector ? bus.bus.mipi_csi2.num_data_lanes < sensor->variant->lanes :
+	     bus.bus.mipi_csi2.num_data_lanes != sensor->variant->lanes) ||
+	    (!connector && bus.nr_of_link_frequencies != 1) ||
+	    i == bus.nr_of_link_frequencies) {
 		ret = dev_err_probe(dev, -EINVAL, "unsupported CSI-2 lanes or link frequency\n");
 	} else {
 		sensor->csi2 = bus.bus.mipi_csi2;
+		sensor->csi2.num_data_lanes = sensor->variant->lanes;
 	}
 
 	v4l2_fwnode_endpoint_free(&bus);
 	return ret;
 }
 
-static int ov1385x_probe(struct i2c_client *client)
+static int ov1385x_get_resources(struct ov1385x *sensor)
 {
-	struct device *dev = &client->dev;
-	struct ov1385x *sensor;
+	struct device *dev = sensor->sd.dev;
 	int ret;
 
-	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
-	if (!sensor)
-		return -ENOMEM;
-
-	v4l2_i2c_subdev_init(&sensor->sd, client, &ov1385x_ops);
-	sensor->sd.internal_ops = &ov1385x_internal_ops;
-	sensor->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
-	sensor->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
-	sensor->pad.flags = MEDIA_PAD_FL_SOURCE;
-	sensor->variant = i2c_get_match_data(client);
-	if (!sensor->variant)
-		return -ENODEV;
-	ret = ov1385x_parse_endpoint(sensor);
-	if (ret)
-		return ret;
-	sensor->mode = &sensor->variant->modes[0];
-
-	sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
-	if (IS_ERR(sensor->regmap))
-		return PTR_ERR(sensor->regmap);
 	sensor->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
 	if (IS_ERR(sensor->xclk))
 		return dev_err_probe(dev, PTR_ERR(sensor->xclk), "could not get external clock\n");
@@ -1594,8 +1582,61 @@ static int ov1385x_probe(struct i2c_client *client)
 		sensor->num_supplies = ARRAY_SIZE(sensor->supplies);
 	}
 	ret = devm_regulator_bulk_get(dev, sensor->num_supplies, sensor->supplies);
+	return ret ? dev_err_probe(dev, ret, "could not get power supplies\n") : 0;
+}
+
+static int ov1385x_register_with_lens(struct v4l2_subdev *sd,
+				      struct fwnode_handle *lens)
+{
+	struct v4l2_async_connection *asc;
+	struct v4l2_async_notifier *notifier;
+	int ret;
+
+	notifier = kzalloc_obj(*notifier);
+	if (!notifier)
+		return -ENOMEM;
+
+	v4l2_async_subdev_nf_init(notifier, sd);
+	asc = v4l2_async_nf_add_fwnode(notifier, lens, struct v4l2_async_connection);
+	if (IS_ERR(asc)) {
+		ret = PTR_ERR(asc);
+		goto cleanup;
+	}
+
+	ret = v4l2_async_nf_register(notifier);
 	if (ret)
-		return dev_err_probe(dev, ret, "could not get power supplies\n");
+		goto cleanup;
+
+	ret = v4l2_async_register_subdev(sd);
+	if (ret) {
+		v4l2_async_nf_unregister(notifier);
+		goto cleanup;
+	}
+
+	sd->subdev_notifier = notifier;
+	return 0;
+
+cleanup:
+	v4l2_async_nf_cleanup(notifier);
+	kfree(notifier);
+	return ret;
+}
+
+static int ov1385x_register(struct ov1385x *sensor, bool connector,
+			    struct device_node *lens)
+{
+	struct device *dev = sensor->sd.dev;
+	int ret;
+
+	sensor->sd.internal_ops = &ov1385x_internal_ops;
+	sensor->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
+	sensor->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
+	sensor->pad.flags = MEDIA_PAD_FL_SOURCE;
+
+	ret = ov1385x_parse_endpoint(sensor, connector);
+	if (ret)
+		return ret;
+	sensor->mode = &sensor->variant->modes[0];
 
 	ret = ov1385x_init_controls(sensor);
 	if (ret)
@@ -1618,7 +1659,12 @@ static int ov1385x_probe(struct i2c_client *client)
 	pm_runtime_set_active(dev);
 	pm_runtime_get_noresume(dev);
 	pm_runtime_enable(dev);
-	ret = v4l2_async_register_subdev_sensor(&sensor->sd);
+	if (lens)
+		ret = ov1385x_register_with_lens(&sensor->sd, of_fwnode_handle(lens));
+	else if (connector)
+		ret = v4l2_async_register_subdev(&sensor->sd);
+	else
+		ret = v4l2_async_register_subdev_sensor(&sensor->sd);
 	if (ret)
 		goto disable_pm;
 	pm_runtime_put(dev);
@@ -1641,10 +1687,9 @@ free_controls:
 	return ret;
 }
 
-static void ov1385x_remove(struct i2c_client *client)
+static void ov1385x_unregister(struct device *dev)
 {
-	struct v4l2_subdev *sd = i2c_get_clientdata(client);
-	struct device *dev = &client->dev;
+	struct v4l2_subdev *sd = dev_get_drvdata(dev);
 
 	v4l2_async_unregister_subdev(sd);
 	pm_runtime_disable(dev);
@@ -1654,6 +1699,191 @@ static void ov1385x_remove(struct i2c_client *client)
 	v4l2_subdev_cleanup(sd);
 	media_entity_cleanup(&sd->entity);
 	v4l2_ctrl_handler_free(sd->ctrl_handler);
+}
+
+static int ov1385x_probe(struct i2c_client *client)
+{
+	struct device *dev = &client->dev;
+	struct ov1385x *sensor;
+	int ret;
+
+	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
+	if (!sensor)
+		return -ENOMEM;
+
+	v4l2_i2c_subdev_init(&sensor->sd, client, &ov1385x_ops);
+	sensor->variant = i2c_get_match_data(client);
+	if (!sensor->variant)
+		return -ENODEV;
+	sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
+	if (IS_ERR(sensor->regmap))
+		return PTR_ERR(sensor->regmap);
+
+	ret = ov1385x_get_resources(sensor);
+	if (ret)
+		return ret;
+
+	return ov1385x_register(sensor, false, NULL);
+}
+
+static void ov1385x_remove(struct i2c_client *client)
+{
+	ov1385x_unregister(&client->dev);
+}
+
+static void ov1385x_release_client(void *data)
+{
+	i2c_unregister_device(data);
+}
+
+static struct i2c_client *ov1385x_detect(struct ov1385x *sensor,
+					struct i2c_adapter *adapter)
+{
+	static const struct {
+		u16 addr;
+		const struct ov1385x_variant *variant;
+	} candidates[] = {
+		{ 0x10, &ov13850 },
+		{ 0x36, &ov13855 },
+	};
+	struct device *dev = sensor->sd.dev;
+	struct i2c_client *client;
+	unsigned int i;
+	int ret;
+
+	for (i = 0; i < ARRAY_SIZE(candidates); i++) {
+		u64 id;
+
+		client = i2c_new_dummy_device(adapter, candidates[i].addr);
+		if (IS_ERR(client)) {
+			if (PTR_ERR(client) != -EBUSY)
+				return client;
+			continue;
+		}
+
+		sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
+		if (IS_ERR(sensor->regmap)) {
+			i2c_unregister_device(client);
+			return ERR_CAST(sensor->regmap);
+		}
+
+		sensor->variant = candidates[i].variant;
+		ret = cci_read(sensor->regmap, sensor->variant->chip_id_reg, &id, NULL);
+		if (!ret && id == sensor->variant->chip_id) {
+			ret = devm_add_action_or_reset(dev, ov1385x_release_client, client);
+			return ret ? ERR_PTR(ret) : client;
+		}
+
+		i2c_unregister_device(client);
+		if (ret && ret != -ENXIO && ret != -EREMOTEIO)
+			return ERR_PTR(ret);
+	}
+
+	return ERR_PTR(-ENODEV);
+}
+
+/* The lens and sensor share the same adapter but use different addresses. */
+static struct device_node *ov1385x_connector_lens(struct ov1385x *sensor,
+						  struct i2c_adapter *adapter)
+{
+	struct device *dev = sensor->sd.dev;
+	struct device_node *peer __free(device_node) =
+		of_parse_phandle(dev->of_node, "xunlong,shared-i2c-port", 0);
+	struct device_node *lens __free(device_node) = NULL;
+	struct i2c_board_info info = { .addr = 0x0c };
+	struct i2c_client *client;
+	u8 position[2];
+	struct i2c_msg probe = {
+		.addr = info.addr,
+		.flags = I2C_M_RD,
+		.len = sizeof(position),
+		.buf = position,
+	};
+
+	if (peer && of_device_is_available(peer))
+		return NULL;
+
+	if (sensor->variant == &ov13850) {
+		lens = of_get_child_by_name(dev->of_node, "lens-vm149c");
+		strscpy(info.type, "vm149c");
+	} else {
+		lens = of_get_child_by_name(dev->of_node, "lens-dw9714");
+		strscpy(info.type, "dw9714");
+	}
+	if (!lens || i2c_transfer(adapter, &probe, 1) != 1)
+		return NULL;
+
+	info.fwnode = of_fwnode_handle(lens);
+	client = i2c_new_client_device(adapter, &info);
+	if (IS_ERR(client)) {
+		dev_warn(dev, "could not register lens: %pe\n", client);
+		return NULL;
+	}
+	if (devm_add_action_or_reset(dev, ov1385x_release_client, client))
+		return NULL;
+
+	return no_free_ptr(lens);
+}
+
+static DEFINE_MUTEX(ov1385x_connector_lock);
+
+static int ov1385x_connector_probe(struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct device_node *bus __free(device_node) =
+		of_parse_phandle(dev->of_node, "i2c-parent", 0);
+	struct device_node *lens __free(device_node) = NULL;
+	struct i2c_adapter *adapter;
+	struct i2c_client *client;
+	struct ov1385x *sensor;
+	int ret;
+
+	if (!bus)
+		return -EINVAL;
+	adapter = of_get_i2c_adapter_by_node(bus);
+	if (!adapter)
+		return -EPROBE_DEFER;
+
+	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
+	if (!sensor) {
+		ret = -ENOMEM;
+		goto put_adapter;
+	}
+
+	v4l2_subdev_init(&sensor->sd, &ov1385x_ops);
+	sensor->sd.dev = dev;
+	platform_set_drvdata(pdev, &sensor->sd);
+	ret = ov1385x_get_resources(sensor);
+	if (ret)
+		goto put_adapter;
+
+	mutex_lock(&ov1385x_connector_lock);
+	ret = ov1385x_power_on(dev);
+	if (ret)
+		goto unlock;
+
+	client = ov1385x_detect(sensor, adapter);
+	if (!IS_ERR(client))
+		lens = ov1385x_connector_lens(sensor, adapter);
+	ov1385x_power_off(dev);
+	if (IS_ERR(client)) {
+		ret = dev_err_probe(dev, PTR_ERR(client), "no supported camera responded\n");
+		goto unlock;
+	}
+
+	v4l2_i2c_subdev_set_name(&sensor->sd, client, "ov1385x", NULL);
+	ret = ov1385x_register(sensor, true, lens);
+
+unlock:
+	mutex_unlock(&ov1385x_connector_lock);
+put_adapter:
+	i2c_put_adapter(adapter);
+	return ret;
+}
+
+static void ov1385x_connector_remove(struct platform_device *pdev)
+{
+	ov1385x_unregister(&pdev->dev);
 }
 
 static DEFINE_RUNTIME_DEV_PM_OPS(ov1385x_pm_ops, ov1385x_power_off, ov1385x_power_on, NULL);
@@ -1674,7 +1904,44 @@ static struct i2c_driver ov1385x_driver = {
 	.probe = ov1385x_probe,
 	.remove = ov1385x_remove,
 };
-module_i2c_driver(ov1385x_driver);
+static const struct of_device_id ov1385x_connector_match[] = {
+	{ .compatible = "xunlong,orangepi-5-camera-connector" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, ov1385x_connector_match);
+
+static struct platform_driver ov1385x_connector_driver = {
+	.driver = {
+		.name = "opi5-camera-connector",
+		.of_match_table = ov1385x_connector_match,
+		.pm = pm_ptr(&ov1385x_pm_ops),
+	},
+	.probe = ov1385x_connector_probe,
+	.remove = ov1385x_connector_remove,
+};
+
+static int __init ov1385x_init(void)
+{
+	int ret;
+
+	ret = i2c_add_driver(&ov1385x_driver);
+	if (ret)
+		return ret;
+
+	ret = platform_driver_register(&ov1385x_connector_driver);
+	if (ret)
+		i2c_del_driver(&ov1385x_driver);
+
+	return ret;
+}
+
+static void __exit ov1385x_exit(void)
+{
+	platform_driver_unregister(&ov1385x_connector_driver);
+	i2c_del_driver(&ov1385x_driver);
+}
+module_init(ov1385x_init);
+module_exit(ov1385x_exit);
 
 MODULE_DESCRIPTION("OmniVision OV13850/OV13855 image sensor driver");
 MODULE_LICENSE("GPL");

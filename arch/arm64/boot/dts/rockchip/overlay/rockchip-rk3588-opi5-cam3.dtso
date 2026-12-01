@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include "rk3588s-opi5-camera-isp.dtsi"
+
+&opi5_cam3 {
+	status = "okay";
+
+	port {
+		opi5_cam3_out: endpoint {
+			data-lanes = <1 2 3 4>;
+			link-frequencies = /bits/ 64 <300000000 540000000>;
+			remote-endpoint = <&opi5_cam3_in>;
+		};
+	};
+};
+
+&i2c2 {
+	status = "okay";
+};
+
+&csi1 {
+	status = "okay";
+};
+
+&mipidcphy1 {
+	status = "okay";
+};
+
+&csi1_in {
+	opi5_cam3_in: endpoint {
+		data-lanes = <1 2 3 4>;
+		remote-endpoint = <&opi5_cam3_out>;
+	};
+};
+
+&vicap {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mipim0_camera4_clk>;
+	status = "okay";
+};
+
+&vicap_mmu {
+	status = "okay";
+};
