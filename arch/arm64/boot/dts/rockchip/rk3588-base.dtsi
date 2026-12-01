@@ -52,6 +52,12 @@
 		spi4 = &spi4;
 	};
 
+	cpuinfo {
+		compatible = "rockchip,cpuinfo";
+		nvmem-cells = <&otp_id>;
+		nvmem-cell-names = "id";
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
