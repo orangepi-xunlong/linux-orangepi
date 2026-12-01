@@ -383,6 +383,9 @@ static void rkisp2_rawrd_buf_queue(struct vb2_buffer *vb)
 	spin_lock_irq(&chan->buf_lock);
 	if (chan->streaming && !chan->curr_buf) {
 		chan->curr_buf = buf;
+		/* An idle readback can take the parameters for its new input. */
+		if (chan->id == RKISP2_RAWRD0 && !chan->rkisp2->source)
+			rkisp2_params_isr(&chan->rkisp2->params);
 		rkisp2_rawrd_update_mi(chan, buf);
 	} else {
 		list_add_tail(&buf->queue, &chan->buf_queue);
@@ -454,6 +457,8 @@ static int rkisp2_rawrd_start_streaming(struct vb2_queue *queue,
 		list_del(&buf->queue);
 	}
 	chan->curr_buf = buf;
+	if (buf && chan->id == RKISP2_RAWRD0 && !rkisp2->source)
+		rkisp2_params_isr(&rkisp2->params);
 	rkisp2_rawrd_update_mi(chan, buf);
 	spin_unlock_irq(&chan->buf_lock);
 
