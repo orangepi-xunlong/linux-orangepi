@@ -556,31 +556,10 @@ static void rkisp2_params_crop(struct rkisp2_params *params,
 
 static void rkisp2_params_crop_init(struct rkisp2_params *params)
 {
-	struct rkisp2_device *rkisp2 = params->rkisp2;
+	struct rkisp2_params_crop crop = {};
 
-	/* Create an initial crop configuration to configure */
-	struct rkisp2_params_crop arg = {
-		.header.type = RKISP2_PARAMS_BLOCK_CROP,
-		.header.flags = 0,
-		.header.size = sizeof(struct rkisp2_params_crop),
-		.crop_en = RKISP2_ISP_CROP_ENABLE_MAIN | RKISP2_ISP_CROP_ENABLE_SELF,
-
-		.mp_crop.h_offs = 0,
-		.mp_crop.v_offs = 0,
-		.mp_crop.h_size = rkisp2->resizer_devs[0].source_size.width,
-		.mp_crop.v_size = rkisp2->resizer_devs[0].source_size.height,
-
-		.sp_crop.h_offs = 0,
-		.sp_crop.v_offs = 0,
-		.sp_crop.h_size = rkisp2->resizer_devs[1].source_size.width,
-		.sp_crop.v_size = rkisp2->resizer_devs[1].source_size.height
-	};
-
-	dev_dbg(rkisp2->dev,
-		"%s: set mp crop to %dx%d\n",
-		__func__, arg.mp_crop.h_size, arg.mp_crop.v_size);
-
-	__rkisp2_params_crop(params, &arg, V4L2_ISP_PARAMS_FL_BLOCK_ENABLE);
+	/* Scale the full ISP input until userspace programs an explicit crop. */
+	__rkisp2_params_crop(params, &crop, V4L2_ISP_PARAMS_FL_BLOCK_DISABLE);
 }
 
 static void rkisp2_params_ae_lite(struct rkisp2_params *params,
