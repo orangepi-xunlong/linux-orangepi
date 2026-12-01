@@ -49,6 +49,7 @@ struct ov1385x_mode {
 	unsigned int lines_per_frame;
 	unsigned int exposure;
 	struct ov1385x_sequence sequence;
+	struct ov1385x_sequence lane_setup;
 };
 
 struct ov1385x_variant {
@@ -1098,6 +1099,16 @@ static const struct cci_reg_sequence ov13855_2112x1568_2lane_regs[] = {
 	{ CCI_REG8(0x5408), 0x4a },
 };
 
+/*
+ * Use the full-resolution mode's four-lane link rate with the 2x2
+ * binning register sequence.  Keep the full sensor field of view.
+ */
+static const struct cci_reg_sequence ov13855_4lane_setup[] = {
+	{ CCI_REG8(0x3016), 0x72 },
+	{ CCI_REG8(0x0303), 0x00 },
+	{ CCI_REG8(0x4837), 0x0e },
+};
+
 static const struct ov1385x_mode ov13850_modes[] = {
 	{
 		.width = 2112,
@@ -1126,6 +1137,15 @@ static const struct ov1385x_mode ov13855_modes[] = {
 		.lines_per_frame = 0x0c8e,
 		.exposure = 0x0800,
 		.sequence = OV1385X_SEQUENCE(ov13855_4224x3136_30fps_regs),
+	}, {
+		.width = 2112,
+		.height = 1568,
+		.pixels_per_line = 0x0462 * 4,
+		/* Keep the minimum frame duration within a 30 fps request. */
+		.lines_per_frame = 0x0c88,
+		.exposure = 0x0600,
+		.sequence = OV1385X_SEQUENCE(ov13855_2112x1568_2lane_regs),
+		.lane_setup = OV1385X_SEQUENCE(ov13855_4lane_setup),
 	},
 };
 
@@ -1472,6 +1492,9 @@ static int ov1385x_enable_streams(struct v4l2_subdev *sd, struct v4l2_subdev_sta
 
 	cci_multi_reg_write(sensor->regmap, sensor->setup->regs, sensor->setup->num_regs, &ret);
 	cci_multi_reg_write(sensor->regmap, mode->regs, mode->num_regs, &ret);
+	if (sensor->mode->lane_setup.num_regs)
+		cci_multi_reg_write(sensor->regmap, sensor->mode->lane_setup.regs,
+				    sensor->mode->lane_setup.num_regs, &ret);
 	if (!ret)
 		ret = __v4l2_ctrl_handler_setup(&sensor->controls);
 	cci_write(sensor->regmap, OV1385X_REG_MODE, 1, &ret);
