@@ -290,6 +290,11 @@ struct hantro_av1_frame_ref {
 	struct vb2_v4l2_buffer *vb2_ref;
 };
 
+struct hantro_av1_entropy {
+	struct av1cdfs cdf;
+	struct mvcdfs intrabc;
+};
+
 /**
  * struct hantro_av1_dec_hw_ctx
  * @db_data_col:	db tile col data buffer
@@ -308,12 +313,8 @@ struct hantro_av1_frame_ref {
  * @frame_refs:		reference frames info slots
  * @ref_frame_sign_bias: array of sign bias
  * @num_tile_cols_allocated: number of allocated tiles
- * @cdfs:		current probabilities structure
- * @cdfs_ndvc:		current mv probabilities structure
- * @default_cdfs:	default probabilities structure
- * @default_cdfs_ndvc:	default mv probabilties structure
- * @cdfs_last:		stored probabilities structures
- * @cdfs_last_ndvc:	stored mv probabilities structures
+ * @default_entropy: initial entropy context for independent frames
+ * @frame_entropy: entropy contexts indexed like frame_refs
  * @current_frame_index: index of the current in frame_refs array
  */
 struct hantro_av1_dec_hw_ctx {
@@ -333,12 +334,8 @@ struct hantro_av1_dec_hw_ctx {
 	struct hantro_av1_frame_ref frame_refs[AV1_MAX_FRAME_BUF_COUNT];
 	u32 ref_frame_sign_bias[V4L2_AV1_TOTAL_REFS_PER_FRAME];
 	unsigned int num_tile_cols_allocated;
-	struct av1cdfs *cdfs;
-	struct mvcdfs  *cdfs_ndvc;
-	struct av1cdfs default_cdfs;
-	struct mvcdfs  default_cdfs_ndvc;
-	struct av1cdfs cdfs_last[NUM_REF_FRAMES];
-	struct mvcdfs  cdfs_last_ndvc[NUM_REF_FRAMES];
+	struct hantro_av1_entropy default_entropy;
+	struct hantro_av1_entropy *frame_entropy;
 	int current_frame_index;
 };
 /**

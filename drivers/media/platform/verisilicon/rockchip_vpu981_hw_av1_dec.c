@@ -5,6 +5,7 @@
  * Author: Benjamin Gaignard <benjamin.gaignard@collabora.com>
  */
 
+#include <linux/slab.h>
 #include <media/v4l2-mem2mem.h>
 #include "hantro.h"
 #include "hantro_v4l2.h"
@@ -330,6 +331,9 @@ void rockchip_vpu981_av1_dec_exit(struct hantro_ctx *ctx)
 	struct hantro_dev *vpu = ctx->dev;
 	struct hantro_av1_dec_hw_ctx *av1_dec = &ctx->av1_dec;
 
+	kvfree(av1_dec->frame_entropy);
+	av1_dec->frame_entropy = NULL;
+
 	if (av1_dec->global_model.cpu)
 		dma_free_coherent(vpu->dev, av1_dec->global_model.size,
 				  av1_dec->global_model.cpu,
@@ -427,10 +431,8 @@ int rockchip_vpu981_av1_dec_init(struct hantro_ctx *ctx)
 	}
 
 	av1_dec->prob_tbl_out.size = ALIGN(sizeof(struct av1cdfs), 2048);
-	av1_dec->cdfs = &av1_dec->default_cdfs;
-	av1_dec->cdfs_ndvc = &av1_dec->default_cdfs_ndvc;
-
-	rockchip_av1_set_default_cdfs(av1_dec->cdfs, av1_dec->cdfs_ndvc);
+	rockchip_av1_set_default_cdfs(&av1_dec->default_entropy.cdf,
+				     &av1_dec->default_entropy.intrabc);
 
 	av1_dec->tile_buf.cpu = dma_alloc_coherent(vpu->dev,
 						   AV1_TILE_SIZE,
@@ -442,8 +444,14 @@ int rockchip_vpu981_av1_dec_init(struct hantro_ctx *ctx)
 	}
 
 	av1_dec->tile_buf.size = AV1_TILE_SIZE;
+	av1_dec->frame_entropy = kvcalloc(AV1_MAX_FRAME_BUF_COUNT,
+					 sizeof(*av1_dec->frame_entropy), GFP_KERNEL);
+	if (!av1_dec->frame_entropy) {
+		rockchip_vpu981_av1_dec_exit(ctx);
+		return -ENOMEM;
+	}
 
-	return ret;
+	return 0;
 
 tile_buf_cpu_err:
 	dma_free_coherent(vpu->dev, av1_dec->prob_tbl_out.size,
@@ -1209,74 +1217,55 @@ static void rockchip_vpu981_av1_dec_set_loopfilter(struct hantro_ctx *ctx)
 	hantro_write_addr(vpu, AV1_DB_CTRL_COL, av1_dec->db_ctrl_col.dma);
 }
 
-static void rockchip_vpu981_av1_dec_update_prob(struct hantro_ctx *ctx)
+void rockchip_vpu981_av1_dec_done(struct hantro_ctx *ctx)
 {
 	struct hantro_av1_dec_hw_ctx *av1_dec = &ctx->av1_dec;
-	struct hantro_av1_dec_ctrls *ctrls = &av1_dec->ctrls;
-	const struct v4l2_ctrl_av1_frame *frame = ctrls->frame;
-	bool frame_is_intra = IS_INTRA(frame->frame_type);
-	struct av1cdfs *out_cdfs = (struct av1cdfs *)av1_dec->prob_tbl_out.cpu;
-	int i;
+	const struct v4l2_ctrl_av1_frame *frame = av1_dec->ctrls.frame;
+	struct hantro_av1_entropy *entropy = &av1_dec->frame_entropy[av1_dec->current_frame_index];
+	const struct av1cdfs *out = av1_dec->prob_tbl_out.cpu;
 
 	if (frame->flags & V4L2_AV1_FRAME_FLAG_DISABLE_FRAME_END_UPDATE_CDF)
 		return;
 
-	for (i = 0; i < NUM_REF_FRAMES; i++) {
-		if (frame->refresh_frame_flags & BIT(i)) {
-			struct mvcdfs stored_mv_cdf;
+	if (IS_INTRA(frame->frame_type)) {
+		struct mvcdfs inter_mv = entropy->cdf.mv_cdf;
 
-			rockchip_av1_get_cdfs(ctx, i);
-			stored_mv_cdf = av1_dec->cdfs->mv_cdf;
-			*av1_dec->cdfs = *out_cdfs;
-			if (frame_is_intra) {
-				av1_dec->cdfs->mv_cdf = stored_mv_cdf;
-				*av1_dec->cdfs_ndvc = out_cdfs->mv_cdf;
-			}
-			rockchip_av1_store_cdfs(ctx,
-						frame->refresh_frame_flags);
-			break;
-		}
+		entropy->cdf = *out;
+		entropy->cdf.mv_cdf = inter_mv;
+		entropy->intrabc = out->mv_cdf;
+	} else {
+		entropy->cdf = *out;
 	}
-}
-
-void rockchip_vpu981_av1_dec_done(struct hantro_ctx *ctx)
-{
-	rockchip_vpu981_av1_dec_update_prob(ctx);
 }
 
 static void rockchip_vpu981_av1_dec_set_prob(struct hantro_ctx *ctx)
 {
 	struct hantro_av1_dec_hw_ctx *av1_dec = &ctx->av1_dec;
-	struct hantro_av1_dec_ctrls *ctrls = &av1_dec->ctrls;
-	const struct v4l2_ctrl_av1_frame *frame = ctrls->frame;
-	const struct v4l2_av1_quantization *quantization = &frame->quantization;
-	struct hantro_dev *vpu = ctx->dev;
-	bool error_resilient_mode =
-	    !!(frame->flags & V4L2_AV1_FRAME_FLAG_ERROR_RESILIENT_MODE);
-	bool frame_is_intra = IS_INTRA(frame->frame_type);
+	const struct v4l2_ctrl_av1_frame *frame = av1_dec->ctrls.frame;
+	struct hantro_av1_entropy *entropy = &av1_dec->frame_entropy[av1_dec->current_frame_index];
+	struct av1cdfs *input = av1_dec->prob_tbl.cpu;
+	bool intra = IS_INTRA(frame->frame_type);
+	int ref = AV1_INVALID_IDX;
 
-	if (error_resilient_mode || frame_is_intra ||
-	    frame->primary_ref_frame == AV1_PRIMARY_REF_NONE) {
-		av1_dec->cdfs = &av1_dec->default_cdfs;
-		av1_dec->cdfs_ndvc = &av1_dec->default_cdfs_ndvc;
-		rockchip_av1_default_coeff_probs(quantization->base_q_idx,
-						 av1_dec->cdfs);
+	/* The request names the primary reference by its capture timestamp.
+	 * Keep its CDF with that frame, just like segmentation and motion data. */
+	if (!intra && !(frame->flags & V4L2_AV1_FRAME_FLAG_ERROR_RESILIENT_MODE) &&
+	    frame->primary_ref_frame < V4L2_AV1_REFS_PER_FRAME)
+		ref = rockchip_vpu981_get_frame_index(ctx, frame->primary_ref_frame);
+	if (ref == AV1_INVALID_IDX) {
+		*entropy = av1_dec->default_entropy;
+		rockchip_av1_default_coeff_probs(frame->quantization.base_q_idx,
+						 &entropy->cdf);
 	} else {
-		rockchip_av1_get_cdfs(ctx, frame->ref_frame_idx[frame->primary_ref_frame]);
-	}
-	rockchip_av1_store_cdfs(ctx, frame->refresh_frame_flags);
-
-	memcpy(av1_dec->prob_tbl.cpu, av1_dec->cdfs, sizeof(struct av1cdfs));
-
-	if (frame_is_intra) {
-		int mv_offset = offsetof(struct av1cdfs, mv_cdf);
-		/* Overwrite MV context area with intrabc MV context */
-		memcpy(av1_dec->prob_tbl.cpu + mv_offset, av1_dec->cdfs_ndvc,
-		       sizeof(struct mvcdfs));
+		*entropy = av1_dec->frame_entropy[ref];
 	}
 
-	hantro_write_addr(vpu, AV1_PROP_TABLE_OUT, av1_dec->prob_tbl_out.dma);
-	hantro_write_addr(vpu, AV1_PROP_TABLE, av1_dec->prob_tbl.dma);
+	*input = entropy->cdf;
+	if (intra)
+		input->mv_cdf = entropy->intrabc;
+
+	hantro_write_addr(ctx->dev, AV1_PROP_TABLE_OUT, av1_dec->prob_tbl_out.dma);
+	hantro_write_addr(ctx->dev, AV1_PROP_TABLE, av1_dec->prob_tbl.dma);
 }
 
 static void
@@ -2226,7 +2215,10 @@ int rockchip_vpu981_av1_dec_run(struct hantro_ctx *ctx)
 	}
 
 	rockchip_vpu981_av1_dec_clean_refs(ctx);
-	rockchip_vpu981_av1_dec_frame_ref(ctx, vb2_src->vb2_buf.timestamp);
+	if (rockchip_vpu981_av1_dec_frame_ref(ctx, vb2_src->vb2_buf.timestamp) == AV1_INVALID_IDX) {
+		ret = -EINVAL;
+		goto prepare_error;
+	}
 
 	rockchip_vpu981_av1_dec_set_parameters(ctx);
 	rockchip_vpu981_av1_dec_set_global_model(ctx);
