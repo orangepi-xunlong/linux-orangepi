@@ -106,6 +106,13 @@ err:
 
 static void rkcif_unregister(struct rkcif_device *rkcif)
 {
+	for (unsigned int i = 0; i < ARRAY_SIZE(rkcif->interfaces); i++) {
+		struct rkcif_interface *interface = &rkcif->interfaces[i];
+
+		if (interface->status == RKCIF_IF_ACTIVE)
+			v4l2_async_nf_unregister(&interface->notifier);
+	}
+
 	rkcif_mipi_unregister(rkcif);
 	rkcif_dvp_unregister(rkcif);
 }
@@ -114,33 +121,25 @@ static int rkcif_notifier_bound(struct v4l2_async_notifier *notifier,
 				struct v4l2_subdev *sd,
 				struct v4l2_async_connection *asd)
 {
-	struct rkcif_device *rkcif =
-		container_of(notifier, struct rkcif_device, notifier);
-	struct rkcif_remote *remote =
-		container_of(asd, struct rkcif_remote, async_conn);
-	struct media_pad *sink_pad =
-		&remote->interface->pads[RKCIF_IF_PAD_SINK];
+	struct rkcif_interface *interface =
+		container_of(notifier, struct rkcif_interface, notifier);
+	struct media_pad *sink_pad = &interface->pads[RKCIF_IF_PAD_SINK];
 	int ret;
 
 	ret = v4l2_create_fwnode_links_to_pad(sd, sink_pad,
 					      MEDIA_LNK_FL_ENABLED);
 	if (ret) {
-		dev_err(rkcif->dev, "failed to link source pad of %s\n",
+		dev_err(interface->rkcif->dev, "failed to link source pad of %s\n",
 			sd->name);
 		return ret;
 	}
-
-	remote->sd = sd;
 
 	return 0;
 }
 
 static int rkcif_notifier_complete(struct v4l2_async_notifier *notifier)
 {
-	struct rkcif_device *rkcif =
-		container_of(notifier, struct rkcif_device, notifier);
-
-	return v4l2_device_register_subdev_nodes(&rkcif->v4l2_dev);
+	return v4l2_device_register_subdev_nodes(notifier->v4l2_dev);
 }
 
 static const struct v4l2_async_notifier_operations rkcif_notifier_ops = {
@@ -235,25 +234,29 @@ static int rkcif_probe(struct platform_device *pdev)
 		goto err_v4l2_dev_unregister;
 	}
 
-	v4l2_async_nf_init(&rkcif->notifier, &rkcif->v4l2_dev);
-	rkcif->notifier.ops = &rkcif_notifier_ops;
-
 	ret = rkcif_register(rkcif);
 	if (ret) {
 		dev_err(dev, "failed to register media entities: %d\n", ret);
-		goto err_notifier_cleanup;
+		goto err_media_dev_unregister;
 	}
 
-	ret = v4l2_async_nf_register(&rkcif->notifier);
-	if (ret)
-		goto err_rkcif_unregister;
+	/* An empty connector on another input must not hold up a ready route. */
+	for (unsigned int i = 0; i < ARRAY_SIZE(rkcif->interfaces); i++) {
+		struct rkcif_interface *interface = &rkcif->interfaces[i];
+
+		if (interface->status != RKCIF_IF_ACTIVE)
+			continue;
+		interface->notifier.ops = &rkcif_notifier_ops;
+		ret = v4l2_async_nf_register(&interface->notifier);
+		if (ret)
+			goto err_rkcif_unregister;
+	}
 
 	return 0;
 
 err_rkcif_unregister:
 	rkcif_unregister(rkcif);
-err_notifier_cleanup:
-	v4l2_async_nf_cleanup(&rkcif->notifier);
+err_media_dev_unregister:
 	media_device_unregister(&rkcif->media_dev);
 err_v4l2_dev_unregister:
 	v4l2_device_unregister(&rkcif->v4l2_dev);
@@ -267,9 +270,7 @@ static void rkcif_remove(struct platform_device *pdev)
 {
 	struct rkcif_device *rkcif = platform_get_drvdata(pdev);
 
-	v4l2_async_nf_unregister(&rkcif->notifier);
 	rkcif_unregister(rkcif);
-	v4l2_async_nf_cleanup(&rkcif->notifier);
 	media_device_unregister(&rkcif->media_dev);
 	v4l2_device_unregister(&rkcif->v4l2_dev);
 	media_device_cleanup(&rkcif->media_dev);

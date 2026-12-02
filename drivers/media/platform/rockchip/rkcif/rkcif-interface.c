@@ -307,8 +307,7 @@ static const struct v4l2_subdev_internal_ops rkcif_interface_internal_ops = {
 static int rkcif_interface_add(struct rkcif_interface *interface)
 {
 	struct rkcif_device *rkcif = interface->rkcif;
-	struct rkcif_remote *remote;
-	struct v4l2_async_notifier *ntf = &rkcif->notifier;
+	struct v4l2_async_connection *asc;
 	struct v4l2_fwnode_endpoint *vep = &interface->vep;
 	struct device *dev = rkcif->dev;
 	struct fwnode_handle *ep;
@@ -338,14 +337,15 @@ static int rkcif_interface_add(struct rkcif_interface *interface)
 		interface->dvp.dvp_clk_delay = dvp_clk_delay;
 	}
 
-	remote = v4l2_async_nf_add_fwnode_remote(ntf, ep, struct rkcif_remote);
-	if (IS_ERR(remote)) {
-		ret = PTR_ERR(remote);
+	v4l2_async_nf_init(&interface->notifier, &rkcif->v4l2_dev);
+	asc = v4l2_async_nf_add_fwnode_remote(&interface->notifier, ep,
+					      struct v4l2_async_connection);
+	if (IS_ERR(asc)) {
+		ret = PTR_ERR(asc);
+		v4l2_async_nf_cleanup(&interface->notifier);
 		goto complete;
 	}
 
-	remote->interface = interface;
-	interface->remote = remote;
 	interface->status = RKCIF_IF_ACTIVE;
 	ret = 0;
 
@@ -418,6 +418,7 @@ void rkcif_interface_unregister(struct rkcif_interface *interface)
 	if (interface->status != RKCIF_IF_ACTIVE)
 		return;
 
+	v4l2_async_nf_cleanup(&interface->notifier);
 	v4l2_device_unregister_subdev(sd);
 	v4l2_subdev_cleanup(sd);
 	media_entity_cleanup(&sd->entity);

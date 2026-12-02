@@ -132,13 +132,6 @@ struct rkcif_output_fmt {
 
 struct rkcif_interface;
 
-struct rkcif_remote {
-	struct v4l2_async_connection async_conn;
-	struct v4l2_subdev *sd;
-
-	struct rkcif_interface *interface;
-};
-
 struct rkcif_stream {
 	enum rkcif_id_index id;
 	struct rkcif_device *rkcif;
@@ -184,7 +177,7 @@ struct rkcif_interface {
 	enum rkcif_interface_status status;
 	enum rkcif_interface_index index;
 	struct rkcif_device *rkcif;
-	struct rkcif_remote *remote;
+	struct v4l2_async_notifier notifier;
 	struct rkcif_stream streams[RKCIF_ID_MAX];
 	unsigned int streams_num;
 	const struct rkcif_input_fmt *in_fmts;
@@ -247,7 +240,6 @@ struct rkcif_device {
 
 	struct media_device media_dev;
 	struct v4l2_device v4l2_dev;
-	struct v4l2_async_notifier notifier;
 };
 
 #endif
