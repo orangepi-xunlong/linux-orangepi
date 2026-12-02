@@ -1,0 +1,15 @@
+/dts-v1/;
+/plugin/;
+
+/* The board must route this combo PHY to a SATA-capable connector. */
+&pcie2x1l0 {
+	status = "disabled";
+};
+
+&combphy1_ps {
+	status = "okay";
+};
+
+&sata1 {
+	status = "okay";
+};

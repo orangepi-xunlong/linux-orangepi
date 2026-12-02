@@ -366,6 +366,14 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-tiger-haikou-haikou-video-demo.dtb
 rk3588-tiger-haikou-haikou-video-demo-dtbs := rk3588-tiger-haikou.dtb \
 	rk3588-tiger-haikou-video-demo.dtbo
 
+# U-Boot applies the optional Orange Pi RK3588 overlays at boot.
+DTC_FLAGS_rk3588-orangepi-5-max += -@
+DTC_FLAGS_rk3588-orangepi-5-plus += -@
+DTC_FLAGS_rk3588-orangepi-5-ultra += -@
+DTC_FLAGS_rk3588s-orangepi-5b += -@
+DTC_FLAGS_rk3588s-orangepi-5-pro += -@
+DTC_FLAGS_rk3588s-orangepi-cm5-base += -@
+
 subdir-y += overlay
 DTC_FLAGS_rk3576-orangepi-zero-3w-pro += -@
 

@@ -1,0 +1,15 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-5-pro";
+};
+
+&sfc {
+	status = "okay";
+};
+
+/* The SPI flash and eMMC share the pin bus on Orange Pi 5 Pro. */
+&sdhci {
+	status = "disabled";
+};

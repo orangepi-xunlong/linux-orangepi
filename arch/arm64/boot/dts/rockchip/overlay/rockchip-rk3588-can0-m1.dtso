@@ -1,0 +1,18 @@
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/rockchip,rk3588-cru.h>
+
+/* CAN0 M1 shares GPIO4_D4/D5 with the SD card bus on the Orange Pi 5 series. */
+/ {
+	fragment@0 {
+		target = <&can0>;
+
+		__overlay__ {
+			assigned-clocks = <&cru CLK_CAN0>;
+			assigned-clock-rates = <300000000>;
+			status = "okay";
+			pinctrl-0 = <&can0m1_pins>;
+		};
+	};
+};

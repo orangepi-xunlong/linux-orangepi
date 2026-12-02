@@ -1,0 +1,14 @@
+/dts-v1/;
+/plugin/;
+
+/* Orange Pi 5 Max and 5 Ultra use UART7 M0 for onboard Bluetooth. */
+/ {
+	fragment@0 {
+		target = <&uart7>;
+
+		__overlay__ {
+			status = "okay";
+			pinctrl-0 = <&uart7m2_xfer>;
+		};
+	};
+};
