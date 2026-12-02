@@ -26,17 +26,12 @@
 	};
 
 	dp0-sound {
-		compatible = "simple-audio-card";
-		simple-audio-card,name = "rockchip,dp0";
-		simple-audio-card,mclk-fs = <512>;
-
-		simple-audio-card,cpu {
-			sound-dai = <&spdif_tx2>;
-		};
-
-		simple-audio-card,codec {
-			sound-dai = <&dp0 1>;
-		};
+		compatible = "rockchip,hdmi";
+		rockchip,card-name = "rockchip-dp0";
+		rockchip,cpu = <&spdif_tx2>;
+		rockchip,codec = <&dp0 1>;
+		rockchip,mclk-fs = <512>;
+		rockchip,jack-det;
 	};
 
 	vcc3v3_pcie20: regulator-vcc3v3-pcie20 {
@@ -59,6 +54,23 @@
 &es8388 {
 	clock-names = "mclk";
 	everest,mic-lrck-same;
+};
+
+&hdmi0_sound {
+	/delete-property/ simple-audio-card,format;
+	/delete-property/ simple-audio-card,mclk-fs;
+	/delete-property/ simple-audio-card,name;
+
+	compatible = "rockchip,hdmi";
+	rockchip,card-name = "hdmi0";
+	rockchip,cpu = <&i2s5_8ch>;
+	rockchip,codec = <&hdmi0>;
+	rockchip,format = "i2s";
+	rockchip,mclk-fs = <128>;
+	rockchip,jack-det;
+
+	/delete-node/ simple-audio-card,codec;
+	/delete-node/ simple-audio-card,cpu;
 };
 
 &opi5_status_led {
