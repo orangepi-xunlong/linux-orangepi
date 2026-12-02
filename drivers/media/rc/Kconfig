@@ -349,6 +349,14 @@ config IR_ROCKCHIP_PWM
 	   To compile this driver as a module, choose M here. The module
 	   will be called rockchip-pwm-ir.
 
+config IR_ROCKCHIP_PWM_V3
+	tristate "Rockchip RK3588 PWM infrared receiver"
+	depends on OF && COMMON_CLK
+	depends on ARCH_ROCKCHIP || COMPILE_TEST
+	help
+	  Receive infrared signals on the capture input of channel 3 of an
+	  RK3588 PWM block. Pulse and space timings are decoded by rc-core.
+
 config IR_SERIAL
 	tristate "Homebrew Serial Port Receiver"
 	depends on HAS_IOPORT

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/rockchip,rk3588-pwm-ir.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Rockchip RK3588 PWM infrared receiver
+
+maintainers:
+  - baiywt <baiywt_gj@163.com>
+
+description:
+  Channel 3 of each RK3588 PWM bank can capture the pulse and space widths
+  of a demodulated active-low infrared signal.
+
+allOf:
+  - $ref: rc.yaml#
+
+properties:
+  compatible:
+    const: rockchip,rk3588-pwm-ir
+
+  reg:
+    maxItems: 1
+    description: Channel 3 registers followed by the bank interrupt status and enable registers.
+
+  interrupts:
+    maxItems: 1
+    description: PWM capture interrupt.
+
+  clocks:
+    maxItems: 2
+
+  clock-names:
+    items:
+      - const: pwm
+      - const: pclk
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+
+unevaluatedProperties: false

@@ -51,13 +51,6 @@
 		};
 	};
 
-	ir-receiver {
-		compatible = "gpio-ir-receiver";
-		gpios = <&gpio4 RK_PB3 GPIO_ACTIVE_LOW>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&ir_receiver_pin>;
-	};
-
 	rfkill {
 		compatible = "rfkill-gpio";
 		label = "rfkill-pcie-wlan";
@@ -367,12 +360,6 @@
 		};
 	};
 
-	ir-receiver {
-		ir_receiver_pin: ir-receiver-pin {
-			rockchip,pins = <4 RK_PB3 RK_FUNC_GPIO &pcfg_pull_none>;
-		};
-	};
-
 	sound {
 		hp_detect: hp-detect {
 			rockchip,pins = <1 RK_PD3 RK_FUNC_GPIO &pcfg_pull_none>;
@@ -405,6 +392,16 @@
 &pwm3 {
 	pinctrl-0 = <&pwm3m1_pins>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&pwm15 {
+	compatible = "rockchip,rk3588-pwm-ir";
+	reg = <0x0 0xfebf0030 0x0 0x18>;
+	interrupts = <GIC_SPI 350 IRQ_TYPE_LEVEL_HIGH 0>;
+	pinctrl-0 = <&pwm15m1_pins>;
+	linux,rc-map-name = "rc-orangepi";
+	/delete-property/ #pwm-cells;
 	status = "okay";
 };
 
