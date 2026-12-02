@@ -155,13 +155,18 @@ rocket_ioctl_get_param(struct drm_device *dev, void *data, struct drm_file *file
 	struct rocket_device *rdev = to_rocket_device(dev);
 	struct drm_rocket_get_param *args = data;
 	const struct rocket_soc_data *soc;
+	struct rocket_core *core;
 
 	if (args->reserved != 0) {
 		drm_dbg(dev, "Reserved field in drm_rocket_get_param struct should be 0.\n");
 		return -EINVAL;
 	}
 
-	soc = READ_ONCE(rdev->cores[0].soc);
+	core = rocket_first_live_core(rdev);
+	if (!core)
+		return -ENODEV;
+
+	soc = READ_ONCE(core->soc);
 	if (!soc)
 		return -ENODEV;
 
@@ -286,7 +291,7 @@ static int rocket_probe(struct platform_device *pdev)
 	 * them resumed, and a core that had not probed yet would come up later
 	 * underneath a raised clock.
 	 */
-	if (rdev->num_cores == rdev->max_cores) {
+	if (soc->has_npu_devfreq && rdev->num_cores == rdev->max_cores) {
 		ret = rocket_devfreq_init(rdev);
 		if (ret) {
 			rocket_core_fini(&rdev->cores[core]);
@@ -336,6 +341,7 @@ static const struct rocket_soc_data rk3588_soc_data = {
 	.num_clks = 4,
 	.num_resets = 2,
 	.task_con_16bit = false,
+	.has_npu_devfreq = true,
 	.hw_version = DRM_ROCKET_HW_RK3588,
 };
 

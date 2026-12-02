@@ -45,7 +45,7 @@ int rocket_core_init(struct rocket_core *core)
 	 * hardcoding a rate keeps this working on a SoC whose devicetree does
 	 * not pin the clock with assigned-clock-rates.
 	 */
-	if (!core->rdev->npu_boot_rate)
+	if (core->soc->has_npu_devfreq && !core->rdev->npu_boot_rate)
 		core->rdev->npu_boot_rate = clk_get_rate(core->clks[2].clk);
 
 	core->pc_iomem = devm_platform_ioremap_resource_byname(pdev, "pc");
