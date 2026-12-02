@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/rockchip,rk3588-cru.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+
+&{/} {
+	camera-connector-1 {
+		compatible = "xunlong,orangepi-5-plus-camera-connector",
+			     "xunlong,orangepi-5-camera-connector";
+		i2c-parent = <&i2c3>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&mipim1_camera3_clk>;
+		clocks = <&cru CLK_MIPI_CAMARAOUT_M3>;
+		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M3>;
+		assigned-clock-rates = <24000000>;
+		vdd-supply = <&vcc_3v3_s0>;
+		reset-gpios = <&gpio1 RK_PC4 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
+
+		lens-dw9714 {
+			compatible = "dongwoon,dw9714";
+			vcc-supply = <&vcc_3v3_s0>;
+		};
+
+		lens-vm149c {
+			compatible = "silicon-touch,vm149c";
+			vcc-supply = <&vcc_3v3_s0>;
+		};
+
+		port {
+			opi5plus_cam1_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <300000000 540000000>;
+				remote-endpoint = <&opi5plus_cam1_in>;
+			};
+		};
+	};
+};
+
+&i2c3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3m0_xfer>;
+	status = "okay";
+};
+
+&csi_dphy0 {
+	status = "okay";
+};
+
+&csi2 {
+	status = "okay";
+};
+
+&csi2_in {
+	opi5plus_cam1_in: endpoint {
+		data-lanes = <1 2 3 4>;
+		remote-endpoint = <&opi5plus_cam1_out>;
+	};
+};
+
+&vicap {
+	status = "okay";
+};
+
+&vicap_mmu {
+	status = "okay";
+};
+
+&isp0 {
+	status = "okay";
+};
+
+&isp0_mmu {
+	status = "okay";
+};

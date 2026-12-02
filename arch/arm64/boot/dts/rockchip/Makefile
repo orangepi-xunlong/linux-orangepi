@@ -246,6 +246,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c5.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5-cam1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5-cam2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5-cam3.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5plus-cam1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pwm.dtbo
