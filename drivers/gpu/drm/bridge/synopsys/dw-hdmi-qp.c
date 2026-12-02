@@ -882,6 +882,9 @@ static void dw_hdmi_qp_bridge_atomic_enable(struct drm_bridge *bridge,
 		ret = drm_connector_hdmi_enable_frl(connector, conn_state);
 		if (ret)
 			dev_warn(hdmi->dev, "Failed to enable FRL: %d\n", ret);
+	} else {
+		/* TMDS has no link-training callback to restart video after disable. */
+		dw_hdmi_qp_tx_enable(hdmi);
 	}
 }
 
