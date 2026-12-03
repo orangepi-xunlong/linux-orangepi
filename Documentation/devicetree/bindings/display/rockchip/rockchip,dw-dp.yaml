@@ -60,6 +60,10 @@ properties:
   phys:
     maxItems: 1
 
+  hpd-gpios:
+    maxItems: 1
+    description: GPIO receiving hot-plug detection from an onboard DP sink.
+
   ports:
     $ref: /schemas/graph.yaml#/properties/ports
 

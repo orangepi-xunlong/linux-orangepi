@@ -7,9 +7,12 @@
  */
 
 #include <linux/component.h>
+#include <linux/gpio/consumer.h>
 #include <linux/hw_bitfield.h>
+#include <linux/interrupt.h>
 #include <linux/media-bus-format.h>
 #include <linux/mfd/syscon.h>
+#include <linux/mutex.h>
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
@@ -45,26 +48,52 @@ struct rockchip_dw_dp {
 	struct device *dev;
 	const struct rockchip_dw_dp_plat_data *pdata;
 	struct regmap *vo_grf;
+	struct gpio_desc *hpd_gpio;
 	struct rockchip_encoder *encoder;
+	/* Serialize GPIO sampling and GRF writes across IRQ and PM callbacks. */
+	struct mutex hpd_lock;
 	int id;
 };
+
+static void dw_dp_rockchip_hpd_sw_cfg(void *data, bool hpd)
+{
+	struct rockchip_dw_dp *dp = data;
+	u32 hpd_reg = dp->pdata->hpd_reg[dp->id];
+	int value;
+
+	guard(mutex)(&dp->hpd_lock);
+
+	if (dp->hpd_gpio) {
+		value = gpiod_get_value_cansleep(dp->hpd_gpio);
+		if (value < 0)
+			return;
+		hpd = value;
+	}
+
+	regmap_write(dp->vo_grf, hpd_reg,
+		     FIELD_PREP_WM16(ROCKCHIP_VO_GRF_DP_SINK_HPD_CFG, hpd));
+}
 
 static void dw_dp_rockchip_hpd_sw_sel(void *data, bool force_hpd_from_sw)
 {
 	struct rockchip_dw_dp *dp = data;
 	u32 hpd_reg = dp->pdata->hpd_reg[dp->id];
 
+	if (dp->hpd_gpio) {
+		/* Latch the sink state before selecting the GRF HPD input. */
+		dw_dp_rockchip_hpd_sw_cfg(dp, false);
+		force_hpd_from_sw = true;
+	}
+
 	regmap_write(dp->vo_grf, hpd_reg,
 		     FIELD_PREP_WM16(ROCKCHIP_VO_GRF_DP_SINK_HPD_SEL, force_hpd_from_sw));
 }
 
-static void dw_dp_rockchip_hpd_sw_cfg(void *data, bool hpd)
+static irqreturn_t dw_dp_rockchip_hpd_irq(int irq, void *data)
 {
-	struct rockchip_dw_dp *dp = data;
-	u32 hpd_reg = dp->pdata->hpd_reg[dp->id];
+	dw_dp_rockchip_hpd_sw_cfg(data, false);
 
-	regmap_write(dp->vo_grf, hpd_reg,
-		     FIELD_PREP_WM16(ROCKCHIP_VO_GRF_DP_SINK_HPD_CFG, hpd));
+	return IRQ_HANDLED;
 }
 
 static int dw_dp_encoder_atomic_check(struct drm_encoder *encoder,
@@ -230,6 +259,12 @@ static int dw_dp_rockchip_probe(struct platform_device *pdev)
 	if (IS_ERR(dp->vo_grf))
 		return PTR_ERR(dp->vo_grf);
 
+	mutex_init(&dp->hpd_lock);
+	dp->hpd_gpio = devm_gpiod_get_optional(dev, "hpd", GPIOD_IN);
+	if (IS_ERR(dp->hpd_gpio))
+		return dev_err_probe(dev, PTR_ERR(dp->hpd_gpio),
+				     "failed to get HPD GPIO\n");
+
 	plat_data->autosuspend_delay = 500;
 	plat_data->max_link_rate = plat_data_const->max_link_rate;
 	plat_data->pixel_mode = plat_data_const->pixel_mode;
@@ -244,6 +279,20 @@ static int dw_dp_rockchip_probe(struct platform_device *pdev)
 	ret = dw_dp_probe(dp->base);
 	if (ret)
 		return ret;
+
+	if (dp->hpd_gpio) {
+		int irq = gpiod_to_irq(dp->hpd_gpio);
+
+		if (irq < 0)
+			return dev_err_probe(dev, irq, "failed to get HPD IRQ\n");
+
+		ret = devm_request_threaded_irq(dev, irq, NULL,
+						dw_dp_rockchip_hpd_irq,
+						IRQF_ONESHOT | IRQF_TRIGGER_RISING |
+						IRQF_TRIGGER_FALLING, dev_name(dev), dp);
+		if (ret)
+			return dev_err_probe(dev, ret, "failed to request HPD IRQ\n");
+	}
 
 	return component_add(&pdev->dev, &dw_dp_rockchip_component_ops);
 }
