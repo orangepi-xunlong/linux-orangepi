@@ -21,14 +21,13 @@ config VIDEO_SYNOPSYS_HDMIRX_LOAD_DEFAULT_EDID
 	depends on VIDEO_SYNOPSYS_HDMIRX
 	help
 	  Preload default EDID (Extended Display Identification Data)
-	  branded by Linux Foundation that exposes display modes up
-	  to 4k@30Hz, which have best compatibility with HDMI transmitters.
+	  branded by Linux Foundation with a preferred timing of
+	  3840x2160 at 60 Hz.
 
 	  Enabling this option is recommended for a non-production use-cases.
 	  It will make driver usable out-of-the-box.
 
-	  For a higher display modes you will need to load customized EDID
-	  from userspace using v4l2-ctl tool or by other means.
+	  A customized EDID can be loaded from userspace with v4l2-ctl.
 
 	  Without enabling this option driver will be practically
 	  non-functional until EDID will be loaded from userspace.
