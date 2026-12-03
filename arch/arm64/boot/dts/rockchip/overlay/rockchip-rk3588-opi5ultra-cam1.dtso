@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+#include "rockchip-rk3588-opi5max-cam1.dtso"

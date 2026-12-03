@@ -2,6 +2,7 @@
 
 #include <dt-bindings/clock/rockchip,rk3588-cru.h>
 
+/* Orange Pi 5 Max and 5 Ultra share this camera wiring. */
 / {
 	opi5max_cam0: camera-connector-0 {
 		compatible = "xunlong,orangepi-5-camera-connector";
@@ -11,19 +12,19 @@
 		clocks = <&cru CLK_MIPI_CAMARAOUT_M1>;
 		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M1>;
 		assigned-clock-rates = <24000000>;
-		vdd-supply = <&vcc_3v3_s3>;
+		vdd-supply = <&vcc_3v3_s0>;
 		reset-gpios = <&gpio1 RK_PC4 GPIO_ACTIVE_LOW>;
 		powerdown-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_LOW>;
 		status = "disabled";
 
 		lens-dw9714 {
 			compatible = "dongwoon,dw9714";
-			vcc-supply = <&vcc_3v3_s3>;
+			vcc-supply = <&vcc_3v3_s0>;
 		};
 
 		lens-vm149c {
 			compatible = "silicon-touch,vm149c";
-			vcc-supply = <&vcc_3v3_s3>;
+			vcc-supply = <&vcc_3v3_s0>;
 		};
 	};
 
@@ -35,19 +36,19 @@
 		clocks = <&cru CLK_MIPI_CAMARAOUT_M2>;
 		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M2>;
 		assigned-clock-rates = <24000000>;
-		vdd-supply = <&vcc_3v3_s3>;
+		vdd-supply = <&vcc_3v3_s0>;
 		reset-gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>;
 		powerdown-gpios = <&gpio3 RK_PB3 GPIO_ACTIVE_LOW>;
 		status = "disabled";
 
 		lens-dw9714 {
 			compatible = "dongwoon,dw9714";
-			vcc-supply = <&vcc_3v3_s3>;
+			vcc-supply = <&vcc_3v3_s0>;
 		};
 
 		lens-vm149c {
 			compatible = "silicon-touch,vm149c";
-			vcc-supply = <&vcc_3v3_s3>;
+			vcc-supply = <&vcc_3v3_s0>;
 		};
 	};
 
@@ -59,19 +60,19 @@
 		clocks = <&cru CLK_MIPI_CAMARAOUT_M3>;
 		assigned-clocks = <&cru CLK_MIPI_CAMARAOUT_M3>;
 		assigned-clock-rates = <24000000>;
-		vdd-supply = <&vcc_3v3_s3>;
+		vdd-supply = <&vcc_3v3_s0>;
 		reset-gpios = <&gpio3 RK_PB2 GPIO_ACTIVE_LOW>;
 		powerdown-gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
 		status = "disabled";
 
 		lens-dw9714 {
 			compatible = "dongwoon,dw9714";
-			vcc-supply = <&vcc_3v3_s3>;
+			vcc-supply = <&vcc_3v3_s0>;
 		};
 
 		lens-vm149c {
 			compatible = "silicon-touch,vm149c";
-			vcc-supply = <&vcc_3v3_s3>;
+			vcc-supply = <&vcc_3v3_s0>;
 		};
 	};
 };

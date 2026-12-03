@@ -5,6 +5,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/pinctrl/rockchip.h>
 #include "rk3588-orangepi-5.dtsi"
+#include "rk3588-orangepi-5-compact-camera-ports.dtsi"
 
 / {
 	vcc5v0_usb30_otg: vcc5v0-usb30-otg-regulator {

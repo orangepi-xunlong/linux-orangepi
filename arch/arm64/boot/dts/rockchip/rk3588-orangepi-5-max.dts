@@ -6,7 +6,6 @@
 #include <dt-bindings/pinctrl/rockchip.h>
 #include <dt-bindings/soc/rockchip,vop2.h>
 #include "rk3588-orangepi-5-compact.dtsi"
-#include "rk3588-orangepi-5-max-camera-ports.dtsi"
 
 / {
 	model = "Xunlong Orange Pi 5 Max";
