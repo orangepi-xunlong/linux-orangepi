@@ -1,3 +1,11 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
-#include "../rk3588s-orangepi-5-uart3.dtso"
+/dts-v1/;
+/plugin/;
+
+/* 26-pin header: UART3 on pins 19 and 21, shared with I2C3 and SPI4. */
+&uart3 {
+	pinctrl-0 = <&uart3m0_xfer>;
+	pinctrl-names = "default";
+	status = "okay";
+};

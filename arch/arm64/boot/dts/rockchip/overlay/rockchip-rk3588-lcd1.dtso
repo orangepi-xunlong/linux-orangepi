@@ -1,3 +1,114 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
-#include "../rk3588s-orangepi-5-lcd1.dtso"
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
+
+/ {
+	compatible = "xunlong,orangepi-5", "rockchip,rk3588s";
+};
+
+&{/} {
+	lcd1_backlight: backlight-lcd1 {
+		compatible = "pwm-backlight";
+		pwms = <&pwm2 0 25000 0>;
+		power-supply = <&vcc5v0_sys>;
+		brightness-levels = <0 35 64 96 128 160 192 224 255>;
+		num-interpolated-steps = <32>;
+		default-brightness-level = <200>;
+	};
+};
+
+&dsi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	lcd1_panel: panel@0 {
+		compatible = "innolux,afj101-ba2131";
+		reg = <0>;
+		backlight = <&lcd1_backlight>;
+		enable-gpios = <&gpio1 RK_PA0 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio1 RK_PB1 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd1_panel_pins>;
+
+		port {
+			lcd1_panel_in: endpoint {
+				remote-endpoint = <&dsi0_out_lcd1>;
+			};
+		};
+	};
+};
+
+&dsi0_in {
+	dsi0_in_vp3: endpoint {
+		remote-endpoint = <&vp3_out_dsi0>;
+	};
+};
+
+&dsi0_out {
+	dsi0_out_lcd1: endpoint {
+		remote-endpoint = <&lcd1_panel_in>;
+	};
+};
+
+&i2c7 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7m0_xfer>;
+	status = "okay";
+
+	touchscreen@14 {
+		compatible = "goodix,gt9271";
+		reg = <0x14>;
+		interrupt-parent = <&gpio1>;
+		interrupts = <RK_PB5 IRQ_TYPE_LEVEL_LOW>;
+		irq-gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd1_touch_pins>;
+		panel = <&lcd1_panel>;
+		touchscreen-inverted-x;
+		touchscreen-size-x = <1280>;
+		touchscreen-size-y = <800>;
+		touchscreen-swapped-x-y;
+	};
+};
+
+&mipidcphy0 {
+	status = "okay";
+};
+
+&pinctrl {
+	lcd1 {
+		lcd1_panel_pins: lcd1-panel-pins {
+			rockchip,pins = <1 RK_PA0 RK_FUNC_GPIO &pcfg_pull_none>,
+					<1 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		lcd1_touch_pins: lcd1-touch-pins {
+			rockchip,pins = <1 RK_PB5 RK_FUNC_GPIO &pcfg_pull_none>,
+					<1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+&pwm2 {
+	status = "okay";
+};
+
+&vp3 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	vp3_out_dsi0: endpoint@ROCKCHIP_VOP2_EP_MIPI0 {
+		reg = <ROCKCHIP_VOP2_EP_MIPI0>;
+		remote-endpoint = <&dsi0_in_vp3>;
+	};
+};

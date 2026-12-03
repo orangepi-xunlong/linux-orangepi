@@ -1,3 +1,13 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
-#include "../rk3588s-orangepi-5-sata.dtso"
+/dts-v1/;
+/plugin/;
+
+/* The M.2 socket shares combphy0 between SATA and PCIe. */
+&pcie2x1l2 {
+	status = "disabled";
+};
+
+&sata0 {
+	status = "okay";
+};

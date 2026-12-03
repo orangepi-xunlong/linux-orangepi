@@ -57,6 +57,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-orangepi-5-ap6275p.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-pwm1-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-pwm15-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-sata0.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-spi4-m0-cs1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-spi4-m0-cs1-spidev.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-ssd-sata0.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart0-m2.dtbo

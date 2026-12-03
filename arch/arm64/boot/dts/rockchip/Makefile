@@ -238,24 +238,10 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-r6s.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-nanopi-r6c.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-odroid-m2.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5.dtb
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-ap6275p.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-can.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c1.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c3.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c5.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5-cam1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5-cam2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5-cam3.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5plus-cam1.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd1.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd2.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pwm.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-sata.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-spi4.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart0.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart1.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart3.dtbo
-dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart4.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5b.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pro.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-cm5-base.dtb
@@ -380,26 +366,34 @@ DTC_FLAGS_rk3576-orangepi-zero-3w-pro += -@
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-sata-i2c-spi-can.dtb
 rk3588s-orangepi-5-sata-i2c-spi-can-dtbs := rk3588s-orangepi-5.dtb \
-	rk3588s-orangepi-5-sata.dtbo rk3588s-orangepi-5-i2c1.dtbo \
-	rk3588s-orangepi-5-i2c5.dtbo rk3588s-orangepi-5-spi4.dtbo \
-	rk3588s-orangepi-5-can.dtbo rk3588s-orangepi-5-pwm.dtbo
+	overlay/rockchip-rk3588-sata0.dtbo \
+	overlay/rockchip-rk3588-i2c1-m4.dtbo \
+	overlay/rockchip-rk3588-i2c5-m3.dtbo \
+	overlay/rockchip-rk3588-spi4-m0-cs1.dtbo \
+	overlay/rockchip-rk3588-can1-m1.dtbo \
+	overlay/rockchip-rk3588-can2-m1.dtbo \
+	overlay/rockchip-rk3588-pwm1-m2.dtbo \
+	overlay/rockchip-rk3588-pwm15-m2.dtbo
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-i2c3.dtb
 rk3588s-orangepi-5-i2c3-dtbs := rk3588s-orangepi-5.dtb \
-	rk3588s-orangepi-5-i2c3.dtbo
+	overlay/rockchip-rk3588-i2c3-m0.dtbo
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-uart.dtb
 rk3588s-orangepi-5-uart-dtbs := rk3588s-orangepi-5.dtb \
-	rk3588s-orangepi-5-uart0.dtbo rk3588s-orangepi-5-uart1.dtbo \
-	rk3588s-orangepi-5-uart3.dtbo rk3588s-orangepi-5-uart4.dtbo
+	overlay/rockchip-rk3588-uart0-m2.dtbo \
+	overlay/rockchip-rk3588-uart1-m1.dtbo \
+	overlay/rockchip-rk3588-uart3-m0.dtbo \
+	overlay/rockchip-rk3588-uart4-m0.dtbo
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-ap6275p.dtb
 rk3588s-orangepi-5-ap6275p-dtbs := rk3588s-orangepi-5.dtb \
-	rk3588s-orangepi-5-ap6275p.dtbo
+	overlay/rockchip-rk3588-orangepi-5-ap6275p.dtbo
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-lcd1-lcd2.dtb
 rk3588s-orangepi-5-lcd1-lcd2-dtbs := rk3588s-orangepi-5.dtb \
-	rk3588s-orangepi-5-lcd1.dtbo rk3588s-orangepi-5-lcd2.dtbo
+	overlay/rockchip-rk3588-lcd1.dtbo \
+	overlay/rockchip-rk3588-lcd2.dtbo
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-cameras.dtb
 rk3588s-orangepi-5-cameras-dtbs := rk3588s-orangepi-5.dtb \
