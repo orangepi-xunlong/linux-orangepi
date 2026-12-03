@@ -131,3 +131,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart6-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart7-m2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-uart8-m1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-wifi-ap6275p.dtbo
+
+# Include the U-Boot fixup hook in dtbs-list for installation.
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-fixup.scr
+clean-files += *.scr

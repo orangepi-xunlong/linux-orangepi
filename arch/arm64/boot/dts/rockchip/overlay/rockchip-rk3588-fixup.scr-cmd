@@ -1,0 +1,1 @@
+# RK3588 overlay fixup hook. The overlays apply their settings through the DT.

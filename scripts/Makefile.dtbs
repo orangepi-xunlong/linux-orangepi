@@ -142,6 +142,15 @@ $(obj)/%.dtb: $(obj)/%.dts $(DTC) $(DT_TMP_SCHEMA) FORCE
 $(obj)/%.dtbo: $(src)/%.dtso $(DTC) FORCE
 	$(call if_changed_dep,dtc)
 
+# U-Boot overlay fixup scripts
+# ---------------------------------------------------------------------------
+
+quiet_cmd_scr = MKIMAGE $@
+      cmd_scr = mkimage -C none -A $(ARCH) -T script -d $< $@
+
+$(obj)/%.scr: $(src)/%.scr-cmd FORCE
+	$(call if_changed,scr)
+
 # targets
 # ---------------------------------------------------------------------------
 
