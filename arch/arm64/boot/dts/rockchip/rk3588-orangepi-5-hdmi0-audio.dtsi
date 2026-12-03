@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+&hdmi0_sound {
+	/delete-property/ simple-audio-card,format;
+	/delete-property/ simple-audio-card,mclk-fs;
+	/delete-property/ simple-audio-card,name;
+
+	compatible = "rockchip,hdmi";
+	rockchip,card-name = "hdmi0";
+	rockchip,cpu = <&i2s5_8ch>;
+	rockchip,codec = <&hdmi0>;
+	rockchip,format = "i2s";
+	rockchip,mclk-fs = <128>;
+	rockchip,jack-det;
+
+	/delete-node/ simple-audio-card,codec;
+	/delete-node/ simple-audio-card,cpu;
+};

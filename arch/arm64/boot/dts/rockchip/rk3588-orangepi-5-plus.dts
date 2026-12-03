@@ -10,24 +10,11 @@
 #include <dt-bindings/soc/rockchip,vop2.h>
 #include <dt-bindings/usb/pd.h>
 #include "rk3588-orangepi-5.dtsi"
+#include "rk3588-orangepi-5-dp-audio.dtsi"
 
 / {
 	model = "Xunlong Orange Pi 5 Plus";
 	compatible = "xunlong,orangepi-5-plus", "rockchip,rk3588";
-
-	dp0-sound {
-		compatible = "simple-audio-card";
-		simple-audio-card,name = "rockchip,dp0";
-		simple-audio-card,format = "i2s";
-
-		simple-audio-card,cpu {
-			sound-dai = <&i2s4_8ch>;
-		};
-
-		simple-audio-card,codec {
-			sound-dai = <&dp0>;
-		};
-	};
 
 	hdmi0-con {
 		compatible = "hdmi-connector";
@@ -151,10 +138,6 @@
 	status = "okay";
 };
 
-&hdmi0_sound {
-	status = "okay";
-};
-
 &hdmi0_in {
 	hdmi0_in_vp0: endpoint {
 		remote-endpoint = <&vp0_out_hdmi0>;
@@ -185,6 +168,10 @@
 	hdmi1_out_con: endpoint {
 		remote-endpoint = <&hdmi1_con_in>;
 	};
+};
+
+&hdmi0_sound {
+	status = "okay";
 };
 
 &hdmi1_sound {
@@ -279,10 +266,6 @@
 			};
 		};
 	};
-};
-
-&i2s4_8ch {
-	status = "okay";
 };
 
 &i2s5_8ch {

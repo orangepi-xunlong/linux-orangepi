@@ -11,6 +11,8 @@
 #include <dt-bindings/pinctrl/rockchip.h>
 #include <dt-bindings/usb/pd.h>
 #include "rk3588.dtsi"
+#include "rk3588-orangepi-5-hdmi0-audio.dtsi"
+#include "rk3588-orangepi-5-hdmi1-audio.dtsi"
 
 / {
 	aliases {

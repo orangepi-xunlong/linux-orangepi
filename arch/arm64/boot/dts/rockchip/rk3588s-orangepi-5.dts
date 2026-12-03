@@ -4,6 +4,7 @@
 
 #include "rk3588s-orangepi-5-5b.dtsi"
 #include "rk3588s-orangepi-5-camera-ports.dtsi"
+#include "rk3588-orangepi-5-dp-audio.dtsi"
 
 / {
 	model = "Xunlong Orange Pi 5";
@@ -25,15 +26,6 @@
 		};
 	};
 
-	dp0-sound {
-		compatible = "rockchip,hdmi";
-		rockchip,card-name = "rockchip-dp0";
-		rockchip,cpu = <&spdif_tx2>;
-		rockchip,codec = <&dp0 1>;
-		rockchip,mclk-fs = <512>;
-		rockchip,jack-det;
-	};
-
 	vcc3v3_pcie20: regulator-vcc3v3-pcie20 {
 		compatible = "regulator-fixed";
 		enable-active-high;
@@ -47,30 +39,9 @@
 	};
 };
 
-&dp0 {
-	#sound-dai-cells = <1>;
-};
-
 &es8388 {
 	clock-names = "mclk";
 	everest,mic-lrck-same;
-};
-
-&hdmi0_sound {
-	/delete-property/ simple-audio-card,format;
-	/delete-property/ simple-audio-card,mclk-fs;
-	/delete-property/ simple-audio-card,name;
-
-	compatible = "rockchip,hdmi";
-	rockchip,card-name = "hdmi0";
-	rockchip,cpu = <&i2s5_8ch>;
-	rockchip,codec = <&hdmi0>;
-	rockchip,format = "i2s";
-	rockchip,mclk-fs = <128>;
-	rockchip,jack-det;
-
-	/delete-node/ simple-audio-card,codec;
-	/delete-node/ simple-audio-card,cpu;
 };
 
 &opi5_status_led {
@@ -90,15 +61,6 @@
 };
 
 &sfc {
-	status = "okay";
-};
-
-&spdif_tx2 {
-	/* Initialize the DP audio mux and divider before the first 48 kHz stream. */
-	assigned-clocks = <&cru CLK_SPDIF2_DP0_SRC>, <&cru CLK_SPDIF2_DP0_FRAC>,
-			  <&cru CLK_SPDIF2_DP0>;
-	assigned-clock-parents = <&cru PLL_AUPLL>, <0>, <&cru CLK_SPDIF2_DP0_FRAC>;
-	assigned-clock-rates = <0>, <24576000>, <0>;
 	status = "okay";
 };
 
