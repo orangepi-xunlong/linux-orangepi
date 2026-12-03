@@ -22,6 +22,7 @@
 #include <linux/platform_device.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
+#include <linux/regulator/consumer.h>
 #include <linux/reset.h>
 #include <linux/mfd/syscon.h>
 #include <linux/usb/of.h>
@@ -205,6 +206,8 @@ struct rockchip_usb2phy_cfg {
  * @event_nb: hold event notification callback.
  * @state: define OTG enumeration states before device reset.
  * @mode: the dr_mode of the controller.
+ * @vbus: optional supply used for the host role on the OTG port.
+ * @vbus_enabled: whether the driver enabled that supply.
  */
 struct rockchip_usb2phy_port {
 	struct phy	*phy;
@@ -224,6 +227,8 @@ struct rockchip_usb2phy_port {
 	struct notifier_block	event_nb;
 	enum usb_otg_state	state;
 	enum usb_dr_mode	mode;
+	struct regulator	*vbus;
+	bool			vbus_enabled;
 };
 
 /**
@@ -647,6 +652,24 @@ static int rockchip_usb2phy_power_off(struct phy *phy)
 	return 0;
 }
 
+static int rockchip_usb2phy_set_mode(struct phy *phy, enum phy_mode mode,
+				     int submode)
+{
+	struct rockchip_usb2phy_port *rport = phy_get_drvdata(phy);
+	bool host = mode == PHY_MODE_USB_HOST;
+	int ret;
+
+	if (!rport->vbus || host == rport->vbus_enabled)
+		return 0;
+
+	ret = host ? regulator_enable(rport->vbus) : regulator_disable(rport->vbus);
+	if (ret)
+		return ret;
+
+	rport->vbus_enabled = host;
+	return 0;
+}
+
 static int rockchip_usb2phy_exit(struct phy *phy)
 {
 	struct rockchip_usb2phy_port *rport = phy_get_drvdata(phy);
@@ -659,7 +682,7 @@ static int rockchip_usb2phy_exit(struct phy *phy)
 	} else if (rport->port_id == USB2PHY_PORT_HOST)
 		cancel_delayed_work_sync(&rport->sm_work);
 
-	return 0;
+	return rockchip_usb2phy_set_mode(phy, PHY_MODE_INVALID, 0);
 }
 
 static const struct phy_ops rockchip_usb2phy_ops = {
@@ -667,6 +690,7 @@ static const struct phy_ops rockchip_usb2phy_ops = {
 	.exit		= rockchip_usb2phy_exit,
 	.power_on	= rockchip_usb2phy_power_on,
 	.power_off	= rockchip_usb2phy_power_off,
+	.set_mode	= rockchip_usb2phy_set_mode,
 	.owner		= THIS_MODULE,
 };
 
@@ -1307,6 +1331,13 @@ static int rockchip_usb2phy_otg_port_init(struct rockchip_usb2phy *rphy,
 	rport->vbus_attached = false;
 
 	mutex_init(&rport->mutex);
+
+	if (of_property_present(child_np, "vbus-supply")) {
+		rport->vbus = devm_regulator_get(&rport->phy->dev, "vbus");
+		if (IS_ERR(rport->vbus))
+			return dev_err_probe(rphy->dev, PTR_ERR(rport->vbus),
+					     "failed to get OTG VBUS supply\n");
+	}
 
 	rport->mode = of_usb_get_dr_mode_by_phy(child_np, -1);
 	if (rport->mode == USB_DR_MODE_HOST ||

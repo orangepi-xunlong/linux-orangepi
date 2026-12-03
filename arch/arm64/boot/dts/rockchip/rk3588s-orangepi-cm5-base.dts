@@ -335,7 +335,9 @@
 };
 
 &usb_host0_xhci {
-	dr_mode = "host";
+	dr_mode = "otg";
+	role-switch-default-mode = "host";
+	usb-role-switch;
 	status = "okay";
 };
 

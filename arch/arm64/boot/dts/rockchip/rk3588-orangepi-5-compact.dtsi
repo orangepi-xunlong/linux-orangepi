@@ -127,7 +127,7 @@
 };
 
 &u2phy0_otg {
-	phy-supply = <&vcc5v0_usb30_otg>;
+	vbus-supply = <&vcc5v0_usb30_otg>;
 };
 
 &u2phy1_otg {
@@ -157,7 +157,9 @@
 };
 
 &usb_host0_xhci {
-	dr_mode = "host";
+	dr_mode = "otg";
+	role-switch-default-mode = "host";
+	usb-role-switch;
 };
 
 /* pcie eth. not a real regulator. 33VAUX */

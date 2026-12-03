@@ -351,11 +351,13 @@
 };
 
 &u2phy0_otg {
-	phy-supply = <&vcc5v0_otg>;
+	vbus-supply = <&vcc5v0_otg>;
 };
 
 &usb_host0_xhci {
-	dr_mode = "host";
+	dr_mode = "otg";
+	role-switch-default-mode = "host";
+	usb-role-switch;
 };
 
 &usbdp_phy0 {
