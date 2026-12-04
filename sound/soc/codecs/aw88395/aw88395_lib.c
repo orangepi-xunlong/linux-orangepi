@@ -535,6 +535,10 @@ static int aw_dev_parse_dev_default_type(struct aw_device *aw_dev,
 		if ((aw_dev->channel == cfg_dde[i].dev_index) &&
 		    (cfg_dde[i].type == AW88395_DEV_DEFAULT_TYPE_ID) &&
 		    (cfg_dde[i].data_type != ACF_SEC_TYPE_MONITOR)) {
+			/* The AW87xxx power-off scene is handled by DAPM. */
+			if (aw_dev->legacy_off_profile &&
+			    cfg_dde[i].dev_profile == AW88395_PROFILE_MAX)
+				continue;
 			if (cfg_dde[i].dev_profile >= AW88395_PROFILE_MAX) {
 				dev_err(aw_dev->dev, "dev_profile [%d] overflow",
 					cfg_dde[i].dev_profile);

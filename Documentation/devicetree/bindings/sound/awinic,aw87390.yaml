@@ -20,6 +20,7 @@ properties:
     oneOf:
       - enum:
           - awinic,aw87390
+          - awinic,aw87391
       - items:
           - enum:
               - anbernic,rgds-amp
@@ -54,6 +55,7 @@ allOf:
           contains:
             enum:
               - awinic,aw87390
+              - awinic,aw87391
     then:
       required:
         - awinic,audio-channel

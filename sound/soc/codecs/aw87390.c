@@ -249,17 +249,19 @@ static const struct snd_kcontrol_new aw87390_controls[] = {
 static int aw87390_request_firmware_file(struct aw87390 *aw87390)
 {
 	const struct firmware *cont __free(firmware) = NULL;
+	const char *firmware = aw87390->aw_pa->chip_id == AW87391_CHIP_ID ?
+				      "aw87391_acf.bin" : AW87390_ACF_FILE;
 	int ret;
 
 	aw87390->aw_pa->fw_status = AW87390_DEV_FW_FAILED;
 
-	ret = request_firmware(&cont, AW87390_ACF_FILE, aw87390->aw_pa->dev);
+	ret = request_firmware(&cont, firmware, aw87390->aw_pa->dev);
 	if (ret)
 		return dev_err_probe(aw87390->aw_pa->dev, ret,
-					"load [%s] failed!\n", AW87390_ACF_FILE);
+						"load [%s] failed!\n", firmware);
 
 	dev_dbg(aw87390->aw_pa->dev, "loaded %s - size: %zu\n",
-			AW87390_ACF_FILE, cont ? cont->size : 0);
+			firmware, cont->size);
 
 	aw87390->aw_cfg = devm_kzalloc(aw87390->aw_pa->dev,
 				struct_size(aw87390->aw_cfg, data, cont->size), GFP_KERNEL);
@@ -271,7 +273,7 @@ static int aw87390_request_firmware_file(struct aw87390 *aw87390)
 
 	ret = aw88395_dev_load_acf_check(aw87390->aw_pa, aw87390->aw_cfg);
 	if (ret) {
-		dev_err(aw87390->aw_pa->dev, "load [%s] failed!\n", AW87390_ACF_FILE);
+		dev_err(aw87390->aw_pa->dev, "load [%s] failed!\n", firmware);
 		return ret;
 	}
 
@@ -505,6 +507,7 @@ static int aw87390_init(struct aw87390 *aw87390, struct i2c_client *i2c, struct 
 		break;
 	case AW87391_CHIP_ID:
 		aw_dev->chip_id = AW87391_CHIP_ID;
+		aw_dev->legacy_off_profile = true;
 		break;
 	default:
 		dev_err(&i2c->dev, "unsupported device\n");
@@ -587,6 +590,7 @@ static int aw87390_i2c_probe(struct i2c_client *i2c)
 static const struct of_device_id aw87390_of_match[] = {
 	{ .compatible = "awinic,aw87390" },
 	{ .compatible = "anbernic,rgds-amp", .data = &soc_codec_dev_anbernic_rgds },
+	{ .compatible = "awinic,aw87391", .data = &soc_codec_dev_aw87390 },
 	{},
 };
 MODULE_DEVICE_TABLE(of, aw87390_of_match);

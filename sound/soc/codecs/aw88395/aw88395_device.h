@@ -157,6 +157,7 @@ struct aw_container {
 
 struct aw_device {
 	int status;
+	bool legacy_off_profile;
 	struct mutex dsp_lock;
 
 	unsigned char prof_cur;
