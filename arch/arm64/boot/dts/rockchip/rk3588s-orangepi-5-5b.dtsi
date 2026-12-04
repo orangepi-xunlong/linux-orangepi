@@ -109,6 +109,7 @@
 		PVDD-supply = <&vcca_3v3_s0>;
 		assigned-clocks = <&cru I2S1_8CH_MCLKOUT>;
 		assigned-clock-rates = <12288000>;
+		everest,mic-lrck-same;
 		#sound-dai-cells = <0>;
 	};
 

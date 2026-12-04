@@ -46,6 +46,10 @@
 		"Headphone", "Headphones";
 };
 
+&es8388 {
+	everest,mic-lrck-same;
+};
+
 &fan {
 	/* FAN_CTL_H */
 	pwms = <&pwm9 0 50000 0>;

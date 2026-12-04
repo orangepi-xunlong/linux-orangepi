@@ -186,6 +186,7 @@
 		assigned-clock-rates = <12288000>;
 		assigned-clocks = <&cru I2S2_2CH_MCLKOUT>;
 		clocks = <&cru I2S2_2CH_MCLKOUT>;
+		everest,mic-lrck-same;
 		pinctrl-names = "default";
 		pinctrl-0 = <&i2s2m1_mclk>;
 	};

@@ -110,6 +110,10 @@
 	status = "okay";
 };
 
+&es8388 {
+	everest,mic-lrck-same;
+};
+
 &fan {
 	pwms = <&pwm3 0 50000 0>;
 };

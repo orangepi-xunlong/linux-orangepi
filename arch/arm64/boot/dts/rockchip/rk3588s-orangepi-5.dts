@@ -41,7 +41,6 @@
 
 &es8388 {
 	clock-names = "mclk";
-	everest,mic-lrck-same;
 };
 
 &opi5_status_led {
