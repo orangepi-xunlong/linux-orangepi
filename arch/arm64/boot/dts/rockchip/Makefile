@@ -253,6 +253,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-pro.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5pro-cam1.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += overlay/rockchip-rk3588-opi5pro-cam2.dtbo
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-cm5-base.dtb
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-cm5-tablet.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-radxa-cm5-io.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-roc-pc.dtb
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-rock-5a.dtb
@@ -368,6 +369,7 @@ DTC_FLAGS_rk3588-orangepi-5-ultra += -@
 DTC_FLAGS_rk3588s-orangepi-5b += -@
 DTC_FLAGS_rk3588s-orangepi-5-pro += -@
 DTC_FLAGS_rk3588s-orangepi-cm5-base += -@
+DTC_FLAGS_rk3588s-orangepi-cm5-tablet += -@
 
 subdir-y += overlay
 DTC_FLAGS_rk3576-orangepi-zero-3w-pro += -@

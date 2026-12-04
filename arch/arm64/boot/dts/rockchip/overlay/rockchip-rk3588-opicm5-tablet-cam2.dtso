@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+#define CM5_BOARD_COMPATIBLE "xunlong,orangepi-cm5-tablet"
+#define CM5_CAMERA_CONNECTOR cm5_cam2
+#define CM5_CAMERA_I2C i2c6
+#define CM5_CAMERA_I2C_PINS i2c6m3_xfer
+#define CM5_CAMERA_PHY mipidcphy0
+#define CM5_CAMERA_CSI csi0
+#define CM5_CAMERA_CSI_IN csi0_in
+
+#include "rk3588s-orangepi-cm5-rpi-camera.dtsi"

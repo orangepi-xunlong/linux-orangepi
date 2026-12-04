@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+#define CM5_CAMERA_LINK_FREQS 145833300 218750000 456000000
+#define CM5_CAMERA_NONCONTINUOUS
+
+#include "rk3588s-orangepi-cm5-csi.dtsi"

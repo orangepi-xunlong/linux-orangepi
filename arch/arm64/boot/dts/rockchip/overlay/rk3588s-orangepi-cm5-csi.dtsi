@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+#include "rk3588s-opi5-camera-isp.dtsi"
+
+#define CM5_ENDPOINT_(port, suffix) port##suffix
+#define CM5_ENDPOINT(port, suffix) CM5_ENDPOINT_(port, suffix)
+#define CM5_CAMERA_OUT CM5_ENDPOINT(CM5_CAMERA_CONNECTOR, _out)
+#define CM5_CAMERA_IN CM5_ENDPOINT(CM5_CAMERA_CONNECTOR, _in)
+
+/ {
+	compatible = CM5_BOARD_COMPATIBLE;
+};
+
+&CM5_CAMERA_CONNECTOR {
+	status = "okay";
+
+	port {
+		CM5_CAMERA_OUT: endpoint {
+			data-lanes = <1 2>;
+			link-frequencies = /bits/ 64 <CM5_CAMERA_LINK_FREQS>;
+#ifdef CM5_CAMERA_NONCONTINUOUS
+			clock-noncontinuous;
+#endif
+			remote-endpoint = <&CM5_CAMERA_IN>;
+		};
+	};
+};
+
+&CM5_CAMERA_I2C {
+	pinctrl-names = "default";
+	pinctrl-0 = <&CM5_CAMERA_I2C_PINS>;
+	status = "okay";
+};
+
+&CM5_CAMERA_PHY {
+	status = "okay";
+};
+
+&CM5_CAMERA_CSI {
+	status = "okay";
+};
+
+&CM5_CAMERA_CSI_IN {
+	CM5_CAMERA_IN: endpoint {
+		data-lanes = <1 2>;
+		remote-endpoint = <&CM5_CAMERA_OUT>;
+	};
+};
+
+&vicap {
+	status = "okay";
+};
+
+&vicap_mmu {
+	status = "okay";
+};

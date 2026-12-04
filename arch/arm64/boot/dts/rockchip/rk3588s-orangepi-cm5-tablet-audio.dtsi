@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/ {
+	headphone_amp: headphone-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio0 RK_PC2 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Headphone Amp";
+	};
+
+	analog-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "rockchip,es8388";
+		simple-audio-card,aux-devs = <&headphone_amp &speaker_left &speaker_right>;
+		simple-audio-card,format = "i2s";
+		simple-audio-card,hp-det-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,routing =
+			"Headphone Amp INL", "LOUT1",
+			"Headphone Amp INR", "ROUT1",
+			"Headphones", "Headphone Amp OUTL",
+			"Headphones", "Headphone Amp OUTR",
+			"Left Speaker IN", "LOUT2",
+			"Right Speaker IN", "ROUT2",
+			"Speakers", "Left Speaker OUT",
+			"Speakers", "Right Speaker OUT",
+			"LINPUT1", "Microphone Jack",
+			"RINPUT1", "Microphone Jack",
+			"LINPUT2", "Onboard Microphone",
+			"RINPUT2", "Onboard Microphone";
+		simple-audio-card,widgets =
+			"Headphone", "Headphones",
+			"Speaker", "Speakers",
+			"Microphone", "Microphone Jack",
+			"Microphone", "Onboard Microphone";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s2_2ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&es8388>;
+			system-clock-frequency = <12288000>;
+		};
+	};
+};
+
+&i2c1 {
+	speaker_left: audio-codec@59 {
+		compatible = "awinic,aw87391";
+		reg = <0x59>;
+		#sound-dai-cells = <0>;
+		awinic,audio-channel = <0>;
+		sound-name-prefix = "Left Speaker";
+	};
+
+	speaker_right: audio-codec@5a {
+		compatible = "awinic,aw87391";
+		reg = <0x5a>;
+		#sound-dai-cells = <0>;
+		awinic,audio-channel = <1>;
+		sound-name-prefix = "Right Speaker";
+	};
+};
+
+&i2c3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3m1_xfer>;
+	status = "okay";
+
+	es8388: audio-codec@11 {
+		compatible = "everest,es8388", "everest,es8328";
+		reg = <0x11>;
+		#sound-dai-cells = <0>;
+		AVDD-supply = <&vcc_3v3_s3>;
+		DVDD-supply = <&vcc_1v8_s3>;
+		HPVDD-supply = <&vcc_3v3_s3>;
+		PVDD-supply = <&vcc_1v8_s3>;
+		assigned-clock-rates = <12288000>;
+		assigned-clocks = <&cru I2S2_2CH_MCLKOUT>;
+		clocks = <&cru I2S2_2CH_MCLKOUT>;
+		everest,mic-lrck-same;
+		pinctrl-names = "default";
+		pinctrl-0 = <&i2s2m1_mclk>;
+	};
+};
+
+&i2s2_2ch {
+	pinctrl-0 = <&i2s2m1_lrck &i2s2m1_sclk &i2s2m1_sdi &i2s2m1_sdo>;
+	status = "okay";
+};
+
+/* GPIO0_C2 enables the headphone amplifier on this carrier. */
+&pmic_pins {
+	rockchip,pins = <0 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
+			<0 RK_PA2 1 &pcfg_pull_down>,
+			<0 RK_PA3 1 &pcfg_pull_none>,
+			<0 RK_PC1 1 &pcfg_pull_none>,
+			<0 RK_PC3 1 &pcfg_pull_none>,
+			<0 RK_PD6 1 &pcfg_pull_none>;
+};

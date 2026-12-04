@@ -20,6 +20,7 @@
 #include <linux/i2c.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/pm_runtime.h>
 #include <linux/regulator/consumer.h>
 
@@ -362,6 +363,7 @@ struct imx219 {
 
 	struct gpio_desc *reset_gpio;
 	struct regulator_bulk_data supplies[IMX219_NUM_SUPPLIES];
+	unsigned int num_supplies;
 
 	struct v4l2_ctrl_handler ctrl_handler;
 	/* V4L2 Controls */
@@ -1070,7 +1072,7 @@ static int imx219_power_on(struct device *dev)
 	struct imx219 *imx219 = to_imx219(sd);
 	int ret;
 
-	ret = regulator_bulk_enable(IMX219_NUM_SUPPLIES,
+	ret = regulator_bulk_enable(imx219->num_supplies,
 				    imx219->supplies);
 	if (ret) {
 		dev_err(dev, "%s: failed to enable regulators\n",
@@ -1096,7 +1098,7 @@ static int imx219_power_on(struct device *dev)
 	return 0;
 
 reg_off:
-	regulator_bulk_disable(IMX219_NUM_SUPPLIES, imx219->supplies);
+	regulator_bulk_disable(imx219->num_supplies, imx219->supplies);
 
 	return ret;
 }
@@ -1107,7 +1109,7 @@ static int imx219_power_off(struct device *dev)
 	struct imx219 *imx219 = to_imx219(sd);
 
 	gpiod_set_value_cansleep(imx219->reset_gpio, 0);
-	regulator_bulk_disable(IMX219_NUM_SUPPLIES, imx219->supplies);
+	regulator_bulk_disable(imx219->num_supplies, imx219->supplies);
 	clk_disable_unprepare(imx219->xclk);
 
 	return 0;
@@ -1117,16 +1119,22 @@ static int imx219_power_off(struct device *dev)
  * Probe & remove
  */
 
-static int imx219_get_regulators(struct imx219 *imx219)
+static int imx219_get_regulators(struct imx219 *imx219, bool connector)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(&imx219->sd);
 	unsigned int i;
 
-	for (i = 0; i < IMX219_NUM_SUPPLIES; i++)
-		imx219->supplies[i].supply = imx219_supply_name[i];
+	if (connector) {
+		imx219->num_supplies = 1;
+		imx219->supplies[0].supply = "vdd";
+	} else {
+		imx219->num_supplies = IMX219_NUM_SUPPLIES;
+		for (i = 0; i < imx219->num_supplies; i++)
+			imx219->supplies[i].supply = imx219_supply_name[i];
+	}
 
 	return devm_regulator_bulk_get(&client->dev,
-				       IMX219_NUM_SUPPLIES,
+				       imx219->num_supplies,
 				       imx219->supplies);
 }
 
@@ -1223,6 +1231,8 @@ error_out:
 static int imx219_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
+	bool connector = of_device_is_compatible(dev->of_node,
+					"xunlong,orangepi-cm5-rpi-camera-connector");
 	struct imx219 *imx219;
 	int ret;
 
@@ -1243,8 +1253,12 @@ static int imx219_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(imx219->regmap),
 				     "failed to initialize CCI\n");
 
-	/* Get system clock (xclk) */
-	imx219->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
+	/* CM5 powers a module with its own oscillator and regulators. */
+	if (connector)
+		imx219->xclk = devm_v4l2_sensor_clk_get_legacy(dev, NULL, true,
+							     IMX219_XCLK_FREQ);
+	else
+		imx219->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
 	if (IS_ERR(imx219->xclk))
 		return dev_err_probe(dev, PTR_ERR(imx219->xclk),
 				     "failed to get xclk\n");
@@ -1255,12 +1269,12 @@ static int imx219_probe(struct i2c_client *client)
 				     "xclk frequency not supported: %d Hz\n",
 				     imx219->xclk_freq);
 
-	ret = imx219_get_regulators(imx219);
+	ret = imx219_get_regulators(imx219, connector);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to get regulators\n");
 
 	/* Request optional enable pin */
-	imx219->reset_gpio = devm_gpiod_get_optional(dev, "reset",
+	imx219->reset_gpio = devm_gpiod_get_optional(dev, connector ? "enable" : "reset",
 						     GPIOD_OUT_HIGH);
 	if (IS_ERR(imx219->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(imx219->reset_gpio),
@@ -1378,6 +1392,12 @@ static const struct of_device_id imx219_dt_ids[] = {
 };
 MODULE_DEVICE_TABLE(of, imx219_dt_ids);
 
+static const struct i2c_device_id imx219_i2c_ids[] = {
+	{ "imx219" },
+	{ }
+};
+MODULE_DEVICE_TABLE(i2c, imx219_i2c_ids);
+
 static const struct dev_pm_ops imx219_pm_ops = {
 	SET_RUNTIME_PM_OPS(imx219_power_off, imx219_power_on, NULL)
 };
@@ -1390,6 +1410,7 @@ static struct i2c_driver imx219_i2c_driver = {
 	},
 	.probe = imx219_probe,
 	.remove = imx219_remove,
+	.id_table = imx219_i2c_ids,
 };
 
 module_i2c_driver(imx219_i2c_driver);

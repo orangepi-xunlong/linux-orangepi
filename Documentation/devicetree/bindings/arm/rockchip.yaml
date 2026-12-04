@@ -1415,7 +1415,9 @@ properties:
 
       - description: Xunlong Orange Pi CM5
         items:
-          - const: xunlong,orangepi-cm5-base
+          - enum:
+              - xunlong,orangepi-cm5-base
+              - xunlong,orangepi-cm5-tablet
           - const: xunlong,orangepi-cm5
           - const: rockchip,rk3588s
 

@@ -135,3 +135,12 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-wifi-ap6275p.dtbo
 # Include the U-Boot fixup hook in dtbs-list for installation.
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-fixup.scr
 clean-files += *.scr
+
+# Camera connector options for the Orange Pi CM5 carriers.
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-cam1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-cam2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-cam3.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-cam4.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-tablet-cam1.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-tablet-cam2.dtbo
+dtb-$(CONFIG_ARCH_ROCKCHIP) += rockchip-rk3588-opicm5-tablet-cam3.dtbo

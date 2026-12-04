@@ -19,6 +19,7 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/of_graph.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
@@ -66,6 +67,7 @@
 #define OV5647_REG_ISPCTRL3D		CCI_REG8(0x503d)
 
 #define OV5647_CHIP_ID 0x5647
+#define OV5647_XCLK_FREQ 25000000
 #define REG_TERM 0xfffe
 #define VAL_TERM 0xfe
 #define REG_DLY  0xffff
@@ -123,6 +125,8 @@ struct ov5647 {
 	struct clk			*xclk;
 	struct gpio_desc		*pwdn;
 	struct regulator_bulk_data	supplies[OV5647_NUM_SUPPLIES];
+	unsigned int			num_supplies;
+	struct gpio_desc		*enable;
 	bool				clock_ncont;
 	struct v4l2_ctrl_handler	ctrls;
 	const struct ov5647_mode	*mode;
@@ -585,6 +589,14 @@ static int ov5647_disable_streams(struct v4l2_subdev *sd,
 	return ret;
 }
 
+static int ov5647_set_powerdown(struct ov5647 *sensor, bool powerdown)
+{
+	if (sensor->enable)
+		return gpiod_set_value_cansleep(sensor->enable, !powerdown);
+
+	return gpiod_set_value_cansleep(sensor->pwdn, powerdown);
+}
+
 static int ov5647_power_on(struct device *dev)
 {
 	struct ov5647 *sensor = dev_get_drvdata(dev);
@@ -592,13 +604,13 @@ static int ov5647_power_on(struct device *dev)
 
 	dev_dbg(dev, "OV5647 power on\n");
 
-	ret = regulator_bulk_enable(OV5647_NUM_SUPPLIES, sensor->supplies);
+	ret = regulator_bulk_enable(sensor->num_supplies, sensor->supplies);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators: %d\n", ret);
 		return ret;
 	}
 
-	ret = gpiod_set_value_cansleep(sensor->pwdn, 0);
+	ret = ov5647_set_powerdown(sensor, false);
 	if (ret < 0) {
 		dev_err(dev, "pwdn gpio set value failed: %d\n", ret);
 		goto error_reg_disable;
@@ -631,9 +643,9 @@ static int ov5647_power_on(struct device *dev)
 error_clk_disable:
 	clk_disable_unprepare(sensor->xclk);
 error_pwdn:
-	gpiod_set_value_cansleep(sensor->pwdn, 1);
+	ov5647_set_powerdown(sensor, true);
 error_reg_disable:
-	regulator_bulk_disable(OV5647_NUM_SUPPLIES, sensor->supplies);
+	regulator_bulk_disable(sensor->num_supplies, sensor->supplies);
 
 	return ret;
 }
@@ -656,8 +668,8 @@ static int ov5647_power_off(struct device *dev)
 		dev_dbg(dev, "software standby failed\n");
 
 	clk_disable_unprepare(sensor->xclk);
-	gpiod_set_value_cansleep(sensor->pwdn, 1);
-	regulator_bulk_disable(OV5647_NUM_SUPPLIES, sensor->supplies);
+	ov5647_set_powerdown(sensor, true);
+	regulator_bulk_disable(sensor->num_supplies, sensor->supplies);
 
 	return 0;
 }
@@ -1100,12 +1112,18 @@ static const struct v4l2_ctrl_ops ov5647_ctrl_ops = {
 };
 
 static int ov5647_configure_regulators(struct device *dev,
-				       struct ov5647 *sensor)
+				       struct ov5647 *sensor, bool connector)
 {
-	for (unsigned int i = 0; i < OV5647_NUM_SUPPLIES; i++)
-		sensor->supplies[i].supply = ov5647_supply_names[i];
+	if (connector) {
+		sensor->num_supplies = 1;
+		sensor->supplies[0].supply = "vdd";
+	} else {
+		sensor->num_supplies = OV5647_NUM_SUPPLIES;
+		for (unsigned int i = 0; i < sensor->num_supplies; i++)
+			sensor->supplies[i].supply = ov5647_supply_names[i];
+	}
 
-	return devm_regulator_bulk_get(dev, OV5647_NUM_SUPPLIES,
+	return devm_regulator_bulk_get(dev, sensor->num_supplies,
 				       sensor->supplies);
 }
 
@@ -1226,6 +1244,8 @@ static int ov5647_probe(struct i2c_client *client)
 {
 	struct device_node *np = client->dev.of_node;
 	struct device *dev = &client->dev;
+	bool connector = of_device_is_compatible(np,
+					"xunlong,orangepi-cm5-rpi-camera-connector");
 	struct ov5647 *sensor;
 	struct v4l2_subdev *sd;
 	u32 xclk_freq;
@@ -1243,27 +1263,37 @@ static int ov5647_probe(struct i2c_client *client)
 		}
 	}
 
-	sensor->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
+	/* CM5 powers a module with its own oscillator and regulators. */
+	if (connector)
+		sensor->xclk = devm_v4l2_sensor_clk_get_legacy(dev, NULL, true,
+							     OV5647_XCLK_FREQ);
+	else
+		sensor->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
 	if (IS_ERR(sensor->xclk))
 		return dev_err_probe(dev, PTR_ERR(sensor->xclk),
 				     "could not get xclk\n");
 
 	xclk_freq = clk_get_rate(sensor->xclk);
-	if (xclk_freq != 25000000) {
+	if (xclk_freq != OV5647_XCLK_FREQ) {
 		dev_err(dev, "Unsupported clock frequency: %u\n", xclk_freq);
 		return -EINVAL;
 	}
 
-	/* Request the power down GPIO asserted. */
-	sensor->pwdn = devm_gpiod_get_optional(dev, "pwdn", GPIOD_OUT_HIGH);
-	if (IS_ERR(sensor->pwdn)) {
-		dev_err(dev, "Failed to get 'pwdn' gpio\n");
-		return -EINVAL;
+	if (connector) {
+		sensor->enable = devm_gpiod_get(dev, "enable", GPIOD_OUT_LOW);
+		if (IS_ERR(sensor->enable))
+			return dev_err_probe(dev, PTR_ERR(sensor->enable),
+					     "cannot get module enable GPIO\n");
+	} else {
+		sensor->pwdn = devm_gpiod_get_optional(dev, "pwdn", GPIOD_OUT_HIGH);
+		if (IS_ERR(sensor->pwdn))
+			return dev_err_probe(dev, PTR_ERR(sensor->pwdn),
+					     "cannot get power-down GPIO\n");
 	}
 
-	ret = ov5647_configure_regulators(dev, sensor);
+	ret = ov5647_configure_regulators(dev, sensor, connector);
 	if (ret)
-		dev_err_probe(dev, ret, "Failed to get power regulators\n");
+		return dev_err_probe(dev, ret, "Failed to get power regulators\n");
 
 	sensor->mode = ov5647_default_mode(dev);
 

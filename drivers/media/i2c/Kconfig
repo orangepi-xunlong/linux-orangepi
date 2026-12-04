@@ -463,6 +463,18 @@ config VIDEO_OV08X40
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov08x40.
 
+config VIDEO_OPI_CM5_CAMERA
+	tristate "Orange Pi CM5 Raspberry Pi camera connector"
+	depends on OF && GPIOLIB && COMMON_CLK && REGULATOR
+	select VIDEO_IMX219
+	select VIDEO_OV5647
+	help
+	  Detect Raspberry Pi camera modules on the Orange Pi CM5 carrier
+	  connectors and register the matching IMX219 or OV5647 driver.
+
+	  To compile this driver as a module, choose M here. The module
+	  will be called opi-cm5-camera.
+
 config VIDEO_OV1385X
 	tristate "OmniVision OV13850 and OV13855 sensor support"
 	select V4L2_CCI_I2C
