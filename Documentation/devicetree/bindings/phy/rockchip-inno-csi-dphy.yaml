@@ -33,7 +33,10 @@ properties:
     const: pclk
 
   '#phy-cells':
-    const: 0
+    enum: [0, 1]
+    description:
+      In split mode, 0 selects the first clock and data lanes 0 and 1,
+      and 1 selects the second clock and data lanes 2 and 3.
 
   power-domains:
     description: Video in/out power domain.
@@ -56,6 +59,15 @@ properties:
     description:
       Some additional phy settings are access through GRF regs.
 
+  rockchip,split-mode:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    items:
+      - items:
+          - description: RK3588 system GRF phandle
+          - description: D-PHY instance index for CSI host routing
+            enum: [0, 1]
+    description: Route the two lane pairs to separate CSI hosts on RK3588.
+
   rockchip,clk-lane-phase:
     $ref: /schemas/types.yaml#/definitions/uint32
     minimum: 0
@@ -77,6 +89,20 @@ required:
   - rockchip,grf
 
 allOf:
+  - if:
+      required:
+        - rockchip,split-mode
+    then:
+      properties:
+        compatible:
+          const: rockchip,rk3588-csi-dphy
+        '#phy-cells':
+          const: 1
+    else:
+      properties:
+        '#phy-cells':
+          const: 0
+
   - if:
       properties:
         compatible:

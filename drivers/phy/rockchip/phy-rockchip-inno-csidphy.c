@@ -11,6 +11,7 @@
 #include <linux/io.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/phy/phy.h>
@@ -31,6 +32,7 @@
 #define RK3568_GRF_VI_CON1		0x0344
 
 #define RK3588_CSIDPHY_GRF_CON0		0x0000
+#define RK3588_SYS_GRF_SOC_CON2		0x0308
 
 /* PHY */
 #define CSIDPHY_CTRL_LANE_ENABLE		0x00
@@ -48,6 +50,9 @@
 #define CSIDPHY_CTRL_DIG_RST			0x80
 #define CSIDPHY_CTRL_DIG_RST_UNDEFINED		0x1e
 #define CSIDPHY_CTRL_DIG_RST_RESET		BIT(0)
+#define CSIDPHY_CTRL_DUAL_CLK_ENABLE		BIT(6)
+#define CSIDPHY_CTRL_CLK1_ENABLE		0x2c
+#define CSIDPHY_CLK1_THS_SETTLE			0x280
 
 /* offset after ths_settle_offset */
 #define CSIDPHY_CLK_THS_SETTLE			0
@@ -145,6 +150,17 @@ struct dphy_drv_data {
 	unsigned int resets_num;
 };
 
+struct rockchip_inno_csidphy;
+
+struct csidphy_split_port {
+	struct rockchip_inno_csidphy *parent;
+	struct phy *phy;
+	unsigned int index;
+	unsigned int lanes;
+	u8 hsfreq;
+	bool calibrate;
+};
+
 struct rockchip_inno_csidphy {
 	struct device *dev;
 	void __iomem *phy_base;
@@ -156,6 +172,11 @@ struct rockchip_inno_csidphy {
 	struct phy_configure_opts_mipi_dphy config;
 	u8 hsfreq;
 	int clk_phase;
+	struct regmap *sys_grf;
+	unsigned int sys_grf_index;
+	struct mutex split_lock;
+	unsigned int powered_ports;
+	struct csidphy_split_port split[2];
 };
 
 static inline void write_grf_reg(struct rockchip_inno_csidphy *priv,
@@ -371,6 +392,148 @@ static const struct phy_ops rockchip_inno_csidphy_ops = {
 	.owner		= THIS_MODULE,
 };
 
+static int rockchip_inno_csidphy_split_configure(struct phy *phy,
+						union phy_configure_opts *opts)
+{
+	struct csidphy_split_port *port = phy_get_drvdata(phy);
+	const struct dphy_drv_data *data = port->parent->drv_data;
+	struct phy_configure_opts_mipi_dphy *config = &opts->mipi_dphy;
+	u64 rate = HZ_TO_MHZ(config->hs_clk_rate);
+	int ret;
+
+	if (!config->lanes || config->lanes > 2)
+		return -EINVAL;
+
+	ret = phy_mipi_dphy_config_validate(config);
+	if (ret)
+		return ret;
+
+	for (unsigned int i = 0; i < data->num_hsfreq_ranges; i++) {
+		if (rate <= data->hsfreq_ranges[i].range_h) {
+			port->hsfreq = data->hsfreq_ranges[i].cfg_bit;
+			port->lanes = config->lanes;
+			port->calibrate = rate > 1500;
+			return 0;
+		}
+	}
+
+	return -EINVAL;
+}
+
+static int rockchip_inno_csidphy_split_power_on(struct phy *phy)
+{
+	struct csidphy_split_port *port = phy_get_drvdata(phy);
+	struct rockchip_inno_csidphy *priv = port->parent;
+	unsigned int first_lane = port->index * 2;
+	unsigned int clock_offset = port->index ? CSIDPHY_CLK1_THS_SETTLE : 0;
+	unsigned int mux_shift = 8 + priv->sys_grf_index * 2;
+	u32 lanes, val;
+	int ret;
+
+	if (!port->lanes)
+		return -EINVAL;
+
+	ret = clk_prepare_enable(priv->pclk);
+	if (ret)
+		return ret;
+
+	ret = pm_runtime_resume_and_get(priv->dev);
+	if (ret < 0) {
+		clk_disable_unprepare(priv->pclk);
+		return ret;
+	}
+
+	guard(mutex)(&priv->split_lock);
+
+	if (!priv->powered_ports) {
+		/* CSI host 2/4 uses lane pair 0, host 3/5 uses lane pair 1. */
+		regmap_write(priv->sys_grf, RK3588_SYS_GRF_SOC_CON2,
+			     HIWORD_UPDATE(1, 1, 6 + priv->sys_grf_index) |
+			     HIWORD_UPDATE(2, 3, mux_shift));
+		writel(CSIDPHY_CTRL_DIG_RST_UNDEFINED |
+		       CSIDPHY_CTRL_DUAL_CLK_ENABLE,
+		       priv->phy_base + CSIDPHY_CTRL_DIG_RST);
+		writel(CSIDPHY_CTRL_DIG_RST_UNDEFINED |
+		       CSIDPHY_CTRL_DUAL_CLK_ENABLE | CSIDPHY_CTRL_DIG_RST_RESET,
+		       priv->phy_base + CSIDPHY_CTRL_DIG_RST);
+	}
+
+	/* GRF bit 8 enables clock lane 0 and bit 10 enables clock lane 1. */
+	lanes = GENMASK(port->lanes - 1, 0) << first_lane;
+	regmap_write(priv->grf, RK3588_CSIDPHY_GRF_CON0,
+		     HIWORD_UPDATE(lanes, GENMASK(first_lane + 1, first_lane), 4) |
+		     HIWORD_UPDATE(1, 1, 8 + first_lane));
+	if (port->index)
+		writel(CSIDPHY_CTRL_LANE_ENABLE_CK,
+		       priv->phy_base + CSIDPHY_CTRL_CLK1_ENABLE);
+
+	if (port->calibrate)
+		writel(CSIDPHY_CALIB_EN, priv->phy_base +
+		       priv->drv_data->calib_offset + clock_offset);
+	rockchip_inno_csidphy_ths_settle(priv, port->hsfreq, clock_offset);
+	for (unsigned int i = first_lane; i < first_lane + port->lanes; i++) {
+		if (port->calibrate)
+			writel(CSIDPHY_CALIB_EN, priv->phy_base +
+			       priv->drv_data->calib_offset + CSIDPHY_LANE_CALIB_EN(i));
+		rockchip_inno_csidphy_ths_settle(priv, port->hsfreq,
+						 CSIDPHY_LANE_THS_SETTLE(i));
+	}
+
+	val = readl(priv->phy_base + CSIDPHY_CTRL_LANE_ENABLE);
+	val |= FIELD_PREP(CSIDPHY_CTRL_LANE_ENABLE_MASK, lanes) |
+	       CSIDPHY_CTRL_LANE_ENABLE_CK | CSIDPHY_CTRL_LANE_ENABLE_UNDEFINED;
+	writel(val, priv->phy_base + CSIDPHY_CTRL_LANE_ENABLE);
+	priv->powered_ports |= BIT(port->index);
+
+	return 0;
+}
+
+static int rockchip_inno_csidphy_split_power_off(struct phy *phy)
+{
+	struct csidphy_split_port *port = phy_get_drvdata(phy);
+	struct rockchip_inno_csidphy *priv = port->parent;
+	unsigned int first_lane = port->index * 2;
+	u32 lane_mask = GENMASK(first_lane + 1, first_lane);
+	u32 val;
+
+	scoped_guard(mutex, &priv->split_lock) {
+		priv->powered_ports &= ~BIT(port->index);
+		val = readl(priv->phy_base + CSIDPHY_CTRL_LANE_ENABLE);
+		val &= ~FIELD_PREP(CSIDPHY_CTRL_LANE_ENABLE_MASK, lane_mask);
+		if (!priv->powered_ports)
+			val &= ~CSIDPHY_CTRL_LANE_ENABLE_CK;
+		writel(val, priv->phy_base + CSIDPHY_CTRL_LANE_ENABLE);
+		if (port->index)
+			writel(0, priv->phy_base + CSIDPHY_CTRL_CLK1_ENABLE);
+		regmap_write(priv->grf, RK3588_CSIDPHY_GRF_CON0,
+			     HIWORD_UPDATE(0, lane_mask, 4) |
+			     HIWORD_UPDATE(0, 1, 8 + first_lane));
+	}
+
+	pm_runtime_put(priv->dev);
+	clk_disable_unprepare(priv->pclk);
+
+	return 0;
+}
+
+static const struct phy_ops rockchip_inno_csidphy_split_ops = {
+	.power_on = rockchip_inno_csidphy_split_power_on,
+	.power_off = rockchip_inno_csidphy_split_power_off,
+	.configure = rockchip_inno_csidphy_split_configure,
+	.owner = THIS_MODULE,
+};
+
+static struct phy *rockchip_inno_csidphy_split_xlate(struct device *dev,
+						     const struct of_phandle_args *args)
+{
+	struct rockchip_inno_csidphy *priv = dev_get_drvdata(dev);
+
+	if (args->args_count != 1 || args->args[0] >= ARRAY_SIZE(priv->split))
+		return ERR_PTR(-EINVAL);
+
+	return priv->split[args->args[0]].phy;
+}
+
 static const struct dphy_drv_data rk1808_mipidphy_drv_data = {
 	.pwrctl_offset = -1,
 	.ths_settle_offset = RK1808_CSIDPHY_CLK_WR_THS_SETTLE,
@@ -460,6 +623,7 @@ static int rockchip_inno_csidphy_probe(struct platform_device *pdev)
 	struct rockchip_inno_csidphy *priv;
 	struct device *dev = &pdev->dev;
 	struct phy_provider *phy_provider;
+	struct of_phandle_args split_grf;
 	struct phy *phy;
 	u32 phase;
 	int ret;
@@ -520,15 +684,44 @@ static int rockchip_inno_csidphy_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	phy = devm_phy_create(dev, NULL, &rockchip_inno_csidphy_ops);
-	if (IS_ERR(phy)) {
-		dev_err(dev, "failed to create phy\n");
-		return PTR_ERR(phy);
+	if (of_property_present(dev->of_node, "rockchip,split-mode")) {
+		if (priv->drv_data != &rk3588_mipidphy_drv_data)
+			return -EINVAL;
+
+		ret = of_parse_phandle_with_fixed_args(dev->of_node, "rockchip,split-mode",
+						      1, 0, &split_grf);
+		if (ret)
+			return ret;
+		priv->sys_grf = syscon_node_to_regmap(split_grf.np);
+		of_node_put(split_grf.np);
+		if (IS_ERR(priv->sys_grf))
+			return PTR_ERR(priv->sys_grf);
+		priv->sys_grf_index = split_grf.args[0];
+		if (priv->sys_grf_index > 1)
+			return -EINVAL;
+
+		mutex_init(&priv->split_lock);
+		for (unsigned int i = 0; i < ARRAY_SIZE(priv->split); i++) {
+			struct csidphy_split_port *port = &priv->split[i];
+
+			phy = devm_phy_create(dev, NULL, &rockchip_inno_csidphy_split_ops);
+			if (IS_ERR(phy))
+				return PTR_ERR(phy);
+			port->phy = phy;
+			port->parent = priv;
+			port->index = i;
+			phy_set_drvdata(phy, port);
+		}
+
+		phy_provider = devm_of_phy_provider_register(dev,
+							    rockchip_inno_csidphy_split_xlate);
+	} else {
+		phy = devm_phy_create(dev, NULL, &rockchip_inno_csidphy_ops);
+		if (IS_ERR(phy))
+			return dev_err_probe(dev, PTR_ERR(phy), "failed to create phy\n");
+		phy_set_drvdata(phy, priv);
+		phy_provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
 	}
-
-	phy_set_drvdata(phy, priv);
-
-	phy_provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
 	if (IS_ERR(phy_provider)) {
 		dev_err(dev, "failed to register phy provider\n");
 		return PTR_ERR(phy_provider);
