@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+#include "rk3588-orangepi-5-dsi1-lcd.dtsi"
+
+/ {
+	compatible = "xunlong,orangepi-5-plus", "rockchip,rk3588";
+};
+
+&lcd_backlight {
+	pwms = <&pwm2 0 25000 0>;
+};
+
+&lcd_panel {
+	enable-gpios = <&gpio1 RK_PD2 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&gpio2 RK_PC1 GPIO_ACTIVE_LOW>;
+};
+
+&lcd_touchscreen {
+	interrupt-parent = <&gpio2>;
+	interrupts = <RK_PB2 IRQ_TYPE_LEVEL_LOW>;
+	irq-gpios = <&gpio2 RK_PB2 GPIO_ACTIVE_HIGH>;
+	reset-gpios = <&gpio2 RK_PB5 GPIO_ACTIVE_HIGH>;
+};
+
+&pinctrl {
+	lcd {
+		lcd_panel_pins: lcd-panel-pins {
+			rockchip,pins = <1 RK_PD2 RK_FUNC_GPIO &pcfg_pull_none>,
+					<2 RK_PC1 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+&pwm2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm2m2_pins>;
+	status = "okay";
+};

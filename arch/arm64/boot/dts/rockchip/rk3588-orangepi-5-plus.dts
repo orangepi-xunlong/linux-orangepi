@@ -16,6 +16,17 @@
 	model = "Xunlong Orange Pi 5 Plus";
 	compatible = "xunlong,orangepi-5-plus", "rockchip,rk3588";
 
+	gpio-leds {
+		pinctrl-names = "default";
+		pinctrl-0 = <&leds_rgb>;
+
+		led-2 {
+			gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_HIGH>;
+			label = "green_led";
+			linux,default-trigger = "heartbeat";
+		};
+	};
+
 	hdmi0-con {
 		compatible = "hdmi-connector";
 		type = "a";
@@ -292,9 +303,7 @@
 };
 
 &led_green_pwm {
-	label = "green_led";
-	linux,default-trigger = "heartbeat";
-	pwms = <&pwm2 0 25000 0>;
+	status = "disabled";
 };
 
 /* phy1 - M.KEY socket */
@@ -336,8 +345,9 @@
 	};
 
 	leds {
-		blue_led_pin: blue-led {
-			rockchip,pins = <3 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>;
+		leds_rgb: leds-rgb {
+			rockchip,pins = <3 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>,
+					<3 RK_PB1 RK_FUNC_GPIO &pcfg_pull_up>;
 		};
 	};
 
@@ -368,12 +378,6 @@
 			rockchip,pins = <4 RK_PB0 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
-};
-
-&pwm2 {
-	pinctrl-0 = <&pwm2m1_pins>;
-	pinctrl-names = "default";
-	status = "okay";
 };
 
 &pwm3 {
