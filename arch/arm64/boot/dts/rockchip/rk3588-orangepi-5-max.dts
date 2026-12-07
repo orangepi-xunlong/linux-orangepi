@@ -81,8 +81,17 @@
 };
 
 &hdmi1_in {
-	hdmi1_in_vp1: endpoint {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	hdmi1_in_vp1: endpoint@0 {
+		reg = <0>;
 		remote-endpoint = <&vp1_out_hdmi1>;
+	};
+
+	hdmi1_in_vp0: endpoint@1 {
+		reg = <1>;
+		remote-endpoint = <&vp0_out_hdmi1>;
 	};
 };
 
@@ -165,6 +174,11 @@
 	vp0_out_hdmi0: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
 		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
 		remote-endpoint = <&hdmi0_in_vp0>;
+	};
+
+	vp0_out_hdmi1: endpoint@ROCKCHIP_VOP2_EP_HDMI1 {
+		reg = <ROCKCHIP_VOP2_EP_HDMI1>;
+		remote-endpoint = <&hdmi1_in_vp0>;
 	};
 };
 
