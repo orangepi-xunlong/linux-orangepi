@@ -1561,6 +1561,8 @@ static unsigned long rk3576_set_intf_mux(struct vop2_video_port *vp, int id, u32
 	return dclk_in_rate * 1000LL;
 }
 
+#define RK3588_VOP2_MAX_DCLK_RATE	600000000UL
+
 /*
  * calc the dclk on rk3588
  * the available div of dclk is 1, 2, 4
@@ -1599,24 +1601,27 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
 	unsigned long if_pixclk_rate;
 	int K = 1;
 
+	*dclk_out_div = 1;
+	*if_pixclk_div = 1;
+	*if_dclk_div = 1;
+
 	if (vop2_output_if_is_hdmi(id)) {
 		/*
-		 * K = 2: dclk_core = if_pixclk_rate > if_dclk_rate
-		 * K = 1: dclk_core = hdmie_edp_dclk > if_pixclk_rate
+		 * HDMI uses half the timing pixel clock for YUV420.
+		 * In FRL mode the CRU supplies the VOP clock. For 4K120 RGB
+		 * and 8K60 YUV420, halve the VOP input clock and the HDMI
+		 * dividers together to keep the interface clocks unchanged.
 		 */
-		if (output_mode == ROCKCHIP_OUT_MODE_YUV420) {
-			dclk_rate = dclk_rate >> 1;
-			K = 2;
-		}
+		if (output_mode == ROCKCHIP_OUT_MODE_YUV420)
+			dclk_rate >>= 1;
 
-		/*
-		 * if_pixclk_rate = (dclk_core_rate << 1) / K;
-		 * if_dclk_rate = dclk_core_rate / K;
-		 * *if_pixclk_div = dclk_rate / if_pixclk_rate;
-		 * *if_dclk_div = dclk_rate / if_dclk_rate;
-		 */
 		*if_pixclk_div = 2;
 		*if_dclk_div = 4;
+		if (vcstate->frl_enabled && dclk_rate > RK3588_VOP2_MAX_DCLK_RATE) {
+			dclk_rate >>= 1;
+			*if_pixclk_div = 1;
+			*if_dclk_div = 2;
+		}
 	} else if (vop2_output_if_is_edp(id)) {
 		/*
 		 * edp_pixclk = edp_dclk > dclk_core
@@ -1635,7 +1640,7 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
 		else
 			dclk_out_rate = v_pixclk >> 2;
 
-		dclk_rate = rk3588_calc_dclk(dclk_out_rate, 600000000);
+		dclk_rate = rk3588_calc_dclk(dclk_out_rate, RK3588_VOP2_MAX_DCLK_RATE);
 		if (!dclk_rate) {
 			drm_err(vop2->drm, "DP dclk_out_rate out of range, dclk_out_rate: %ld Hz\n",
 				dclk_out_rate);
@@ -1652,7 +1657,7 @@ static unsigned long rk3588_calc_cru_cfg(struct vop2_video_port *vp, int id,
 		 * dclk_rate = N * dclk_core_rate N = (1,2,4 ),
 		 * we get a little factor here
 		 */
-		dclk_rate = rk3588_calc_dclk(dclk_out_rate, 600000000);
+		dclk_rate = rk3588_calc_dclk(dclk_out_rate, RK3588_VOP2_MAX_DCLK_RATE);
 		if (!dclk_rate) {
 			drm_err(vop2->drm, "MIPI dclk out of range, dclk_out_rate: %ld Hz\n",
 				dclk_out_rate);
