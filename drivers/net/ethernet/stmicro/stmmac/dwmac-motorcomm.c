@@ -12,8 +12,11 @@
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/pci.h>
+#include <linux/phy.h>
 #include <linux/slab.h>
 #include <linux/stmmac.h>
+#include <linux/string.h>
+#include <linux/unaligned.h>
 
 #include "dwmac4.h"
 #include "stmmac.h"
@@ -51,6 +54,17 @@
 #define EFUSE_PATCH_MAX_NUM			39
 #define EFUSE_ADDR_MACA0LR			0x1520
 #define EFUSE_ADDR_MACA0HR			0x1524
+#define EFUSE_LED_SCHEME_OFFSET			0x00
+#define EFUSE_LED_SCHEME_MASK			GENMASK(4, 0)
+#define EFUSE_LED_SCHEME_CUSTOM			0x1f
+#define EFUSE_LED_FIRST_PROFILE_END		255
+#define EFUSE_LED_SECOND_PROFILE_END		209
+#define EFUSE_LED_NUM_STATES			4
+#define YT6801_PHY_LED_NUM_REGS			5
+#define YT6801_PHY_EXT_ADDR			0x1e
+#define YT6801_PHY_EXT_DATA			0x1f
+#define YT6801_PHY_LED_CFG			0xa00b
+#define YT6801_PHY_COPPER_PAGE			0
 
 struct motorcomm_efuse_patch {
 	__le16 addr;
@@ -58,7 +72,9 @@ struct motorcomm_efuse_patch {
 } __packed;
 
 struct dwmac_motorcomm_priv {
+	struct device *dev;
 	void __iomem *base;
+	u16 led_cfg[YT6801_PHY_LED_NUM_REGS];
 };
 
 static int motorcomm_efuse_read_byte(struct dwmac_motorcomm_priv *priv,
@@ -146,6 +162,83 @@ static int motorcomm_efuse_read_mac(struct device *dev,
 	mac[5] = FIELD_GET(GENMASK(7, 0), maca0lr);
 
 	return 0;
+}
+
+static int motorcomm_efuse_read_led_profile(struct dwmac_motorcomm_priv *priv,
+					    u8 end)
+{
+	u8 data[EFUSE_LED_NUM_STATES * sizeof(priv->led_cfg)];
+	const u8 *active = data + sizeof(data) - sizeof(priv->led_cfg);
+	u8 start = end + 1 - sizeof(data);
+	int i, ret;
+
+	for (i = 0; i < sizeof(data); i++) {
+		ret = motorcomm_efuse_read_byte(priv, start + i, &data[i]);
+		if (ret)
+			return ret;
+	}
+
+	if (!memchr_inv(data, 0, sizeof(data)))
+		return -ENOENT;
+
+	/* The active-state settings occupy the last five words. */
+	for (i = 0; i < ARRAY_SIZE(priv->led_cfg); i++)
+		priv->led_cfg[i] = get_unaligned_le16(active + i * sizeof(priv->led_cfg[0]));
+
+	return 0;
+}
+
+static int motorcomm_efuse_read_led(struct dwmac_motorcomm_priv *priv)
+{
+	u8 scheme;
+	int ret;
+
+	ret = motorcomm_efuse_read_byte(priv, EFUSE_LED_SCHEME_OFFSET, &scheme);
+	if (ret)
+		return ret;
+
+	if (FIELD_GET(EFUSE_LED_SCHEME_MASK, scheme) != EFUSE_LED_SCHEME_CUSTOM)
+		return -ENOENT;
+
+	/* A populated second slot supersedes the factory settings. */
+	ret = motorcomm_efuse_read_led_profile(priv, EFUSE_LED_SECOND_PROFILE_END);
+	if (ret == -ENOENT)
+		ret = motorcomm_efuse_read_led_profile(priv, EFUSE_LED_FIRST_PROFILE_END);
+
+	return ret;
+}
+
+static void motorcomm_link_up(void *bsp_priv, phy_interface_t interface,
+			      int speed, unsigned int mode)
+{
+	struct dwmac_motorcomm_priv *priv = bsp_priv;
+	struct net_device *ndev = dev_get_drvdata(priv->dev);
+	struct phy_device *phydev = ndev->phydev;
+	int oldpage, ret = 0;
+	int i;
+
+	if (!phydev)
+		return;
+
+	/* Apply the board's active-state profile after PHY initialization. */
+	oldpage = phy_select_page(phydev, YT6801_PHY_COPPER_PAGE);
+	if (oldpage >= 0) {
+		for (i = 0; i < ARRAY_SIZE(priv->led_cfg); i++) {
+			ret = __phy_write(phydev, YT6801_PHY_EXT_ADDR,
+					  YT6801_PHY_LED_CFG + i);
+			if (ret < 0)
+				break;
+
+			ret = __phy_write(phydev, YT6801_PHY_EXT_DATA, priv->led_cfg[i]);
+			if (ret < 0)
+				break;
+		}
+	}
+
+	ret = phy_restore_page(phydev, oldpage, ret);
+	if (ret < 0)
+		dev_warn_ratelimited(priv->dev, "failed to apply PHY LED profile: %d\n",
+				     ret);
 }
 
 static void motorcomm_deassert_mdio_phy_reset(struct dwmac_motorcomm_priv *priv)
@@ -301,6 +394,8 @@ static int motorcomm_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (!priv)
 		return -ENOMEM;
 
+	priv->dev = &pdev->dev;
+
 	plat = motorcomm_default_plat_data(pdev);
 	if (!plat)
 		return -ENOMEM;
@@ -347,6 +442,12 @@ static int motorcomm_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		return dev_err_probe(&pdev->dev, ret,
 				     "failed to read MAC address from eFuse\n");
 	}
+
+	ret = motorcomm_efuse_read_led(priv);
+	if (!ret)
+		plat->fix_mac_speed = motorcomm_link_up;
+	else if (ret != -ENOENT)
+		dev_warn(&pdev->dev, "failed to read eFuse LED profile: %d\n", ret);
 
 	ret = motorcomm_setup_irq(pdev, &res, plat);
 	if (ret)
