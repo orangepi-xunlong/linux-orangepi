@@ -77,7 +77,6 @@
 
 	fan: pwm-fan {
 		compatible = "pwm-fan";
-		cooling-levels = <0 70 75 80 100>;
 		fan-supply = <&vcc5v0_sys>;
 		#cooling-cells = <2>;
 	};
@@ -330,36 +329,6 @@
 		     &i2s2m0_sdi
 		     &i2s2m0_sdo>;
 	status = "okay";
-};
-
-&package_thermal {
-	polling-delay = <1000>;
-
-	cooling-maps {
-		map0 {
-			trip = <&package_fan0>;
-			cooling-device = <&fan THERMAL_NO_LIMIT 1>;
-		};
-
-		map1 {
-			trip = <&package_fan1>;
-			cooling-device = <&fan 2 THERMAL_NO_LIMIT>;
-		};
-	};
-
-	trips {
-		package_fan0: package-fan0 {
-			temperature = <55000>;
-			hysteresis = <2000>;
-			type = "active";
-		};
-
-		package_fan1: package-fan1 {
-			temperature = <65000>;
-			hysteresis = <2000>;
-			type = "active";
-		};
-	};
 };
 
 &pcie30phy {
@@ -868,3 +837,5 @@
 &vop {
 	status = "okay";
 };
+
+#include "rk3588-orangepi-fan-thermal.dtsi"

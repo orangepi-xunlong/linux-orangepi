@@ -218,24 +218,46 @@
 
 	cooling-maps {
 		map0 {
-			trip = <&fan_passive>;
-			cooling-device = <&fan 2 4>;
+			trip = <&fan_trip_40>;
+			cooling-device = <&fan 2 2>;
 		};
 
 		map1 {
-			trip = <&fan_hot>;
+			trip = <&fan_trip_50>;
+			cooling-device = <&fan 3 3>;
+		};
+
+		map2 {
+			trip = <&fan_trip_55>;
+			cooling-device = <&fan 4 4>;
+		};
+
+		map3 {
+			trip = <&fan_trip_60>;
 			cooling-device = <&fan 5 5>;
 		};
 	};
 
 	trips {
-		fan_passive: trip-fan-passive {
+		fan_trip_40: fan-40 {
 			temperature = <40000>;
 			hysteresis = <3000>;
 			type = "active";
 		};
 
-		fan_hot: trip-fan-hot {
+		fan_trip_50: fan-50 {
+			temperature = <50000>;
+			hysteresis = <3000>;
+			type = "active";
+		};
+
+		fan_trip_55: fan-55 {
+			temperature = <55000>;
+			hysteresis = <3000>;
+			type = "active";
+		};
+
+		fan_trip_60: fan-60 {
 			temperature = <60000>;
 			hysteresis = <3000>;
 			type = "active";

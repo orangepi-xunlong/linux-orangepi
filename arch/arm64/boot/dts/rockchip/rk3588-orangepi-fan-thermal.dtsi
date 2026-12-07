@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+
+&fan {
+	cooling-levels = <0 50 100 150 200 255>;
+};
+
+&package_thermal {
+	polling-delay = <1000>;
+
+	cooling-maps {
+		map0 {
+			trip = <&fan_trip_50>;
+			cooling-device = <&fan 1 1>;
+		};
+
+		map1 {
+			trip = <&fan_trip_55>;
+			cooling-device = <&fan 2 2>;
+		};
+
+		map2 {
+			trip = <&fan_trip_60>;
+			cooling-device = <&fan 3 3>;
+		};
+
+		map3 {
+			trip = <&fan_trip_65>;
+			cooling-device = <&fan 4 4>;
+		};
+
+		map4 {
+			trip = <&fan_trip_70>;
+			cooling-device = <&fan 5 5>;
+		};
+	};
+
+	trips {
+		fan_trip_50: fan-50 {
+			temperature = <50000>;
+			hysteresis = <2000>;
+			type = "active";
+		};
+
+		fan_trip_55: fan-55 {
+			temperature = <55000>;
+			hysteresis = <2000>;
+			type = "active";
+		};
+
+		fan_trip_60: fan-60 {
+			temperature = <60000>;
+			hysteresis = <2000>;
+			type = "active";
+		};
+
+		fan_trip_65: fan-65 {
+			temperature = <65000>;
+			hysteresis = <2000>;
+			type = "active";
+		};
+
+		fan_trip_70: fan-70 {
+			temperature = <70000>;
+			hysteresis = <2000>;
+			type = "active";
+		};
+	};
+};

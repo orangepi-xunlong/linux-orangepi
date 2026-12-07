@@ -2,6 +2,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/thermal/thermal.h>
 #include "rk3588s-orangepi-5-5b.dtsi"
 #include "rk3588s-orangepi-5-camera-ports.dtsi"
 #include "rk3588-orangepi-5-dp-audio.dtsi"
@@ -24,6 +25,13 @@
 		simple-audio-card,codec {
 			/delete-property/ system-clock-frequency;
 		};
+	};
+
+	fan: pwm-fan {
+		compatible = "pwm-fan";
+		#cooling-cells = <2>;
+		fan-supply = <&vcc5v0_sys>;
+		pwms = <&pwm12 0 50000 0>;
 	};
 
 	vcc3v3_pcie20: regulator-vcc3v3-pcie20 {
@@ -53,10 +61,24 @@
 	status = "okay";
 };
 
+&pwm12 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm12m1_pins>;
+	status = "okay";
+};
+
 &sata0 {
 	sata-port@0 {
 		target-supply = <&vcc3v3_pcie20>;
 	};
+};
+
+/*
+ * On boards with the PWM fan header, microSD is fed directly by
+ * VCC_3V3_S3 and GPIO4_B5 is FAN_EN.
+ */
+&sdmmc {
+	vmmc-supply = <&vcc_3v3_s3>;
 };
 
 &sfc {
@@ -66,3 +88,9 @@
 &usb_host0_xhci {
 	role-switch-default-mode = "host";
 };
+
+&vcc_3v3_sd_s0 {
+	status = "disabled";
+};
+
+#include "rk3588-orangepi-fan-thermal.dtsi"

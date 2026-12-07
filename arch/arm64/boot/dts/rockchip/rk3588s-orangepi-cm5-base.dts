@@ -52,7 +52,6 @@
 		compatible = "pwm-fan";
 		#cooling-cells = <2>;
 		pwms = <&pwm13 0 20000000 0>;
-		cooling-levels = <0 50 100 150 200 255>;
 	};
 
 	hdmi0-con {
@@ -332,36 +331,6 @@
 	};
 };
 
-&package_thermal {
-	polling-delay = <1000>;
-
-	cooling-maps {
-		map0 {
-			trip = <&fan_passive>;
-			cooling-device = <&fan 1 4>;
-		};
-
-		map1 {
-			trip = <&fan_hot>;
-			cooling-device = <&fan 5 5>;
-		};
-	};
-
-	trips {
-		fan_passive: trip-fan-passive {
-			temperature = <50000>;
-			hysteresis = <3000>;
-			type = "active";
-		};
-
-		fan_hot: trip-fan-hot {
-			temperature = <70000>;
-			hysteresis = <3000>;
-			type = "active";
-		};
-	};
-};
-
 &pwm2 {
 	status = "okay";
 };
@@ -490,3 +459,5 @@
 };
 
 #include "rk3588-orangepi-5-hdmi0-audio.dtsi"
+
+#include "rk3588-orangepi-fan-thermal.dtsi"
