@@ -57,6 +57,7 @@ struct rk_i2s_tdm_dev {
 	struct snd_dmaengine_dai_dma_data playback_dma_data;
 	struct reset_control *tx_reset;
 	struct reset_control *rx_reset;
+	struct reset_control *h_reset;
 	const struct rk_i2s_soc_data *soc_data;
 	bool is_master_mode;
 	bool io_multiplex;
@@ -202,12 +203,19 @@ static void rockchip_snd_xfer_sync_reset(struct rk_i2s_tdm_dev *i2s_tdm)
 	udelay(10);
 }
 
-static void rockchip_snd_reset(struct reset_control *rc)
+static int rockchip_snd_reset(struct reset_control *rc)
 {
-	reset_control_assert(rc);
+	int ret;
+
+	ret = reset_control_assert(rc);
+	if (ret)
+		return ret;
+
 	udelay(10);
-	reset_control_deassert(rc);
+	ret = reset_control_deassert(rc);
 	udelay(10);
+
+	return ret;
 }
 
 static void rockchip_snd_xfer_clear(struct rk_i2s_tdm_dev *i2s_tdm,
@@ -748,6 +756,37 @@ static int rockchip_i2s_tdm_hw_params(struct snd_pcm_substream *substream,
 	return rockchip_i2s_io_multiplex(substream, dai);
 }
 
+static int rockchip_i2s_tdm_prepare(struct snd_pcm_substream *substream,
+				    struct snd_soc_dai *dai)
+{
+	struct rk_i2s_tdm_dev *i2s_tdm = to_info(dai);
+	unsigned int clr;
+	int ret;
+
+	if (i2s_tdm->is_master_mode || i2s_tdm->has_playback || !i2s_tdm->h_reset)
+		return 0;
+
+	ret = regmap_read(i2s_tdm->regmap, I2S_CLR, &clr);
+	if (ret || !(clr & I2S_CLR_RXC))
+		return ret;
+
+	/*
+	 * The previous stop may have left the RX FIFO clear pending while
+	 * the external bit clock was absent. Reset the AHB domain first
+	 * and restore the PCM configuration before starting capture again.
+	 */
+	ret = rockchip_snd_reset(i2s_tdm->h_reset);
+	if (ret)
+		return ret;
+
+	ret = rockchip_snd_reset(i2s_tdm->rx_reset);
+	if (ret)
+		return ret;
+
+	regcache_mark_dirty(i2s_tdm->regmap);
+	return regcache_sync(i2s_tdm->regmap);
+}
+
 static int rockchip_i2s_tdm_trigger(struct snd_pcm_substream *substream,
 				    int cmd, struct snd_soc_dai *dai)
 {
@@ -829,6 +868,7 @@ static int rockchip_i2s_tdm_set_bclk_ratio(struct snd_soc_dai *dai,
 static const struct snd_soc_dai_ops rockchip_i2s_tdm_dai_ops = {
 	.probe = rockchip_i2s_tdm_dai_probe,
 	.hw_params = rockchip_i2s_tdm_hw_params,
+	.prepare = rockchip_i2s_tdm_prepare,
 	.set_bclk_ratio	= rockchip_i2s_tdm_set_bclk_ratio,
 	.set_fmt = rockchip_i2s_tdm_set_fmt,
 	.set_sysclk = rockchip_i2s_tdm_set_sysclk,
@@ -1273,6 +1313,12 @@ static int rockchip_i2s_tdm_probe(struct platform_device *pdev)
 		return dev_err_probe(i2s_tdm->dev, PTR_ERR(i2s_tdm->rx_reset),
 				     "Error in rx-m reset control\n");
 	}
+
+	i2s_tdm->h_reset = devm_reset_control_get_optional_exclusive(&pdev->dev,
+							     "h");
+	if (IS_ERR(i2s_tdm->h_reset))
+		return dev_err_probe(i2s_tdm->dev, PTR_ERR(i2s_tdm->h_reset),
+				     "Error in AHB reset control\n");
 
 	i2s_tdm->hclk = devm_clk_get(&pdev->dev, "hclk");
 	if (IS_ERR(i2s_tdm->hclk)) {

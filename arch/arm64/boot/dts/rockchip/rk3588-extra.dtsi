@@ -204,8 +204,8 @@
 		dmas = <&dmac2 21>;
 		dma-names = "rx";
 		power-domains = <&power RK3588_PD_VO1>;
-		resets = <&cru SRST_M_I2S7_8CH_RX>;
-		reset-names = "rx-m";
+		resets = <&cru SRST_M_I2S7_8CH_RX>, <&cru SRST_H_I2S7_8CH>;
+		reset-names = "rx-m", "h";
 		#sound-dai-cells = <0>;
 		status = "disabled";
 	};

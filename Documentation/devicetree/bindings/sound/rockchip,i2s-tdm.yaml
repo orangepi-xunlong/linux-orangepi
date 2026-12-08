@@ -75,16 +75,17 @@ properties:
 
   resets:
     minItems: 1
-    maxItems: 2
-    description: resets for the tx and rx directions
+    maxItems: 3
+    description: Resets for the TX, RX, and AHB register domains.
 
   reset-names:
     minItems: 1
-    maxItems: 2
+    maxItems: 3
     items:
       enum:
         - tx-m
         - rx-m
+        - h
 
   port:
     $ref: audio-graph-port.yaml#
