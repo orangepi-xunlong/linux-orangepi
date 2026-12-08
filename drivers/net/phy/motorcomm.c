@@ -10,6 +10,7 @@
 #include <linux/etherdevice.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/phy.h>
 #include <linux/property.h>
 
@@ -220,6 +221,7 @@
 #define YT8521_LED0_CFG_REG			0xA00C
 #define YT8521_LED1_CFG_REG			0xA00D
 #define YT8521_LED2_CFG_REG			0xA00E
+#define YT8531_LED_BLINK_CFG_REG		0xA00F
 #define YT8521_LED_ACT_BLK_IND			BIT(13)
 #define YT8521_LED_FDX_ON_EN			BIT(12)
 #define YT8521_LED_HDX_ON_EN			BIT(11)
@@ -1827,6 +1829,52 @@ static int yt8521_led_hw_control_get(struct phy_device *phydev, u8 index,
 	return 0;
 }
 
+static void yt8531_init_orangepi_leds(struct phy_device *phydev)
+{
+	static const char * const boards[] = {
+		"xunlong,orangepi-5",
+		"xunlong,orangepi-5b",
+		"xunlong,orangepi-5-max",
+		"xunlong,orangepi-5-plus",
+		"xunlong,orangepi-5-pro",
+		"xunlong,orangepi-5-ultra",
+		"xunlong,orangepi-cm5",
+		NULL,
+	};
+	static const struct {
+		u16 reg;
+		u16 value;
+	} led_config[] = {
+		{ YT8521_LED1_CFG_REG, 0x0670 },
+		{ YT8521_LED2_CFG_REG, 0x2070 },
+		{ YT8531_LED_BLINK_CFG_REG, 0x007e },
+	};
+	struct device_node *leds __free(device_node) = NULL;
+	unsigned int i;
+	int ret;
+
+	if (!of_machine_compatible_match(boards))
+		return;
+
+	leds = of_get_child_by_name(phydev->mdio.dev.of_node, "leds");
+	if (of_device_is_available(leds))
+		return;
+
+	/* Restore the RJ45 LED defaults used by the Orange Pi 6.1 kernel. */
+	phy_lock_mdio_bus(phydev);
+	for (i = 0; i < ARRAY_SIZE(led_config); i++) {
+		ret = ytphy_write_ext(phydev, led_config[i].reg,
+				      led_config[i].value);
+		if (ret < 0)
+			break;
+	}
+	phy_unlock_mdio_bus(phydev);
+
+	if (ret < 0)
+		phydev_warn(phydev, "Failed to configure LED register 0x%04x: %d\n",
+			    led_config[i].reg, ret);
+}
+
 static int yt8531_config_init(struct phy_device *phydev)
 {
 	struct device *dev = &phydev->mdio.dev;
@@ -1859,6 +1907,8 @@ static int yt8531_config_init(struct phy_device *phydev)
 	phy_unlock_mdio_bus(phydev);
 	if (ret < 0)
 		return ret;
+
+	yt8531_init_orangepi_leds(phydev);
 
 	return 0;
 }
