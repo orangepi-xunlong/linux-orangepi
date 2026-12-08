@@ -1,3 +1,17 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 
-#include "rockchip-rk3588-sata2.dtso"
+/dts-v1/;
+/plugin/;
+
+/* The board must route this combo PHY to a SATA-capable connector. */
+&pcie2x1l1 {
+	status = "disabled";
+};
+
+&combphy2_psu {
+	status = "okay";
+};
+
+&sata2 {
+	status = "okay";
+};

@@ -376,7 +376,7 @@ DTC_FLAGS_rk3576-orangepi-zero-3w-pro += -@
 
 dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588s-orangepi-5-sata-i2c-spi-can.dtb
 rk3588s-orangepi-5-sata-i2c-spi-can-dtbs := rk3588s-orangepi-5.dtb \
-	overlay/rockchip-rk3588-sata0.dtbo \
+	overlay/rockchip-rk3588-ssd-sata0.dtbo \
 	overlay/rockchip-rk3588-i2c1-m4.dtbo \
 	overlay/rockchip-rk3588-i2c5-m3.dtbo \
 	overlay/rockchip-rk3588-spi4-m0-cs1.dtbo \
