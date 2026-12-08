@@ -315,6 +315,10 @@
 	status = "disabled";
 };
 
+&{/pwm-leds} {
+	status = "disabled";
+};
+
 /* phy1 - M.KEY socket */
 &pcie2x1l0 {
 	reset-gpios = <&gpio4 RK_PA5 GPIO_ACTIVE_HIGH>;
