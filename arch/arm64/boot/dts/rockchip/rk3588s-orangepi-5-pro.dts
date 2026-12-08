@@ -20,13 +20,18 @@
 		compatible = "simple-audio-card";
 		pinctrl-names = "default";
 		pinctrl-0 = <&hp_detect>;
+		simple-audio-card,aux-devs = <&headphone_amp>;
+		simple-audio-card,bitclock-master = <&opi5pro_audio_cpu>;
 		simple-audio-card,format = "i2s";
+		simple-audio-card,frame-master = <&opi5pro_audio_cpu>;
 		simple-audio-card,hp-det-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_HIGH>;
 		simple-audio-card,mclk-fs = <256>;
 		simple-audio-card,name = "rockchip,es8388";
 		simple-audio-card,routing =
-			"Headphones", "LOUT1",
-			"Headphones", "ROUT1",
+			"Headphone Amp INL", "LOUT1",
+			"Headphone Amp INR", "ROUT1",
+			"Headphones", "Headphone Amp OUTL",
+			"Headphones", "Headphone Amp OUTR",
 			"LINPUT1", "Microphone Jack",
 			"RINPUT1", "Microphone Jack",
 			"LINPUT2", "Onboard Microphone",
@@ -36,14 +41,19 @@
 			"Microphone", "Onboard Microphone",
 			"Headphone", "Headphones";
 
-		simple-audio-card,cpu {
+		opi5pro_audio_cpu: simple-audio-card,cpu {
 			sound-dai = <&i2s2_2ch>;
 		};
 
 		simple-audio-card,codec {
 			sound-dai = <&es8388>;
-			system-clock-frequency = <12288000>;
 		};
+	};
+
+	headphone_amp: headphone-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&gpio4 RK_PB5 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Headphone Amp";
 	};
 
 	hdmi1-con {
@@ -166,7 +176,7 @@
 &i2c1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c1m4_xfer>;
-	status = "okay";
+	status = "disabled";
 };
 
 &i2c3 {
@@ -185,6 +195,7 @@
 		assigned-clock-rates = <12288000>;
 		assigned-clocks = <&cru I2S2_2CH_MCLKOUT>;
 		clocks = <&cru I2S2_2CH_MCLKOUT>;
+		clock-names = "mclk";
 		everest,mic-lrck-same;
 		pinctrl-names = "default";
 		pinctrl-0 = <&i2s2m1_mclk>;
@@ -194,7 +205,7 @@
 &i2c4 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c4m3_xfer>;
-	status = "okay";
+	status = "disabled";
 };
 
 &i2s2_2ch {
@@ -329,6 +340,11 @@
 	status = "okay";
 };
 
+/* The microSD slot uses VCC_3V3_S3 directly. GPIO4_B5 enables headphone audio. */
+&sdmmc {
+	vmmc-supply = <&vcc_3v3_s3>;
+};
+
 &sdio {
 	#address-cells = <1>;
 	#size-cells = <0>;
@@ -395,6 +411,10 @@
 	 * dp-lane-mux routes USB3 SuperSpeed to the correct lanes.
 	 */
 	rockchip,dp-lane-mux = <0 1>;
+};
+
+&vcc_3v3_sd_s0 {
+	status = "disabled";
 };
 
 &vp2 {
