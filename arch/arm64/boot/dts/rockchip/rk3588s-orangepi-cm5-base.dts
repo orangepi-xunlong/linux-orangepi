@@ -15,6 +15,7 @@
 
 #include "rk3588s-orangepi-cm5.dtsi"
 #include "rk3588s-orangepi-cm5-camera-ports.h"
+#include "rk3588-orangepi-sdmmc-cd.dtsi"
 
 / {
 	model = "Xunlong Orange Pi CM5 Base";
