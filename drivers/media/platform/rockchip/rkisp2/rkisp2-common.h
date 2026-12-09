@@ -593,6 +593,11 @@ void rkisp2_params_pre_configure(struct rkisp2_params *params,
 				 const struct v4l2_mbus_framefmt *sp_src_frm);
 void rkisp2_params_post_configure(struct rkisp2_params *params);
 
+static inline bool rkisp2_mi_downsamples_chroma(const struct v4l2_format_info *info)
+{
+	return v4l2_is_format_yuv(info) && info->hdiv == 2 && info->vdiv == 2;
+}
+
 void rkisp2_resizer_configure(struct rkisp2_resizer *rsz,
 			      struct v4l2_rect *crop);
 void rkisp2_resizer_pre_configure(struct rkisp2_device *rkisp2,

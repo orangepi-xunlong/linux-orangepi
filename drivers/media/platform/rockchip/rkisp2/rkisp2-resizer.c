@@ -217,7 +217,8 @@ static void rkisp2_format_xysubs(const struct v4l2_format_info *info,
 {
 	if (info && v4l2_is_format_yuv(info)) {
 		*xsubs = info->hdiv ?: 1;
-		*ysubs = info->vdiv ?: 1;
+		/* The ISP 3.0 memory interface converts 4:2:2 to 4:2:0. */
+		*ysubs = rkisp2_mi_downsamples_chroma(info) ? 1 : (info->vdiv ?: 1);
 	} else {
 		*xsubs = 1;
 		*ysubs = 1;
@@ -264,6 +265,12 @@ static void rkisp2_resizer_config_rsz(struct rkisp2_resizer *rsz,
 
 	rkisp2_mbus_code_xysubs(src_fmt->code, &in_xsubs, &in_ysubs);
 	rkisp2_format_xysubs(rsz->source_fmt_info, &out_xsubs, &out_ysubs);
+
+	if (in_rect->width == out_rect->width && in_rect->height == out_rect->height &&
+	    in_xsubs == out_xsubs && in_ysubs == out_ysubs) {
+		rkisp2_resizer_disable_rsz(rsz);
+		return;
+	}
 
 	in_c.width = DIV_ROUND_UP(in_rect->width, in_xsubs);
 	in_c.height = DIV_ROUND_UP(in_rect->height, in_ysubs);
@@ -356,7 +363,7 @@ void rkisp2_resizer_configure(struct rkisp2_resizer *rsz,
 			rkisp2_resizer_config_dcrop(rsz, is_raw, crop);
 	}
 
-	if (crop->width == rsz->source_size.width && crop->height == rsz->source_size.height)
+	if (is_raw)
 		rkisp2_resizer_disable_rsz(rsz);
 	else
 		rkisp2_resizer_config_rsz(rsz, crop,

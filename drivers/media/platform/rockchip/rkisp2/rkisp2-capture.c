@@ -437,14 +437,9 @@ static void rkisp2_mp_config(struct rkisp2_capture *cap)
 	u32 mask = ISP3X_MPFBC_FORCE_UPD | ISP3X_MP_YUV_MODE;
 
 	reg = rkisp2_read(rkisp2, ISP3X_MPFBC_CTRL) & ~mask;
-	if (pixm->pixelformat == V4L2_PIX_FMT_NV21 ||
-	    pixm->pixelformat == V4L2_PIX_FMT_NV12 ||
-	    pixm->pixelformat == V4L2_PIX_FMT_NV21M ||
-	    pixm->pixelformat == V4L2_PIX_FMT_NV21M ||
-	    pixm->pixelformat == V4L2_PIX_FMT_YVU420)
-		reg |= ISP3X_SEPERATE_YUV_CFG;
-	else
-		reg |= ISP3X_SEPERATE_YUV_CFG | ISP3X_MP_YUV_MODE;
+	reg |= ISP3X_SEPERATE_YUV_CFG;
+	if (!rkisp2_mi_downsamples_chroma(cap->pix.info))
+		reg |= ISP3X_MP_YUV_MODE;
 	rkisp2_write(rkisp2, ISP3X_MPFBC_CTRL, reg);
 
 	rkisp2_mi_config_ctrl(cap);
@@ -494,14 +489,9 @@ static void rkisp2_sp_config(struct rkisp2_capture *cap)
 	u32 mask = ISP3X_MPFBC_FORCE_UPD | ISP3X_SP_YUV_MODE;
 
 	reg = rkisp2_read(rkisp2, ISP3X_MPFBC_CTRL) & ~mask;
-	if (pixm->pixelformat == V4L2_PIX_FMT_NV21 ||
-	    pixm->pixelformat == V4L2_PIX_FMT_NV12 ||
-	    pixm->pixelformat == V4L2_PIX_FMT_NV21M ||
-	    pixm->pixelformat == V4L2_PIX_FMT_NV21M ||
-	    pixm->pixelformat == V4L2_PIX_FMT_YVU420)
-		reg |= ISP3X_SEPERATE_YUV_CFG;
-	else
-		reg |= ISP3X_SEPERATE_YUV_CFG | ISP3X_SP_YUV_MODE;
+	reg |= ISP3X_SEPERATE_YUV_CFG;
+	if (!rkisp2_mi_downsamples_chroma(cap->pix.info))
+		reg |= ISP3X_SP_YUV_MODE;
 	rkisp2_write(rkisp2, ISP3X_MPFBC_CTRL, reg);
 
 	rkisp2_mi_config_ctrl(cap);
@@ -1104,7 +1094,8 @@ rkisp2_fill_pixfmt(const struct rkisp2_capture *cap,
 	struct v4l2_plane_pix_format *plane_y = &pixm->plane_fmt[0];
 	const struct v4l2_format_info *info;
 	unsigned int i;
-	u32 stride;
+	u32 stride = plane_y->bytesperline;
+	u32 stride_align;
 
 	memset(pixm->plane_fmt, 0, sizeof(pixm->plane_fmt));
 	info = v4l2_format_info(pixm->pixelformat);
@@ -1114,8 +1105,18 @@ rkisp2_fill_pixfmt(const struct rkisp2_capture *cap,
 	 * Clamp the stride to a reasonable value to avoid integer overflows
 	 * when calculating the bytesperline and sizeimage values.
 	 */
-	stride = clamp(DIV_ROUND_UP(plane_y->bytesperline, info->bpp[0]),
+	stride = clamp(DIV_ROUND_UP(stride, info->bpp[0]),
 		       pixm->width, 65536U);
+
+	/*
+	 * The ISP 3.0 memory interface uses a 128-bit AXI bus and ignores
+	 * the low four bits of the line length. Align the luma stride in
+	 * pixels so that every derived plane has a 16-byte stride.
+	 */
+	stride_align = 16 / info->bpp[0];
+	for (i = 1; i < info->comp_planes; i++)
+		stride_align = max_t(u32, stride_align, 16 * info->hdiv / info->bpp[i]);
+	stride = ALIGN(stride, stride_align);
 
 	plane_y->bytesperline = stride * info->bpp[0];
 	plane_y->sizeimage = plane_y->bytesperline * pixm->height;
