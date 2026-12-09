@@ -11,6 +11,8 @@
 #include <linux/hw_bitfield.h>
 #include <linux/bitops.h>
 #include <linux/clk.h>
+#include <linux/device/driver.h>
+#include <linux/etherdevice.h>
 #include <linux/phy.h>
 #include <linux/of_net.h>
 #include <linux/module.h>
@@ -21,6 +23,10 @@
 #include <linux/mfd/syscon.h>
 #include <linux/regmap.h>
 #include <linux/pm_runtime.h>
+
+#ifdef CONFIG_ROCKCHIP_CPUINFO
+#include <asm/cpu.h>
+#endif
 
 #include "stmmac_platform.h"
 
@@ -1579,6 +1585,57 @@ static void rk_gmac_exit(struct device *dev, void *bsp_priv_)
 	reset_control_put(bsp_priv->phy_reset);
 }
 
+#ifdef CONFIG_ROCKCHIP_CPUINFO
+static int rk_gmac_fallback_mac(struct device *dev, u8 *addr)
+{
+	u64 serial;
+	u32 low, high;
+	int id;
+
+	if (!cpuinfo_get_serial(&serial)) {
+		struct device_node *np;
+		bool available;
+
+		/* The OTP provider and cpuinfo driver may still be probing. */
+		np = of_find_compatible_node(NULL, NULL, "rockchip,cpuinfo");
+		available = of_device_is_available(np);
+		of_node_put(np);
+
+		if (available &&
+		    driver_deferred_probe_check_state(dev) == -EPROBE_DEFER)
+			return dev_err_probe(dev, -EPROBE_DEFER,
+					     "waiting for the SoC serial\n");
+
+		return 0;
+	}
+
+	if (!serial)
+		return 0;
+
+	/* Keep the 6.18 MAC format, with the port in the last nibble. */
+	low = lower_32_bits(serial);
+	high = upper_32_bits(serial);
+	id = of_alias_get_id(dev->of_node, "ethernet");
+	if (id < 0)
+		id = 0;
+
+	addr[0] = 0x02;	/* locally administered, unicast */
+	addr[1] = low >> 24;
+	addr[2] = low >> 16;
+	addr[3] = low >> 8;
+	addr[4] = low;
+	addr[5] = (high & 0xf0) | (id & 0x0f);
+
+	dev_info(dev, "derived MAC %pM from the SoC serial\n", addr);
+	return 0;
+}
+#else
+static inline int rk_gmac_fallback_mac(struct device *dev, u8 *addr)
+{
+	return 0;
+}
+#endif
+
 static int rk_gmac_probe(struct platform_device *pdev)
 {
 	struct plat_stmmacenet_data *plat_dat;
@@ -1599,6 +1656,12 @@ static int rk_gmac_probe(struct platform_device *pdev)
 	plat_dat = devm_stmmac_probe_config_dt(pdev, stmmac_res.mac);
 	if (IS_ERR(plat_dat))
 		return PTR_ERR(plat_dat);
+
+	if (data == &rk3588_ops && !is_valid_ether_addr(stmmac_res.mac)) {
+		ret = rk_gmac_fallback_mac(&pdev->dev, stmmac_res.mac);
+		if (ret)
+			return ret;
+	}
 
 	/* If the stmmac is not already selected as gmac4,
 	 * then make sure we fallback to gmac.

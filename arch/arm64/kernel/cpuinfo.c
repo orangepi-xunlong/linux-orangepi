@@ -15,6 +15,7 @@
 #include <linux/bug.h>
 #include <linux/compat.h>
 #include <linux/elf.h>
+#include <linux/export.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/personality.h>
@@ -42,6 +43,16 @@ void cpuinfo_set_serial(u64 serial)
 	/* Publish the value before making the serial record visible. */
 	smp_store_release(&system_serial_valid, true);
 }
+
+bool cpuinfo_get_serial(u64 *serial)
+{
+	if (!smp_load_acquire(&system_serial_valid))
+		return false;
+
+	*serial = READ_ONCE(system_serial);
+	return true;
+}
+EXPORT_SYMBOL_GPL(cpuinfo_get_serial);
 
 static inline const char *icache_policy_str(int l1ip)
 {
