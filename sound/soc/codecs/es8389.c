@@ -871,10 +871,10 @@ static int es8389_mute(struct snd_soc_dai *dai, int mute, int direction)
 		}
 	} else {
 		regmap_read(es8389->regmap, ES8389_CSM_STATE1, &regv);
-		if (regv != ES8389_STATE_ON) {
+		if ((regv & ES8389_CSM_STATE1_STATE_MASK) != ES8389_STATE_ON) {
 			regmap_write(es8389->regmap, ES8389_DAC_RESET, 0X02);
+			regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0xE4);
 		}
-		regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0xE4);
 		regmap_write(es8389->regmap, ES8389_RESET, 0x01);
 		regmap_write(es8389->regmap, ES8389_CLK_OFF1, 0xC3);
 		regmap_write(es8389->regmap, ES8389_ADC_EN, 0x8F);
