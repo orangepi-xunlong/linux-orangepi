@@ -208,6 +208,7 @@
 		 */
 		post-power-on-delay-ms = <200>;
 		reset-gpios = <&gpio0 RK_PD0 GPIO_ACTIVE_LOW>;
+		power-off-delay-us = <100000>;
 	};
 
 	wireless_bluetooth: wireless-bluetooth {
@@ -227,10 +228,11 @@
 	wireless_wlan: wireless-wlan {
 		compatible = "wlan-platdata";
 		wifi_chip_type = "ap6256";
+		clocks = <&hym8563>;
+		clock-names = "clk_wifi";
 		pinctrl-names = "default";
 		pinctrl-0 = <&wifi_host_wake_irq>;
 		WIFI,host_wake_irq = <&gpio0 RK_PA0 GPIO_ACTIVE_HIGH>;
-		WIFI,poweren_gpio = <&gpio0 RK_PD0 GPIO_ACTIVE_HIGH>;
 		status = "okay";
 	};
 
