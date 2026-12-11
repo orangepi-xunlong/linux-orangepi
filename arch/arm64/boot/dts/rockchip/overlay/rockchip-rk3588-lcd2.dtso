@@ -46,8 +46,8 @@
 };
 
 &dsi1_in {
-	dsi1_in_vp1: endpoint {
-		remote-endpoint = <&vp1_out_dsi1>;
+	dsi1_in_vp2: endpoint {
+		remote-endpoint = <&vp2_out_dsi1>;
 	};
 };
 
@@ -101,12 +101,12 @@
 	status = "okay";
 };
 
-&vp1 {
+&vp2 {
 	#address-cells = <1>;
 	#size-cells = <0>;
 
-	vp1_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
+	vp2_out_dsi1: endpoint@ROCKCHIP_VOP2_EP_MIPI1 {
 		reg = <ROCKCHIP_VOP2_EP_MIPI1>;
-		remote-endpoint = <&dsi1_in_vp1>;
+		remote-endpoint = <&dsi1_in_vp2>;
 	};
 };

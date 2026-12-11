@@ -74,8 +74,8 @@
 };
 
 &dp0_in {
-	dp0_in_vp2: endpoint {
-		remote-endpoint = <&vp2_out_dp0>;
+	dp0_in_vp1: endpoint {
+		remote-endpoint = <&vp1_out_dp0>;
 	};
 };
 
@@ -315,9 +315,9 @@
 	};
 };
 
-&vp2 {
-	vp2_out_dp0: endpoint@a {
+&vp1 {
+	vp1_out_dp0: endpoint@a {
 		reg = <ROCKCHIP_VOP2_EP_DP0>;
-		remote-endpoint = <&dp0_in_vp2>;
+		remote-endpoint = <&dp0_in_vp1>;
 	};
 };
