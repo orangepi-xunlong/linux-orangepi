@@ -48,11 +48,20 @@
 	status = "okay";
 };
 
+&hdmi_receiver_cma {
+	status = "okay";
+};
+
 &hdmi_receiver {
 	hpd-gpios = <&gpio3 RK_PD3 GPIO_ACTIVE_LOW>;
 	pinctrl-0 = <&hdmim2_rx_cec &hdmim2_rx_hpdin
 		     &hdmim2_rx_scl &hdmim2_rx_sda &hdmirx_hpd>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&hdmi_receiver_sound {
+	status = "okay";
 };
 
 &hdptxphy1 {
@@ -60,6 +69,10 @@
 };
 
 &i2s6_8ch {
+	status = "okay";
+};
+
+&i2s7_8ch {
 	status = "okay";
 };
 
