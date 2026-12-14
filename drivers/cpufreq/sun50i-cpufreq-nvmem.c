@@ -124,6 +124,28 @@ static u32 sun50i_h616_efuse_xlate(u32 speedbin)
 	return value;
 }
 
+/* A733 uses the backup grade if populated. The low byte is THS data. */
+static u32 sun60i_a733_efuse_xlate(u32 word)
+{
+	u32 grade = ((word >> 16) & 0xff) ?: ((word >> 8) & 0xff);
+
+	switch (grade) {
+	case 1 ... 6:
+		return grade;
+	case 0x14:
+	case 0x15:
+		return grade - 0x14 + 7;
+	default:
+		/* Only the common 800 mV points are safe for unknown grades. */
+		pr_warn("unknown A733 speed bin %#x, limiting CPU frequencies\n", grade);
+		return 0;
+	}
+}
+
+static struct sunxi_cpufreq_data sun60i_a733_cpufreq_data = {
+	.efuse_xlate = sun60i_a733_efuse_xlate,
+};
+
 static struct sunxi_cpufreq_data sun50i_h6_cpufreq_data = {
 	.efuse_xlate = sun50i_h6_efuse_xlate,
 };
@@ -137,6 +159,9 @@ static struct sunxi_cpufreq_data sun50i_h616_cpufreq_data = {
 };
 
 static const struct of_device_id cpu_opp_match_list[] = {
+	{ .compatible = "allwinner,sun60i-a733-operating-points",
+	  .data = &sun60i_a733_cpufreq_data,
+	},
 	{ .compatible = "allwinner,sun50i-h6-operating-points",
 	  .data = &sun50i_h6_cpufreq_data,
 	},
@@ -322,6 +347,7 @@ static struct platform_driver sun50i_cpufreq_driver = {
 };
 
 static const struct of_device_id sun50i_cpufreq_match_list[] = {
+	{ .compatible = "allwinner,sun60i-a733" },
 	{ .compatible = "allwinner,sun50i-h6" },
 	{ .compatible = "allwinner,sun50i-a100" },
 	{ .compatible = "allwinner,sun50i-h616" },
