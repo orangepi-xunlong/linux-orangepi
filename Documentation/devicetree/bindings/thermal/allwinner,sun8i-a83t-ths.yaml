@@ -24,6 +24,7 @@ properties:
       - allwinner,sun50i-h5-ths
       - allwinner,sun50i-h6-ths
       - allwinner,sun50i-h616-ths
+      - allwinner,sun60i-a733-ths
 
   clocks:
     minItems: 1
@@ -35,7 +36,7 @@ properties:
     minItems: 1
     items:
       - const: bus
-      - const: mod
+      - enum: [mod, gpadc]
 
   reg:
     maxItems: 1
@@ -63,6 +64,29 @@ properties:
       - 1
 
 allOf:
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun60i-a733-ths
+    then:
+      properties:
+        clock-names:
+          items:
+            - const: bus
+            - const: gpadc
+      required:
+        - nvmem-cells
+        - nvmem-cell-names
+    else:
+      properties:
+        clock-names:
+          items:
+            - const: bus
+            - const: mod
+          minItems: 1
+      required:
+        - interrupts
+
   - if:
       properties:
         compatible:
@@ -135,7 +159,6 @@ allOf:
 required:
   - compatible
   - reg
-  - interrupts
 
 unevaluatedProperties: false
 

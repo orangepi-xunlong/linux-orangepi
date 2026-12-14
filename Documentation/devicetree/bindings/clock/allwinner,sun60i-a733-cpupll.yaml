@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/clock/allwinner,sun60i-a733-cpupll.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner A733 CPU cluster PLLs
+
+maintainers:
+  - Orange Pi <support@orangepi.org>
+
+properties:
+  compatible:
+    const: allwinner,sun60i-a733-cpupll
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    description: High-speed oscillator reference
+    maxItems: 1
+
+  "#clock-cells":
+    description: Clock 0 drives the Cortex-A55 cluster and clock 1 the Cortex-A76 cluster.
+    const: 1
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - "#clock-cells"
+
+additionalProperties: false
