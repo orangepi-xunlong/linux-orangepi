@@ -138,7 +138,7 @@ static const struct rkisp2_capture_fmt_cfg rkisp2_mp_fmts[] = {
 		.output_format = RKISP2_CIF_MI_INIT_MP_OUTPUT_YUV400,
 		.mbus = MEDIA_BUS_FMT_YUYV8_2X8,
 	},
-	/* yuv420 */
+	/* ISP 3.0 writes 4:2:0 with interleaved Cb/Cr only. */
 	{
 		.fourcc = V4L2_PIX_FMT_NV21,
 		.uv_swap = 1,
@@ -161,18 +161,6 @@ static const struct rkisp2_capture_fmt_cfg rkisp2_mp_fmts[] = {
 		.fourcc = V4L2_PIX_FMT_NV12M,
 		.uv_swap = 0,
 		.write_format = RKISP2_MI_CTRL_MP_WRITE_YUV_SPLA,
-		.output_format = RKISP2_CIF_MI_INIT_MP_OUTPUT_YUV420,
-		.mbus = MEDIA_BUS_FMT_YUYV8_1_5X8,
-	}, {
-		.fourcc = V4L2_PIX_FMT_YUV420,
-		.uv_swap = 0,
-		.write_format = RKISP2_MI_CTRL_MP_WRITE_YUV_PLA_OR_RAW8,
-		.output_format = RKISP2_CIF_MI_INIT_MP_OUTPUT_YUV420,
-		.mbus = MEDIA_BUS_FMT_YUYV8_1_5X8,
-	}, {
-		.fourcc = V4L2_PIX_FMT_YVU420,
-		.uv_swap = 1,
-		.write_format = RKISP2_MI_CTRL_MP_WRITE_YUV_PLA_OR_RAW8,
 		.output_format = RKISP2_CIF_MI_INIT_MP_OUTPUT_YUV420,
 		.mbus = MEDIA_BUS_FMT_YUYV8_1_5X8,
 	},
@@ -247,7 +235,7 @@ static const struct rkisp2_capture_fmt_cfg rkisp2_sp_fmts[] = {
 		.output_format = RKISP2_MI_CTRL_SP_OUTPUT_RGB565,
 		.mbus = MEDIA_BUS_FMT_YUYV8_2X8,
 	},
-	/* yuv420 */
+	/* ISP 3.0 writes 4:2:0 with interleaved Cb/Cr only. */
 	{
 		.fourcc = V4L2_PIX_FMT_NV21,
 		.uv_swap = 1,
@@ -270,18 +258,6 @@ static const struct rkisp2_capture_fmt_cfg rkisp2_sp_fmts[] = {
 		.fourcc = V4L2_PIX_FMT_NV12M,
 		.uv_swap = 0,
 		.write_format = RKISP2_MI_CTRL_SP_WRITE_SPLA,
-		.output_format = RKISP2_MI_CTRL_SP_OUTPUT_YUV420,
-		.mbus = MEDIA_BUS_FMT_YUYV8_1_5X8,
-	}, {
-		.fourcc = V4L2_PIX_FMT_YUV420,
-		.uv_swap = 0,
-		.write_format = RKISP2_MI_CTRL_SP_WRITE_PLA,
-		.output_format = RKISP2_MI_CTRL_SP_OUTPUT_YUV420,
-		.mbus = MEDIA_BUS_FMT_YUYV8_1_5X8,
-	}, {
-		.fourcc = V4L2_PIX_FMT_YVU420,
-		.uv_swap = 1,
-		.write_format = RKISP2_MI_CTRL_SP_WRITE_PLA,
 		.output_format = RKISP2_MI_CTRL_SP_OUTPUT_YUV420,
 		.mbus = MEDIA_BUS_FMT_YUYV8_1_5X8,
 	},
