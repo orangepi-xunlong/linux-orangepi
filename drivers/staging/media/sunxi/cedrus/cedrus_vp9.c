@@ -76,23 +76,6 @@ MODULE_PARM_DESC(vp9_debug, "VP9: bit0 log each frame's references");
 #define VE_DEC_VP9_COL_MV_ADDR		(VE_ENGINE_DEC_H265 + 0x78)
 #define VE_DEC_VP9_CUR_LUMA		(VE_ENGINE_DEC_H265 + 0x90)
 #define VE_DEC_VP9_CUR_CHROMA		(VE_ENGINE_DEC_H265 + 0x94)
-#define VE_DEC_VP9_SD_CTRL		(VE_ENGINE_DEC_H265 + 0x50)
-#define VE_DEC_VP9_SD_LUMA		(VE_ENGINE_DEC_H265 + 0x54)
-#define VE_DEC_VP9_SD_CHROMA		(VE_ENGINE_DEC_H265 + 0x58)
-#define VE_DEC_VP9_FIRST_OUT_OFFSET	(VE_ENGINE_DEC_H265 + 0x84)
-#define VE_DEC_VP9_10BIT_CFG		(VE_ENGINE_DEC_H265 + 0x8c)
-#define VE_DEC_VP9_10BIT_CFG_P010	BIT(12)
-#define VE_DEC_VP9_CTRL_SECOND_OUT	BIT(9)
-#define VE_SCALER_INPUT_SIZE		0xf0c
-#define VE_SCALER_OUTPUT_SIZE		0xf10
-#define VE_SCALER_STEP			0xf14
-#define VE_SCALER_INV_STEP		0xf18
-#define VE_SCALER_LINE_BUFFER		0xfe4
-#define VE_SCALER_COEF_IDX		0xff8
-#define VE_SCALER_COEF_DATA		0xffc
-#define VE_SCALER_COEF_IDX_INIT		(0x340 << 2)
-#define VE_SCALER_STEP_UNITY		0x0fff0fff
-#define VE_SCALER_COEF_PASSTHROUGH	0x00008000
 
 /* The altref chroma register is out of line, at 0x7c, not 0xac. */
 static const u32 cedrus_vp9_ref_luma[3] = {
@@ -744,87 +727,6 @@ static u32 cedrus_vp9_scale(unsigned int ref, unsigned int cur)
 	return (fp & 0xffff) << 5 | (((fp >> 10) - 1) & 0x1f);
 }
 
-/* The P010 output precedes the hidden NV12 and packed low-bit planes. */
-static unsigned int cedrus_vp9_recon_offset(const struct v4l2_pix_format *fmt)
-{
-	return ALIGN(fmt->bytesperline * fmt->height * 3 / 2, SZ_1K);
-}
-
-static unsigned int cedrus_vp9_2bit_stride(unsigned int width)
-{
-	return ALIGN(DIV_ROUND_UP(width, 4), 32);
-}
-
-static unsigned int cedrus_vp9_extra_cap_size(struct cedrus_ctx *ctx,
-					      struct v4l2_pix_format *fmt)
-{
-	unsigned int stride;
-
-	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
-		return 0;
-
-	stride = ALIGN(fmt->width, 64);
-	return cedrus_vp9_recon_offset(fmt) - fmt->sizeimage +
-	       (stride + cedrus_vp9_2bit_stride(fmt->width)) * fmt->height * 3 / 2;
-}
-
-static dma_addr_t cedrus_vp9_recon_addr(struct cedrus_ctx *ctx,
-					struct vb2_buffer *buf, unsigned int plane)
-{
-	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
-	dma_addr_t addr;
-
-	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
-		return cedrus_dst_buf_addr(ctx, buf, plane);
-
-	addr = vb2_dma_contig_plane_dma_addr(buf, 0);
-	return addr + cedrus_vp9_recon_offset(fmt) +
-	       ALIGN(fmt->width, 64) * fmt->height * plane;
-}
-
-static void cedrus_vp9_p010_output(struct cedrus_ctx *ctx,
-				   struct vb2_buffer *buf, unsigned int width,
-			   unsigned int height)
-{
-	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
-	struct cedrus_dev *dev = ctx->dev;
-	struct cedrus_vp9_ctx *vp9 = ctx->codec.vp9.priv;
-	u32 dimensions = width << 16 | height;
-	unsigned int stride = fmt->bytesperline;
-	struct v4l2_pix_format recon = *fmt;
-	unsigned int i;
-
-	recon.pixelformat = V4L2_PIX_FMT_NV12;
-	recon.bytesperline = ALIGN(fmt->width, 64);
-	cedrus_dst_format_set(dev, &recon);
-
-	cedrus_write(dev, VE_SECONDARY_FB_LINE_STRIDE,
-		     VE_PRIMARY_FB_LINE_STRIDE_LUMA(stride) |
-		     VE_PRIMARY_FB_LINE_STRIDE_CHROMA(stride));
-	cedrus_write(dev, VE_CHROMA_BUF_LEN, VE_SECONDARY_OUT_FMT_EXT |
-		     VE_CHROMA_BUF_LEN_SDRT(stride * fmt->height / 2));
-	cedrus_write(dev, VE_PRIMARY_OUT_FMT,
-		     VE_PRIMARY_OUT_FMT_NV12 | VE_SECONDARY_OUT_FMT_EXT_NV12);
-	cedrus_write(dev, VE_DEC_VP9_SD_LUMA, cedrus_dst_buf_addr(ctx, buf, 0) >> 8);
-	cedrus_write(dev, VE_DEC_VP9_SD_CHROMA, cedrus_dst_buf_addr(ctx, buf, 1) >> 8);
-
-	cedrus_write(dev, VE_DEC_VP9_FIRST_OUT_OFFSET,
-		     recon.bytesperline * (fmt->height + ALIGN(height, 8) / 2));
-	cedrus_write(dev, VE_DEC_VP9_10BIT_CFG, VE_DEC_VP9_10BIT_CFG_P010 |
-		     cedrus_vp9_2bit_stride(fmt->width));
-
-	/* A733 routes the secondary output through the scaler even at 1:1. */
-	cedrus_write(dev, VE_SCALER_INPUT_SIZE, dimensions);
-	cedrus_write(dev, VE_SCALER_OUTPUT_SIZE, dimensions);
-	cedrus_write(dev, VE_SCALER_STEP, VE_SCALER_STEP_UNITY);
-	cedrus_write(dev, VE_SCALER_INV_STEP, VE_SCALER_STEP_UNITY);
-	cedrus_write(dev, VE_SCALER_LINE_BUFFER, VE_DEC_VP9_ADDR(vp9->scaler_dma));
-	cedrus_write(dev, VE_SCALER_COEF_IDX, VE_SCALER_COEF_IDX_INIT);
-	/* 32 passthrough coefficients for each of the two scaler axes. */
-	for (i = 0; i < 64; i++)
-		cedrus_write(dev, VE_SCALER_COEF_DATA, VE_SCALER_COEF_PASSTHROUGH);
-}
-
 /*
  * The LAST_SCALE1 alignment field that makes the engine's reference pitch
  * equal the capture buffer's real one.
@@ -1035,9 +937,9 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 			}
 
 			cedrus_write(dev, cedrus_vp9_ref_luma[i],
-				     VE_DEC_VP9_ADDR(cedrus_vp9_recon_addr(ctx, ref, 0)));
+				     VE_DEC_VP9_ADDR(cedrus_recon_addr(ctx, ref, 0)));
 			cedrus_write(dev, cedrus_vp9_ref_chroma[i],
-				     VE_DEC_VP9_ADDR(cedrus_vp9_recon_addr(ctx, ref, 1)));
+				     VE_DEC_VP9_ADDR(cedrus_recon_addr(ctx, ref, 1)));
 			cedrus_write(dev, VE_DEC_VP9_REF_SIZE(i),
 				     VE_DEC_H265_DEC_PIC_SIZE_WIDTH(rw) |
 				     VE_DEC_H265_DEC_PIC_SIZE_HEIGHT(rh));
@@ -1093,14 +995,15 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 			 run->dst->vb2_buf.timestamp, run->dst->vb2_buf.index, f->flags,
 			 width, height, fctx_idx, hdr->tx_mode, f->interpolation_filter);
 	cedrus_write(dev, VE_DEC_VP9_CUR_LUMA,
-		     VE_DEC_VP9_ADDR(cedrus_vp9_recon_addr(ctx, &run->dst->vb2_buf, 0)));
+		     VE_DEC_VP9_ADDR(cedrus_recon_addr(ctx, &run->dst->vb2_buf, 0)));
 	cedrus_write(dev, VE_DEC_VP9_CUR_CHROMA,
-		     VE_DEC_VP9_ADDR(cedrus_vp9_recon_addr(ctx, &run->dst->vb2_buf, 1)));
-	cedrus_write(dev, VE_DEC_VP9_SD_CTRL, 0);
+		     VE_DEC_VP9_ADDR(cedrus_recon_addr(ctx, &run->dst->vb2_buf, 1)));
+	cedrus_write(dev, VE_DEC_H265_SDRT_CTRL, 0);
 	if (p010)
-		cedrus_vp9_p010_output(ctx, &run->dst->vb2_buf, width, height);
+		cedrus_p010_output(ctx, &run->dst->vb2_buf, width, height,
+				   vp9->scaler_dma);
 	else
-		cedrus_write(dev, VE_DEC_VP9_10BIT_CFG, 0);
+		cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, 0);
 
 	/* bitstream: the tile data only, past both headers */
 	src_addr = vb2_dma_contig_plane_dma_addr(&run->src->vb2_buf, 0);
@@ -1125,7 +1028,7 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	/* the vendor sets DDR consistency for one narrow width band only */
 	reg = VE_DEC_H265_CTRL_IRQ_MASK;
 	if (p010)
-		reg |= VE_DEC_VP9_CTRL_SECOND_OUT;
+		reg |= VE_DEC_H265_CTRL_SECOND_OUT;
 	if (width > 128 && width <= 192 && height > 64)
 		reg |= VE_DEC_H265_CTRL_DDR_CONSISTENCY_EN;
 	cedrus_write(dev, VE_DEC_H265_CTRL, reg);
@@ -1213,7 +1116,7 @@ struct cedrus_dec_ops cedrus_dec_ops_vp9 = {
 	.irq_clear	= cedrus_vp9_irq_clear,
 	.irq_disable	= cedrus_vp9_irq_disable,
 	.irq_status	= cedrus_vp9_irq_status,
-	.extra_cap_size	= cedrus_vp9_extra_cap_size,
+	.extra_cap_size	= cedrus_p010_extra_cap_size,
 	.setup		= cedrus_vp9_setup,
 	.start		= cedrus_vp9_start,
 	.stop		= cedrus_vp9_stop,

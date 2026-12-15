@@ -207,6 +207,90 @@ void cedrus_watchdog(struct work_struct *work)
 					 VB2_BUF_STATE_ERROR);
 }
 
+/* The P010 output precedes the hidden NV12 and packed low-bit planes. */
+static unsigned int cedrus_recon_offset(const struct v4l2_pix_format *fmt)
+{
+	return ALIGN(fmt->bytesperline * fmt->height * 3 / 2, SZ_1K);
+}
+
+static unsigned int cedrus_2bit_stride(unsigned int width)
+{
+	return ALIGN(DIV_ROUND_UP(width, 4), 32);
+}
+
+unsigned int cedrus_p010_extra_cap_size(struct cedrus_ctx *ctx,
+					struct v4l2_pix_format *fmt)
+{
+	unsigned int stride;
+
+	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
+		return 0;
+
+	stride = ALIGN(fmt->width, 64);
+	return cedrus_recon_offset(fmt) - fmt->sizeimage +
+	       (stride + cedrus_2bit_stride(fmt->width)) * fmt->height * 3 / 2;
+}
+
+dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
+			     unsigned int plane)
+{
+	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
+	dma_addr_t addr;
+
+	if (!buf)
+		return 0;
+
+	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
+		return cedrus_dst_buf_addr(ctx, buf, plane);
+
+	addr = vb2_dma_contig_plane_dma_addr(buf, 0);
+	return addr + cedrus_recon_offset(fmt) +
+	       ALIGN(fmt->width, 64) * fmt->height * plane;
+}
+
+void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
+			unsigned int width, unsigned int height, dma_addr_t scaler_dma)
+{
+	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
+	struct cedrus_dev *dev = ctx->dev;
+	u32 dimensions = width << 16 | height;
+	unsigned int stride = fmt->bytesperline;
+	struct v4l2_pix_format recon = *fmt;
+	unsigned int i;
+
+	recon.pixelformat = V4L2_PIX_FMT_NV12;
+	recon.bytesperline = ALIGN(fmt->width, 64);
+	cedrus_dst_format_set(dev, &recon);
+
+	cedrus_write(dev, VE_SECONDARY_FB_LINE_STRIDE,
+		     VE_PRIMARY_FB_LINE_STRIDE_LUMA(stride) |
+		     VE_PRIMARY_FB_LINE_STRIDE_CHROMA(stride));
+	cedrus_write(dev, VE_CHROMA_BUF_LEN, VE_SECONDARY_OUT_FMT_EXT |
+		     VE_CHROMA_BUF_LEN_SDRT(stride * fmt->height / 2));
+	cedrus_write(dev, VE_PRIMARY_OUT_FMT,
+		     VE_PRIMARY_OUT_FMT_NV12 | VE_SECONDARY_OUT_FMT_EXT_NV12);
+	cedrus_write(dev, VE_DEC_H265_SDRT_LUMA_ADDR,
+		     cedrus_dst_buf_addr(ctx, buf, 0) >> 8);
+	cedrus_write(dev, VE_DEC_H265_SDRT_CHROMA_ADDR,
+		     cedrus_dst_buf_addr(ctx, buf, 1) >> 8);
+
+	cedrus_write(dev, VE_DEC_H265_OFFSET_ADDR_FIRST_OUT,
+		     recon.bytesperline * (fmt->height + ALIGN(height, 8) / 2));
+	cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, VE_DEC_H265_A733_P010 |
+		     cedrus_2bit_stride(fmt->width));
+
+	/* A733 routes the secondary output through the scaler even at 1:1. */
+	cedrus_write(dev, VE_SCALER_INPUT_SIZE, dimensions);
+	cedrus_write(dev, VE_SCALER_OUTPUT_SIZE, dimensions);
+	cedrus_write(dev, VE_SCALER_STEP, VE_SCALER_STEP_UNITY);
+	cedrus_write(dev, VE_SCALER_INV_STEP, VE_SCALER_STEP_UNITY);
+	cedrus_write(dev, VE_SCALER_LINE_BUFFER, scaler_dma >> 8);
+	cedrus_write(dev, VE_SCALER_COEF_IDX, VE_SCALER_COEF_IDX_INIT);
+	/* 32 passthrough coefficients for each of the two scaler axes. */
+	for (i = 0; i < 64; i++)
+		cedrus_write(dev, VE_SCALER_COEF_DATA, VE_SCALER_COEF_PASSTHROUGH);
+}
+
 int cedrus_hw_suspend(struct device *device)
 {
 	struct cedrus_dev *dev = dev_get_drvdata(device);

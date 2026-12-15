@@ -35,6 +35,7 @@
 #define CEDRUS_CAPABILITY_VP8_DEC	BIT(4)
 #define CEDRUS_CAPABILITY_H265_10_DEC	BIT(5)
 #define CEDRUS_CAPABILITY_VP9_DEC	BIT(6)
+#define CEDRUS_CAPABILITY_P010		BIT(7)
 
 enum cedrus_irq_status {
 	CEDRUS_IRQ_NONE,
@@ -158,6 +159,8 @@ struct cedrus_ctx {
 			dma_addr_t	neighbor_info_buf_addr;
 			void		*entry_points_buf;
 			dma_addr_t	entry_points_buf_addr;
+			void		*scaler_buf;
+			dma_addr_t	scaler_dma;
 		} h265;
 		struct {
 			unsigned int	last_frame_p_type;

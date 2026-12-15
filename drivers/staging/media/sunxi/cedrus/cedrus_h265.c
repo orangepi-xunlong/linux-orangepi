@@ -119,8 +119,8 @@ static void cedrus_h265_frame_info_write_single(struct cedrus_ctx *ctx,
 						struct vb2_buffer *buf)
 {
 	struct cedrus_dev *dev = ctx->dev;
-	dma_addr_t dst_luma_addr = cedrus_dst_buf_addr(ctx, buf, 0);
-	dma_addr_t dst_chroma_addr = cedrus_dst_buf_addr(ctx, buf, 1);
+	dma_addr_t dst_luma_addr = cedrus_recon_addr(ctx, buf, 0);
+	dma_addr_t dst_chroma_addr = cedrus_recon_addr(ctx, buf, 1);
 	dma_addr_t mv_col_buf_addr[2] = {
 		cedrus_h265_frame_info_mv_col_buf_addr(buf, 0),
 		cedrus_h265_frame_info_mv_col_buf_addr(buf, field_pic ? 1 : 0)
@@ -437,6 +437,14 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	u32 reg;
 
 	sps = run->h265.sps;
+	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010 &&
+	    (!ctx->codec.h265.scaler_buf || sps->bit_depth_luma_minus8 != 2 ||
+	     sps->bit_depth_chroma_minus8 != 2 || !sps->pic_width_in_luma_samples ||
+	     !sps->pic_height_in_luma_samples ||
+	     sps->pic_width_in_luma_samples > ctx->dst_fmt.width ||
+	     sps->pic_height_in_luma_samples > ctx->dst_fmt.height))
+		return -EINVAL;
+
 	pps = run->h265.pps;
 	slice_params = run->h265.slice_params;
 	decode_params = run->h265.decode_params;
@@ -813,7 +821,13 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 						      VE_DEC_H265_SRAM_OFFSET_PRED_WEIGHT_CHROMA_L1);
 	}
 
-	if (ctx->bit_depth > 8) {
+	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010) {
+		cedrus_write(dev, VE_DEC_H265_SDRT_CTRL, 0);
+		cedrus_p010_output(ctx, &run->dst->vb2_buf,
+				   sps->pic_width_in_luma_samples,
+				   sps->pic_height_in_luma_samples,
+				   ctx->codec.h265.scaler_dma);
+	} else if (ctx->bit_depth > 8) {
 		unsigned int stride = ALIGN(ctx->dst_fmt.width / 4, 32);
 
 		reg = ctx->dst_fmt.sizeimage -
@@ -826,7 +840,10 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	}
 
 	/* Enable appropriate interruptions. */
-	cedrus_write(dev, VE_DEC_H265_CTRL, VE_DEC_H265_CTRL_IRQ_MASK);
+	reg = VE_DEC_H265_CTRL_IRQ_MASK;
+	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010)
+		reg |= VE_DEC_H265_CTRL_SECOND_OUT;
+	cedrus_write(dev, VE_DEC_H265_CTRL, reg);
 
 	return 0;
 }
@@ -855,6 +872,23 @@ static int cedrus_h265_start(struct cedrus_ctx *ctx)
 		return -ENOMEM;
 	}
 
+	ctx->codec.h265.scaler_buf = NULL;
+	if (cedrus_is_capable(ctx, CEDRUS_CAPABILITY_P010) && ctx->bit_depth == 10) {
+		ctx->codec.h265.scaler_buf =
+			dma_alloc_attrs(dev->dev, SZ_64K, &ctx->codec.h265.scaler_dma,
+					GFP_KERNEL, DMA_ATTR_NO_KERNEL_MAPPING);
+		if (!ctx->codec.h265.scaler_buf) {
+			dma_free_coherent(dev->dev, CEDRUS_H265_ENTRY_POINTS_BUF_SIZE,
+					  ctx->codec.h265.entry_points_buf,
+					  ctx->codec.h265.entry_points_buf_addr);
+			dma_free_attrs(dev->dev, CEDRUS_H265_NEIGHBOR_INFO_BUF_SIZE,
+				       ctx->codec.h265.neighbor_info_buf,
+				       ctx->codec.h265.neighbor_info_buf_addr,
+				       DMA_ATTR_NO_KERNEL_MAPPING);
+			return -ENOMEM;
+		}
+	}
+
 	return 0;
 }
 
@@ -864,6 +898,10 @@ static void cedrus_h265_stop(struct cedrus_ctx *ctx)
 	struct cedrus_buffer *buf;
 	struct vb2_queue *vq;
 	unsigned int i;
+
+	if (ctx->codec.h265.scaler_buf)
+		dma_free_attrs(dev->dev, SZ_64K, ctx->codec.h265.scaler_buf,
+			       ctx->codec.h265.scaler_dma, DMA_ATTR_NO_KERNEL_MAPPING);
 
 	vq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE);
 
@@ -905,6 +943,9 @@ static void cedrus_h265_trigger(struct cedrus_ctx *ctx)
 static unsigned int cedrus_h265_extra_cap_size(struct cedrus_ctx *ctx,
 					       struct v4l2_pix_format *pix_fmt)
 {
+	if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010)
+		return cedrus_p010_extra_cap_size(ctx, pix_fmt);
+
 	if (ctx->bit_depth > 8)
 		return cedrus_h265_2bit_size(pix_fmt->width, pix_fmt->height);
 

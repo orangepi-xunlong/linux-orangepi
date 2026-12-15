@@ -72,7 +72,7 @@ static struct cedrus_format cedrus_formats[] = {
 	{
 		.pixelformat	= V4L2_PIX_FMT_P010,
 		.directions	= CEDRUS_DECODE_DST,
-		.capabilities	= CEDRUS_CAPABILITY_VP9_DEC,
+		.capabilities	= CEDRUS_CAPABILITY_P010,
 	},
 	{
 		.pixelformat	= V4L2_PIX_FMT_NV21,
@@ -96,6 +96,10 @@ static bool cedrus_capture_format_supported(struct cedrus_ctx *ctx, u32 fmt)
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME)
 		return (fmt == V4L2_PIX_FMT_NV12 && ctx->vp9_depth != 10) ||
 		       (fmt == V4L2_PIX_FMT_P010 && ctx->vp9_depth != 8);
+
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE &&
+	    ctx->bit_depth == 10)
+		return true;
 
 	return fmt != V4L2_PIX_FMT_P010;
 }
