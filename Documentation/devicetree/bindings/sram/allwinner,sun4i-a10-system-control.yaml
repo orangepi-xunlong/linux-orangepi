@@ -84,6 +84,7 @@ patternProperties:
               - const: allwinner,sun4i-a10-sram-c1
               - const: allwinner,sun4i-a10-sram-d
               - const: allwinner,sun50i-a64-sram-c
+              - const: allwinner,sun60i-a733-sram-npu
               - const: allwinner,sun50i-h616-ve-sram
               - items:
                   - enum:

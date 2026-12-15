@@ -89,6 +89,12 @@ static struct sunxi_sram_desc sun50i_h616_ve_sram = {
 				  SUNXI_SRAM_MAP(0, 1, "ve")),
 };
 
+static struct sunxi_sram_desc sun60i_a733_sram_npu = {
+	.data	= SUNXI_SRAM_DATA("NPU", 0x8, 1, 1,
+				  SUNXI_SRAM_MAP(1, 0, "cpu"),
+				  SUNXI_SRAM_MAP(0, 1, "npu")),
+};
+
 static const struct of_device_id sunxi_sram_dt_ids[] = {
 	{
 		.compatible	= "allwinner,sun4i-a10-sram-a3-a4",
@@ -109,6 +115,10 @@ static const struct of_device_id sunxi_sram_dt_ids[] = {
 	{
 		.compatible	= "allwinner,sun50i-h616-ve-sram",
 		.data		= &sun50i_h616_ve_sram.data,
+	},
+	{
+		.compatible	= "allwinner,sun60i-a733-sram-npu",
+		.data		= &sun60i_a733_sram_npu.data,
 	},
 	{}
 };
