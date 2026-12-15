@@ -329,6 +329,7 @@ struct sunxi_sramc_variant {
 	int num_emac_clocks;
 	bool has_ldo_ctrl;
 	bool has_rescal_ctrl;
+	bool has_a733_sram_mux;
 	bool has_ths_offset;
 };
 
@@ -361,8 +362,10 @@ static const struct sunxi_sramc_variant sun55i_a523_sramc_variant = {
 static const struct sunxi_sramc_variant sun60i_a733_sramc_variant = {
 	.num_emac_clocks = 2,
 	.has_rescal_ctrl = true,
+	.has_a733_sram_mux = true,
 };
 
+#define SUN60I_SRAM_CTRL2_REG		0x8
 #define SUNXI_SRAM_THS_OFFSET_REG	0x0
 #define SUNXI_SRAM_EMAC_CLOCK_REG	0x30
 #define SUNXI_SYS_LDO_CTRL_REG		0x150
@@ -373,6 +376,9 @@ static bool sunxi_sram_regmap_accessible_reg(struct device *dev,
 {
 	const struct sunxi_sramc_variant *variant = dev_get_drvdata(dev);
 
+	/* The VE and NPU use the first three SRAM mux registers. */
+	if (variant->has_a733_sram_mux && reg <= SUN60I_SRAM_CTRL2_REG)
+		return true;
 	if (reg == SUNXI_SRAM_THS_OFFSET_REG && variant->has_ths_offset)
 		return true;
 	if (reg >= SUNXI_SRAM_EMAC_CLOCK_REG &&
