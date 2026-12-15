@@ -94,13 +94,16 @@
 		pwms = <&pwm2 0 20000000 0>;
 	};
 
-	/* The LT8711UXD needs power before it can assert HPD. */
+	/*
+	 * Disable the SoC's HPD pull-up before powering the LT8711UXD.
+	 * Waiting for the DP driver to do this can leave HPD stuck low.
+	 */
 	vcc3v3_dp: regulator-vcc3v3-dp {
 		compatible = "regulator-fixed";
 		enable-active-high;
 		gpios = <&gpio3 RK_PC2 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&dp_bridge_en>;
+		pinctrl-0 = <&dp0_hpd &dp_bridge_en>;
 		regulator-always-on;
 		regulator-boot-on;
 		regulator-min-microvolt = <3300000>;
@@ -155,8 +158,6 @@
 
 &dp0 {
 	hpd-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_HIGH>;
-	pinctrl-names = "default";
-	pinctrl-0 = <&dp0_hpd>;
 	status = "okay";
 };
 
