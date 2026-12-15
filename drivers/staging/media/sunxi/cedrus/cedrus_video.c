@@ -94,7 +94,8 @@ static struct cedrus_format cedrus_formats[] = {
 static bool cedrus_capture_format_supported(struct cedrus_ctx *ctx, u32 fmt)
 {
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME)
-		return fmt == V4L2_PIX_FMT_NV12 || fmt == V4L2_PIX_FMT_P010;
+		return (fmt == V4L2_PIX_FMT_NV12 && ctx->vp9_depth != 10) ||
+		       (fmt == V4L2_PIX_FMT_P010 && ctx->vp9_depth != 8);
 
 	return fmt != V4L2_PIX_FMT_P010;
 }
@@ -374,6 +375,9 @@ static int cedrus_s_fmt_vid_out_p(struct cedrus_ctx *ctx,
 	if (ret)
 		return ret;
 
+	/* Capability probes may choose a layout before setting any controls. */
+	if (ctx->src_fmt.pixelformat != pix_fmt->pixelformat)
+		ctx->vp9_depth = 0;
 	ctx->src_fmt = *pix_fmt;
 
 	vq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, V4L2_BUF_TYPE_VIDEO_OUTPUT);

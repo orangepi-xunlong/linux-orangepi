@@ -88,7 +88,30 @@ static int cedrus_try_ctrl(struct v4l2_ctrl *ctrl)
 	return 0;
 }
 
+static int cedrus_s_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct cedrus_ctx *ctx = container_of(ctrl->handler, struct cedrus_ctx, hdl);
+	struct vb2_queue *vq;
+
+	if (ctrl->id != V4L2_CID_STATELESS_VP9_FRAME ||
+	    !ctx->fh.m2m_ctx ||
+	    ctx->src_fmt.pixelformat != V4L2_PIX_FMT_VP9_FRAME)
+		return 0;
+
+	/* A sequence control before REQBUFS determines the capture layout.
+	 * Do not renegotiate when applying per-frame media requests.
+	 */
+	vq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE);
+	if (!vb2_is_busy(vq)) {
+		ctx->vp9_depth = ctrl->p_new.p_vp9_frame->bit_depth;
+		cedrus_reset_cap_format(ctx);
+	}
+
+	return 0;
+}
+
 static const struct v4l2_ctrl_ops cedrus_ctrl_ops = {
+	.s_ctrl = cedrus_s_ctrl,
 	.try_ctrl = cedrus_try_ctrl,
 };
 
