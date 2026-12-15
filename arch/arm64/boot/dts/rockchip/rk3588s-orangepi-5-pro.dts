@@ -192,8 +192,6 @@
 		DVDD-supply = <&vcca_1v8_s0>;
 		HPVDD-supply = <&vcca_3v3_s0>;
 		PVDD-supply = <&vcca_1v8_s0>;
-		assigned-clock-rates = <12288000>;
-		assigned-clocks = <&cru I2S2_2CH_MCLKOUT>;
 		clocks = <&cru I2S2_2CH_MCLKOUT>;
 		clock-names = "mclk";
 		everest,mic-lrck-same;
@@ -209,6 +207,10 @@
 };
 
 &i2s2_2ch {
+	/* Select AUPLL before setting the codec MCLK, regardless of probe order. */
+	assigned-clocks = <&cru CLK_I2S2_2CH_SRC>, <&cru I2S2_2CH_MCLKOUT>;
+	assigned-clock-parents = <&cru PLL_AUPLL>, <&cru MCLK_I2S2_2CH>;
+	assigned-clock-rates = <0>, <12288000>;
 	pinctrl-0 = <&i2s2m1_lrck &i2s2m1_sclk
 		     &i2s2m1_sdi &i2s2m1_sdo>;
 	status = "okay";
