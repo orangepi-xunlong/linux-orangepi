@@ -10,6 +10,7 @@
 #define CM5_CAMERA_PHY csi_dphy0
 #define CM5_CAMERA_CSI csi2
 #define CM5_CAMERA_CSI_IN csi2_in
-#define CM5_CAMERA_LINK_FREQS 270000000 300000000
+#define CM5_CAMERA_DATA_LANES 1 2 3 4
+#define CM5_CAMERA_LINK_FREQS 300000000 540000000
 
 #include "rk3588s-orangepi-cm5-csi.dtsi"

@@ -16,7 +16,7 @@
 
 	port {
 		CM5_CAMERA_OUT: endpoint {
-			data-lanes = <1 2>;
+			data-lanes = <CM5_CAMERA_DATA_LANES>;
 			link-frequencies = /bits/ 64 <CM5_CAMERA_LINK_FREQS>;
 #ifdef CM5_CAMERA_NONCONTINUOUS
 			clock-noncontinuous;
@@ -42,7 +42,7 @@
 
 &CM5_CAMERA_CSI_IN {
 	CM5_CAMERA_IN: endpoint {
-		data-lanes = <1 2>;
+		data-lanes = <CM5_CAMERA_DATA_LANES>;
 		remote-endpoint = <&CM5_CAMERA_OUT>;
 	};
 };
