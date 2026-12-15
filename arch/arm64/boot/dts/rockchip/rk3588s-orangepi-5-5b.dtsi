@@ -17,9 +17,9 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&hp_detect>;
 		simple-audio-card,name = "rockchip,es8388";
-		simple-audio-card,bitclock-master = <&masterdai>;
+		simple-audio-card,bitclock-master = <&opi5_audio_cpu>;
 		simple-audio-card,format = "i2s";
-		simple-audio-card,frame-master = <&masterdai>;
+		simple-audio-card,frame-master = <&opi5_audio_cpu>;
 		simple-audio-card,hp-det-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_HIGH>;
 		simple-audio-card,mclk-fs = <256>;
 		simple-audio-card,routing =
@@ -34,13 +34,12 @@
 			"Microphone", "Onboard Microphone",
 			"Headphone", "Headphones";
 
-		simple-audio-card,cpu {
+		opi5_audio_cpu: simple-audio-card,cpu {
 			sound-dai = <&i2s1_8ch>;
 		};
 
 		masterdai: simple-audio-card,codec {
 			sound-dai = <&es8388>;
-			system-clock-frequency = <12288000>;
 		};
 	};
 
@@ -111,6 +110,7 @@
 		assigned-clock-rates = <12288000>;
 		everest,mic-lrck-same;
 		#sound-dai-cells = <0>;
+		clock-names = "mclk";
 	};
 
 	usbc0: usb-typec@22 {

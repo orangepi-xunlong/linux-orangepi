@@ -15,18 +15,6 @@
 		mmc0 = &sdmmc;
 	};
 
-	analog-sound {
-		simple-audio-card,bitclock-master = <&opi5_audio_cpu>;
-		simple-audio-card,frame-master = <&opi5_audio_cpu>;
-
-		opi5_audio_cpu: simple-audio-card,cpu {
-		};
-
-		simple-audio-card,codec {
-			/delete-property/ system-clock-frequency;
-		};
-	};
-
 	fan: pwm-fan {
 		compatible = "pwm-fan";
 		#cooling-cells = <2>;
@@ -45,10 +33,6 @@
 		startup-delay-us = <50000>;
 		vin-supply = <&vcc5v0_sys>;
 	};
-};
-
-&es8388 {
-	clock-names = "mclk";
 };
 
 &opi5_status_led {
