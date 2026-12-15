@@ -18,3 +18,5 @@ etnaviv-y := \
 	etnaviv_sched.o
 
 obj-$(CONFIG_DRM_ETNAVIV)	+= etnaviv.o
+
+obj-$(CONFIG_DRM_ETNAVIV_KUNIT_TEST) += etnaviv_sunxi_kunit.o

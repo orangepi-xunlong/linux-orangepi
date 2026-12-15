@@ -22,3 +22,13 @@ config DRM_ETNAVIV_THERMAL
 	help
 	  Compile in support for thermal throttling.
 	  Say Y unless you want to risk burning your SoC.
+
+config DRM_ETNAVIV_KUNIT_TEST
+	tristate "KUnit tests for etnaviv Sunxi NPU support" if !KUNIT_ALL_TESTS
+	depends on DRM_ETNAVIV && KUNIT
+	default KUNIT_ALL_TESTS
+	help
+	  Unit tests for the Allwinner A733 / T527 VIP9000 NPU additions in
+	  etnaviv (HWDB identity lookup, MMUv2 secure PDMODE vs PTA restore,
+	  AHB hardware reset, frontend/MLCG setup, NPU threaded idle IRQ, and
+	  NN command buffer init sequence).

@@ -3,29 +3,13 @@
  * Copyright (C) 2017-2018 Etnaviv Project
  */
 
+#include <kunit/visibility.h>
 #include <linux/dma-mapping.h>
 
 #include "etnaviv_cmdbuf.h"
 #include "etnaviv_gem.h"
 #include "etnaviv_gpu.h"
 #include "etnaviv_mmu.h"
-
-#define SUBALLOC_SIZE		SZ_512K
-#define SUBALLOC_GRANULE	SZ_4K
-#define SUBALLOC_GRANULES	(SUBALLOC_SIZE / SUBALLOC_GRANULE)
-
-struct etnaviv_cmdbuf_suballoc {
-	/* suballocated dma buffer properties */
-	struct device *dev;
-	void *vaddr;
-	dma_addr_t paddr;
-
-	/* allocation management */
-	struct mutex lock;
-	DECLARE_BITMAP(granule_map, SUBALLOC_GRANULES);
-	int free_space;
-	wait_queue_head_t free_event;
-};
 
 struct etnaviv_cmdbuf_suballoc *
 etnaviv_cmdbuf_suballoc_new(struct device *dev)
@@ -116,12 +100,15 @@ retry:
 
 void etnaviv_cmdbuf_free(struct etnaviv_cmdbuf *cmdbuf)
 {
-	struct etnaviv_cmdbuf_suballoc *suballoc = cmdbuf->suballoc;
-	int order = order_base_2(ALIGN(cmdbuf->size, SUBALLOC_GRANULE) /
-				 SUBALLOC_GRANULE);
+	struct etnaviv_cmdbuf_suballoc *suballoc;
+	int order;
 
-	if (!suballoc)
+	if (!cmdbuf || !cmdbuf->suballoc)
 		return;
+
+	suballoc = cmdbuf->suballoc;
+	order = order_base_2(ALIGN(cmdbuf->size, SUBALLOC_GRANULE) /
+			     SUBALLOC_GRANULE);
 
 	mutex_lock(&suballoc->lock);
 	bitmap_release_region(suballoc->granule_map,
@@ -137,8 +124,10 @@ u32 etnaviv_cmdbuf_get_va(struct etnaviv_cmdbuf *buf,
 {
 	return mapping->iova + buf->suballoc_offset;
 }
+EXPORT_SYMBOL_IF_KUNIT(etnaviv_cmdbuf_get_va);
 
 dma_addr_t etnaviv_cmdbuf_get_pa(struct etnaviv_cmdbuf *buf)
 {
 	return buf->suballoc->paddr + buf->suballoc_offset;
 }
+EXPORT_SYMBOL_IF_KUNIT(etnaviv_cmdbuf_get_pa);

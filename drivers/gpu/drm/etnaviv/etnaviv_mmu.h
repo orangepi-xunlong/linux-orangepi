@@ -62,6 +62,7 @@ struct etnaviv_iommu_global {
 			u64 *pta_cpu;
 			dma_addr_t pta_dma;
 			DECLARE_BITMAP(pta_alloc, ETNAVIV_PTA_ENTRIES);
+			bool is_pdmode;
 		} v2;
 	};
 };
@@ -122,5 +123,23 @@ etnaviv_iommuv2_context_alloc(struct etnaviv_iommu_global *global);
 
 u32 etnaviv_iommuv2_get_mtlb_addr(struct etnaviv_iommu_context *context);
 unsigned short etnaviv_iommuv2_get_pta_id(struct etnaviv_iommu_context *context);
+
+#define MMUv2_MAX_STLB_ENTRIES		1024
+
+struct etnaviv_iommuv2_context {
+	struct etnaviv_iommu_context base;
+	unsigned short id;
+	/* M(aster) TLB aka first level pagetable */
+	u32 *mtlb_cpu;
+	dma_addr_t mtlb_dma;
+	/* S(lave) TLB aka second level pagetable */
+	u32 *stlb_cpu[MMUv2_MAX_STLB_ENTRIES];
+	dma_addr_t stlb_dma[MMUv2_MAX_STLB_ENTRIES];
+};
+
+#if IS_ENABLED(CONFIG_KUNIT)
+void etnaviv_iommuv2_restore_sec(struct etnaviv_gpu *gpu,
+				 struct etnaviv_iommu_context *context);
+#endif
 
 #endif /* __ETNAVIV_MMU_H__ */

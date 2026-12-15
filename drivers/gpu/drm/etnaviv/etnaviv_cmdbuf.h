@@ -6,13 +6,32 @@
 #ifndef __ETNAVIV_CMDBUF_H__
 #define __ETNAVIV_CMDBUF_H__
 
+#include <linux/mutex.h>
+#include <linux/sizes.h>
 #include <linux/types.h>
+#include <linux/wait.h>
+
+#define SUBALLOC_SIZE		SZ_512K
+#define SUBALLOC_GRANULE	SZ_4K
+#define SUBALLOC_GRANULES	(SUBALLOC_SIZE / SUBALLOC_GRANULE)
 
 struct device;
 struct etnaviv_iommu_context;
 struct etnaviv_vram_mapping;
-struct etnaviv_cmdbuf_suballoc;
 struct etnaviv_perfmon_request;
+
+struct etnaviv_cmdbuf_suballoc {
+	/* suballocated dma buffer properties */
+	struct device *dev;
+	void *vaddr;
+	dma_addr_t paddr;
+
+	/* allocation management */
+	struct mutex lock;
+	DECLARE_BITMAP(granule_map, SUBALLOC_GRANULES);
+	int free_space;
+	wait_queue_head_t free_event;
+};
 
 struct etnaviv_cmdbuf {
 	/* suballocator this cmdbuf is allocated from */

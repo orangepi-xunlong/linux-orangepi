@@ -66,6 +66,9 @@ static int etnaviv_open(struct drm_device *dev, struct drm_file *file)
 	struct etnaviv_file_private *ctx;
 	int ret, i;
 
+	if (!priv->mmu_global)
+		return -ENODEV;
+
 	ctx = kzalloc_obj(*ctx);
 	if (!ctx)
 		return -ENOMEM;
