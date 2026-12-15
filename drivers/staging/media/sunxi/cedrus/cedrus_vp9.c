@@ -770,6 +770,7 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 				 V4L2_VP9_FRAME_FLAG_INTRA_ONLY);
 	bool seg_on = f->seg.flags & V4L2_VP9_SEGMENTATION_FLAG_ENABLED;
 	bool p010 = ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010;
+	bool ten_bit = p010 || ctx->vp9_depth == 10;
 	bool lossless, prev_mvs;
 	dma_addr_t src_addr;
 	unsigned int hdr_bytes, payload, fctx_idx, r, c, i;
@@ -779,7 +780,7 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	if (log2r > 2)
 		return -EINVAL;
 
-	if ((p010 ? (f->bit_depth != 10 || f->profile != 2) :
+	if ((ten_bit ? (f->bit_depth != 10 || f->profile != 2) :
 		    (f->bit_depth != 8 || f->profile != 0)) ||
 	    !(f->flags & V4L2_VP9_FRAME_FLAG_X_SUBSAMPLING) ||
 	    !(f->flags & V4L2_VP9_FRAME_FLAG_Y_SUBSAMPLING))
@@ -999,11 +1000,25 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	cedrus_write(dev, VE_DEC_VP9_CUR_CHROMA,
 		     VE_DEC_VP9_ADDR(cedrus_recon_addr(ctx, &run->dst->vb2_buf, 1)));
 	cedrus_write(dev, VE_DEC_H265_SDRT_CTRL, 0);
-	if (p010)
+	if (p010) {
 		cedrus_p010_output(ctx, &run->dst->vb2_buf, width, height,
 				   vp9->scaler_dma);
-	else
+	} else if (ten_bit) {
+		const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
+		u32 stride = ALIGN(DIV_ROUND_UP(fmt->width, 4), 32);
+
+		/*
+		 * Use the same packed low-bit reference layout as P010.
+		 * Chroma rows follow the coded height aligned to 8, not
+		 * the full capture allocation (e.g. 1080 vs 1088).
+		 */
+		cedrus_write(dev, VE_DEC_H265_OFFSET_ADDR_FIRST_OUT,
+			     fmt->bytesperline * (fmt->height + ALIGN(height, 8) / 2));
+		cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE,
+			     VE_DEC_H265_10BIT_CONFIGURE_FIRST_2BIT_STRIDE(stride));
+	} else {
 		cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, 0);
+	}
 
 	/* bitstream: the tile data only, past both headers */
 	src_addr = vb2_dma_contig_plane_dma_addr(&run->src->vb2_buf, 0);
@@ -1112,11 +1127,20 @@ static void cedrus_vp9_stop(struct cedrus_ctx *ctx)
 	cedrus_vp9_free(ctx);
 }
 
+static unsigned int cedrus_vp9_extra_cap_size(struct cedrus_ctx *ctx,
+					      struct v4l2_pix_format *fmt)
+{
+	if (fmt->pixelformat == V4L2_PIX_FMT_NV12 && ctx->vp9_depth == 10)
+		return ALIGN(DIV_ROUND_UP(fmt->width, 4), 32) * fmt->height * 3 / 2;
+
+	return cedrus_p010_extra_cap_size(ctx, fmt);
+}
+
 struct cedrus_dec_ops cedrus_dec_ops_vp9 = {
 	.irq_clear	= cedrus_vp9_irq_clear,
 	.irq_disable	= cedrus_vp9_irq_disable,
 	.irq_status	= cedrus_vp9_irq_status,
-	.extra_cap_size	= cedrus_p010_extra_cap_size,
+	.extra_cap_size	= cedrus_vp9_extra_cap_size,
 	.setup		= cedrus_vp9_setup,
 	.start		= cedrus_vp9_start,
 	.stop		= cedrus_vp9_stop,

@@ -94,7 +94,7 @@ static struct cedrus_format cedrus_formats[] = {
 static bool cedrus_capture_format_supported(struct cedrus_ctx *ctx, u32 fmt)
 {
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME)
-		return (fmt == V4L2_PIX_FMT_NV12 && ctx->vp9_depth != 10) ||
+		return fmt == V4L2_PIX_FMT_NV12 ||
 		       (fmt == V4L2_PIX_FMT_P010 && ctx->vp9_depth != 8);
 
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE &&
@@ -365,7 +365,11 @@ static int cedrus_s_fmt_vid_cap(struct file *file, void *priv,
 
 void cedrus_reset_cap_format(struct cedrus_ctx *ctx)
 {
+	/* Preserve native precision unless userspace selects NV12. */
 	ctx->dst_fmt.pixelformat = 0;
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+	    ctx->vp9_depth == 10)
+		ctx->dst_fmt.pixelformat = V4L2_PIX_FMT_P010;
 	cedrus_try_fmt_vid_cap_p(ctx, &ctx->dst_fmt);
 }
 
@@ -565,7 +569,9 @@ static int cedrus_buf_prepare(struct vb2_buffer *vb)
 	if (V4L2_TYPE_IS_CAPTURE(vq->type)) {
 		unsigned int payload = pix_fmt->sizeimage;
 
-		if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010)
+		if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010 ||
+		    (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+		     ctx->vp9_depth == 10))
 			payload = pix_fmt->bytesperline * pix_fmt->height * 3 / 2;
 
 		vb2_set_plane_payload(vb, 0, payload);
