@@ -4,7 +4,6 @@
 
 #include <dt-bindings/thermal/thermal.h>
 #include "rk3588s-orangepi-5-5b.dtsi"
-#include "rk3588-orangepi-5-dp-audio.dtsi"
 
 / {
 	model = "Xunlong Orange Pi 5";
