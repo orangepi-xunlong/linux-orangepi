@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/iommu/allwinner,sun60i-a733-iommu1.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner A733 video IOMMU
+
+maintainers:
+  - Orange Pi <support@orangepi.org>
+
+description: |
+  The second IOMMU bank has one 34-bit translation table. Its micro-TLBs
+  live in the individual master power domains. The decoder uses ports 0
+  and 1. The mixer and its plane command queue both use port 2.
+
+properties:
+  compatible:
+    const: allwinner,sun60i-a733-iommu1
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  "#iommu-cells":
+    const: 1
+    description: Local master port number in the second bank.
+
+  clocks:
+    items:
+      - description: IOMMU0 system AHB
+      - description: IOMMU0 system APB
+      - description: IOMMU0 system memory bus
+      - description: IOMMU1 system AHB
+      - description: IOMMU1 system APB
+      - description: IOMMU1 system memory bus
+      - description: IOMMU1 memory bus master
+      - description: Video decoder AHB
+      - description: Video decoder bus
+      - description: Video decoder memory bus master
+      - description: Video decoder memory bus
+      - description: Display engine AHB
+      - description: Display system memory bus
+      - description: Display engine bus
+      - description: Display engine module
+
+  resets:
+    items:
+      - description: First bank system reset
+      - description: Second bank system reset
+      - description: Display engine reset
+      - description: Display system reset
+
+  power-domains:
+    maxItems: 2
+
+  power-domain-names:
+    items:
+      - const: ve
+      - const: de
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - "#iommu-cells"
+  - clocks
+  - resets
+  - power-domains
+  - power-domain-names
+
+additionalProperties: false
