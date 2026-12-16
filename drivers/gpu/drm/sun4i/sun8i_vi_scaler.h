@@ -20,6 +20,24 @@
 
 #define DE33_VI_SCALER_UNIT_BASE 0x4000
 
+/* VCH0 uses the DE35 advanced scaler, with a compact register layout. */
+#define DE35_ASU_CTRL_Y_EN		BIT(0)
+#define DE35_ASU_CTRL_C_EN		BIT(4)
+#define DE35_ASU_CTRL_WIN_EN		BIT(8)
+#define DE35_ASU_GLOBAL_ALPHA(b)	((b) + 0x04)
+#define DE35_ASU_TWO_LINE		BIT(16)
+#define DE35_ASU_Y_SIZE(b)		((b) + 0x50)
+#define DE35_ASU_Y_HSTEP(b)		((b) + 0x54)
+#define DE35_ASU_Y_VSTEP(b)		((b) + 0x58)
+#define DE35_ASU_Y_HPHASE(b)		((b) + 0x60)
+#define DE35_ASU_Y_VPHASE(b)		((b) + 0x64)
+#define DE35_ASU_C_SIZE(b)		((b) + 0x70)
+#define DE35_ASU_C_HSTEP(b)		((b) + 0x74)
+#define DE35_ASU_C_VSTEP(b)		((b) + 0x78)
+#define DE35_ASU_C_HPHASE(b)		((b) + 0x80)
+#define DE35_ASU_C_VPHASE(b)		((b) + 0x84)
+#define DE35_ASU_COEFF(b, bank)		((b) + 0x100 * ((bank) + 1))
+
 /* this two macros assumes 16 fractional bits which is standard in DRM */
 #define SUN8I_VI_SCALER_SCALE_MIN		1
 #define SUN8I_VI_SCALER_SCALE_MAX		((1UL << 20) - 1)
@@ -72,6 +90,8 @@
 #define SUN50I_SCALER_VSU_ANGLE_SHIFT(x)		(((x) << 16) & 0xF)
 #define SUN50I_SCALER_VSU_ANGLE_OFFSET(x)		((x) & 0xFF)
 
+int sun60i_de35_scaler_check(struct sun8i_layer *layer,
+			     const struct drm_plane_state *state);
 void sun8i_vi_scaler_enable(struct sun8i_layer *layer, bool enable);
 void sun8i_vi_scaler_setup(struct sun8i_layer *layer,
 			   u32 src_w, u32 src_h, u32 dst_w, u32 dst_h,

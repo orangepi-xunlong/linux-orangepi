@@ -49,19 +49,57 @@ static const struct sun50i_planes_quirks sun60i_a733_planes_quirks = {
 	},
 	.cfg = {
 		.de_type	= SUN8I_MIXER_DE35,
-		.scaler_mask	= 0,
+		.scaler_mask	= GENMASK(8, 6) | GENMASK(2, 0),
 		.scanline_yuv	= 4096,
 	},
 };
 
+/* Submit only the documented control, size, phase and FIR register banks. */
 static const struct sun60i_de35_rcq_block_desc sun60i_a733_plane_blocks[] = {
-	{ 0x001000, 0x100 }, { 0x001800, 0x80 }, /* vch0 */
-	{ 0x021000, 0x100 }, { 0x021800, 0x80 }, /* vch1 */
-	{ 0x041000, 0x100 }, { 0x041800, 0x80 }, /* vch2 */
+	/* The channel CSC precedes the overlay, at channel offset 0x800. */
+	{ 0x000800, 0x40 }, { 0x001000, 0x100 }, /* vch0 */
+	{ 0x020800, 0x40 }, { 0x021000, 0x100 }, /* vch1 */
+	{ 0x040800, 0x40 }, { 0x041000, 0x100 }, /* vch2 */
 	{ 0x0c1000, 0x90 }, /* uch0 */
 	{ 0x0e1000, 0x90 }, /* uch1 */
 	{ 0x101000, 0x90 }, /* uch2 */
+
+	/* VCH0 ASU */
+	{ 0x004000, 0x14 }, { 0x004020, 0x20 }, { 0x004040, 0x10 },
+	{ 0x004050, 0x20 }, { 0x004070, 0x20 },
+	{ 0x004100, 0x80 }, { 0x004200, 0x80 }, { 0x004300, 0x80 },
+	{ 0x004400, 0x80 }, { 0x004500, 0x80 }, { 0x004600, 0x80 },
+
+	/* VCH1 VSU8 */
+	{ 0x024000, 0x14 }, { 0x024040, 0x08 },
+	{ 0x024080, 0x1c }, { 0x0240c0, 0x1c },
+	{ 0x024200, 0x80 }, { 0x024400, 0x80 }, { 0x024600, 0x80 },
+
+	/* VCH2 VSU8 */
+	{ 0x044000, 0x14 }, { 0x044040, 0x08 },
+	{ 0x044080, 0x1c }, { 0x0440c0, 0x1c },
+	{ 0x044200, 0x80 }, { 0x044400, 0x80 }, { 0x044600, 0x80 },
+
+	/* UCH0 VSU8 */
+	{ 0x0c4000, 0x14 }, { 0x0c4040, 0x08 },
+	{ 0x0c4080, 0x1c }, { 0x0c40c0, 0x1c },
+	{ 0x0c4200, 0x80 }, { 0x0c4400, 0x80 }, { 0x0c4600, 0x80 },
+
+	/* UCH1 VSU8 */
+	{ 0x0e4000, 0x14 }, { 0x0e4040, 0x08 },
+	{ 0x0e4080, 0x1c }, { 0x0e40c0, 0x1c },
+	{ 0x0e4200, 0x80 }, { 0x0e4400, 0x80 }, { 0x0e4600, 0x80 },
+
+	/* UCH2 VSU8 */
+	{ 0x104000, 0x14 }, { 0x104040, 0x08 },
+	{ 0x104080, 0x1c }, { 0x1040c0, 0x1c },
+	{ 0x104200, 0x80 }, { 0x104400, 0x80 }, { 0x104600, 0x80 },
 };
+
+unsigned int sun50i_planes_rcq_num_blocks(void)
+{
+	return ARRAY_SIZE(sun60i_a733_plane_blocks);
+}
 
 static const struct of_device_id sun50i_planes_of_table[] = {
 	{
@@ -84,7 +122,7 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 	const struct sun50i_planes_quirks *quirks;
 	struct drm_plane **drm_planes;
 	const struct default_map *map;
-	unsigned int i;
+	unsigned int primary, i;
 
 	if (!of_match_node(sun50i_planes_of_table, dev->of_node))
 		return ERR_PTR(dev_err_probe(dev, -EINVAL,
@@ -100,6 +138,7 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 
 	quirks = planes->quirks;
 	map = &quirks->def_map[mixer];
+	primary = quirks->is_de35 || map->num_ch == 1 ? 0 : 1;
 
 	drm_planes = devm_kcalloc(drm->dev, map->num_ch + 1,
 				  sizeof(*drm_planes), GFP_KERNEL);
@@ -111,7 +150,8 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 		struct sun8i_layer *layer;
 		enum drm_plane_type type;
 
-		if ((i == 0 && map->num_ch == 1) || i == 1)
+		/* DE35's VCH0 can scan out both desktop RGB and 4K YUV. */
+		if (i == primary)
 			type = DRM_PLANE_TYPE_PRIMARY;
 		else
 			type = DRM_PLANE_TYPE_OVERLAY;

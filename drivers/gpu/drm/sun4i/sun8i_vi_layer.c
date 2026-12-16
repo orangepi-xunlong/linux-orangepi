@@ -137,29 +137,45 @@ static void sun8i_vi_layer_update_coord(struct sun8i_layer *layer,
 		DRM_DEBUG_DRIVER("HW scaling is enabled\n");
 
 		mode = &plane->state->crtc->state->mode;
-		fps = (mode->clock * 1000) / (mode->vtotal * mode->htotal);
-		ability = clk_get_rate(mixer->mod_clk);
-		/* BSP algorithm assumes 80% efficiency of VI scaler unit */
-		ability *= 80;
-		do_div(ability, mode->vdisplay * fps * max(src_w, dst_w));
+		if (layer->cfg->de_type == SUN8I_MIXER_DE35) {
+			/*
+			 * Allow 90% of the DE clock for fetching source
+			 * pixels during the destination's active lines.
+			 * The line store was checked at atomic_check time.
+			 */
+			ability = (u64)(clk_get_rate(mixer->mod_clk) / 1000) *
+				  mode->htotal * dst_h * 9;
+			ability = div64_u64(ability, (u64)src_w * mode->clock * 10);
+			if (ability < src_h) {
+				vm = src_h;
+				vn = max_t(u32, 8, round_down(ability, format->vsub));
+				src_h = vn;
+			}
+		} else {
+			fps = (mode->clock * 1000) / (mode->vtotal * mode->htotal);
+			ability = clk_get_rate(mixer->mod_clk);
+			/* BSP algorithm assumes 80% efficiency of VI scaler unit */
+			ability *= 80;
+			do_div(ability, mode->vdisplay * fps * max(src_w, dst_w));
 
-		required = src_h * 100 / dst_h;
+			required = src_h * 100 / dst_h;
 
-		if (ability < required) {
-			DRM_DEBUG_DRIVER("Using vertical coarse scaling\n");
-			vm = src_h;
-			vn = (u32)ability * dst_h / 100;
-			src_h = vn;
-		}
+			if (ability < required) {
+				DRM_DEBUG_DRIVER("Using vertical coarse scaling\n");
+				vm = src_h;
+				vn = (u32)ability * dst_h / 100;
+				src_h = vn;
+			}
 
-		/* it seems that every RGB scaler has buffer for 2048 pixels */
-		scanline = subsampled ? layer->cfg->scanline_yuv : 2048;
+			/* it seems that every RGB scaler has buffer for 2048 pixels */
+			scanline = subsampled ? layer->cfg->scanline_yuv : 2048;
 
-		if (src_w > scanline) {
-			DRM_DEBUG_DRIVER("Using horizontal coarse scaling\n");
-			hm = src_w;
-			hn = scanline;
-			src_w = hn;
+			if (src_w > scanline) {
+				DRM_DEBUG_DRIVER("Using horizontal coarse scaling\n");
+				hm = src_w;
+				hn = scanline;
+				src_w = hn;
+			}
 		}
 
 		hscale = (src_w << 16) / dst_w;
@@ -271,6 +287,13 @@ static int sun8i_vi_layer_atomic_check(struct drm_plane *plane,
 						  true, true);
 	if (ret)
 		return ret;
+
+	if (new_plane_state->visible && layer->cfg->de_type == SUN8I_MIXER_DE35) {
+		if (!crtc_state->mode.clock)
+			return -EINVAL;
+
+		return sun60i_de35_scaler_check(layer, new_plane_state);
+	}
 
 	/*
 	 * Fractional source coordinates can only be handled by the scaler,
@@ -429,6 +452,36 @@ static const u32 sun8i_vi_layer_de3_no_yuv_formats[] = {
 	DRM_FORMAT_XRGB8888,
 };
 
+static const u32 sun60i_vi_layer_de35_formats[] = {
+	DRM_FORMAT_ABGR1555,
+	DRM_FORMAT_ABGR2101010,
+	DRM_FORMAT_ABGR4444,
+	DRM_FORMAT_ABGR8888,
+	DRM_FORMAT_ARGB1555,
+	DRM_FORMAT_ARGB2101010,
+	DRM_FORMAT_ARGB4444,
+	DRM_FORMAT_ARGB8888,
+	DRM_FORMAT_BGR565,
+	DRM_FORMAT_BGR888,
+	DRM_FORMAT_BGRA1010102,
+	DRM_FORMAT_BGRA5551,
+	DRM_FORMAT_BGRA4444,
+	DRM_FORMAT_BGRA8888,
+	DRM_FORMAT_BGRX8888,
+	DRM_FORMAT_RGB565,
+	DRM_FORMAT_RGB888,
+	DRM_FORMAT_RGBA1010102,
+	DRM_FORMAT_RGBA4444,
+	DRM_FORMAT_RGBA5551,
+	DRM_FORMAT_RGBA8888,
+	DRM_FORMAT_RGBX8888,
+	DRM_FORMAT_XBGR8888,
+	DRM_FORMAT_XRGB8888,
+
+	DRM_FORMAT_NV12,
+	DRM_FORMAT_P010,
+};
+
 static const uint64_t sun8i_layer_modifiers[] = {
 	DRM_FORMAT_MOD_LINEAR,
 	DRM_FORMAT_MOD_INVALID
@@ -465,7 +518,10 @@ struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 		 * requirement for YUV support.
 		 */
 		yuv_support = layer->cfg->scaler_mask & BIT(phy_index);
-		if (yuv_support) {
+		if (layer->cfg->de_type == SUN8I_MIXER_DE35) {
+			formats = sun60i_vi_layer_de35_formats;
+			format_count = ARRAY_SIZE(sun60i_vi_layer_de35_formats);
+		} else if (yuv_support) {
 			formats = sun8i_vi_layer_de3_formats;
 			format_count = ARRAY_SIZE(sun8i_vi_layer_de3_formats);
 		} else {

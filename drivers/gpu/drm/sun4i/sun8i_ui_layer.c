@@ -194,6 +194,9 @@ static int sun8i_ui_layer_atomic_check(struct drm_plane *plane,
 	if (ret)
 		return ret;
 
+	if (new_plane_state->visible && layer->cfg->de_type == SUN8I_MIXER_DE35)
+		return sun60i_de35_scaler_check(layer, new_plane_state);
+
 	/*
 	 * Fractional source coordinates can only be handled by the scaler,
 	 * so reject them on channels without one.

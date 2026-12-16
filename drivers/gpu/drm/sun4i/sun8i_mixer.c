@@ -692,7 +692,8 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
 		size_t heads_size;
 
-		mixer->rcq_max_heads = 32;
+		mixer->rcq_max_heads = ARRAY_SIZE(sun60i_de35_mixer_rcq_blocks) +
+				       sun50i_planes_rcq_num_blocks();
 		heads_size = mixer->rcq_max_heads * sizeof(*mixer->rcq_heads);
 		mixer->rcq_heads = dmam_alloc_coherent(dev, heads_size,
 						       &mixer->rcq_heads_dma,

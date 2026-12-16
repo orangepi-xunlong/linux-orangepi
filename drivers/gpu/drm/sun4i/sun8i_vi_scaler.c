@@ -9,6 +9,8 @@
  * warranty of any kind, whether express or implied.
  */
 
+#include <drm/drm_framebuffer.h>
+
 #include "sun8i_vi_scaler.h"
 
 static const u32 lan3coefftab32_left[480] = {
@@ -917,13 +919,117 @@ static void sun8i_vi_scaler_set_coeff(struct regmap *map, u32 base,
 			     cy[offset + i]);
 }
 
+int sun60i_de35_scaler_check(struct sun8i_layer *layer,
+			     const struct drm_plane_state *state)
+{
+	const struct drm_format_info *fmt = state->fb->format;
+	unsigned int w = drm_rect_width(&state->src) >> 16;
+	unsigned int h = drm_rect_height(&state->src) >> 16;
+	unsigned int line;
+	u32 coords;
+
+	/* The fetch address and the filtered rectangle must agree. */
+	coords = state->src.x1 | state->src.y1 | state->src.x2 | state->src.y2;
+	if ((coords & 0xffff) || state->src.x1 != state->src_x ||
+	    state->src.y1 != state->src_y)
+		return -EINVAL;
+
+	if (fmt->is_yuv && ((coords & BIT(16)) ||
+	    !IS_ALIGNED(state->fb->pitches[1], fmt->cpp[1]) ||
+	    !IS_ALIGNED(state->fb->offsets[1], fmt->cpp[1]) ||
+	    !IS_ALIGNED(state->fb->pitches[0], fmt->cpp[0]) ||
+	    !IS_ALIGNED(state->fb->offsets[0], fmt->cpp[0])))
+		return -EINVAL;
+
+	if (!fmt->is_yuv && w == drm_rect_width(&state->dst) &&
+	    h == drm_rect_height(&state->dst))
+		return 0;
+
+	/* Physical channels 0/1/2 and 6/7/8 have different line stores. */
+	switch (layer->channel) {
+	case 0:
+		line = 4096;
+		break;
+	case 1:
+	case 6:
+	case 7:
+		line = 2560;
+		break;
+	default:
+		line = 2048;
+		break;
+	}
+
+	if (w > line || w < 8 || h < 8 || drm_rect_width(&state->dst) < 8 ||
+	    drm_rect_height(&state->dst) < 8)
+		return -EINVAL;
+
+	return 0;
+}
+
+static void sun60i_de35_coeff(struct regmap *map, u32 reg,
+			       const u32 *table, u32 step)
+{
+	u32 offset = sun8i_vi_scaler_coef_index(step) * SUN8I_VI_SCALER_COEFF_COUNT;
+
+	regmap_bulk_write(map, reg, table + offset, SUN8I_VI_SCALER_COEFF_COUNT);
+}
+
+static void sun60i_asu_setup(struct regmap *map, u32 base, u32 w, u32 h,
+			     u32 hstep, u32 vstep, u32 hp, u32 vp,
+			     u32 chp, u32 cvp, const struct drm_format_info *fmt)
+{
+	const u32 *left = fmt->is_yuv ? bicubic8coefftab32_left : lan3coefftab32_left;
+	const u32 *right = fmt->is_yuv ? bicubic8coefftab32_right : lan3coefftab32_right;
+	const u32 *vert = fmt->is_yuv ? bicubic4coefftab32 : lan2coefftab32;
+	bool two_line = !fmt->is_yuv && w > 2048;
+	u32 mode = fmt->is_yuv ? SUN50I_SCALER_VSU_SCALE_MODE_NORMAL : 0;
+	u32 i;
+
+	if (two_line)
+		mode |= DE35_ASU_TWO_LINE;
+	regmap_write(map, SUN50I_SCALER_VSU_SCALE_MODE(base), mode);
+	regmap_write(map, DE35_ASU_GLOBAL_ALPHA(base), 0xff);
+	regmap_write(map, DE35_ASU_Y_SIZE(base), SUN8I_VI_SCALER_SIZE(w, h));
+	regmap_write(map, DE35_ASU_Y_HSTEP(base), hstep);
+	regmap_write(map, DE35_ASU_Y_VSTEP(base), vstep);
+	regmap_write(map, DE35_ASU_Y_HPHASE(base), hp);
+	regmap_write(map, DE35_ASU_Y_VPHASE(base), vp);
+	regmap_write(map, DE35_ASU_C_SIZE(base),
+		     SUN8I_VI_SCALER_SIZE(w / fmt->hsub, h / fmt->vsub));
+	regmap_write(map, DE35_ASU_C_HSTEP(base), hstep / fmt->hsub);
+	regmap_write(map, DE35_ASU_C_VSTEP(base), vstep / fmt->vsub);
+	regmap_write(map, DE35_ASU_C_HPHASE(base), chp);
+	regmap_write(map, DE35_ASU_C_VPHASE(base), cvp);
+
+	sun60i_de35_coeff(map, DE35_ASU_COEFF(base, 0), lan3coefftab32_left, hstep);
+	sun60i_de35_coeff(map, DE35_ASU_COEFF(base, 1), lan3coefftab32_right, hstep);
+	sun60i_de35_coeff(map, DE35_ASU_COEFF(base, 3), left, hstep / fmt->hsub);
+	sun60i_de35_coeff(map, DE35_ASU_COEFF(base, 4), right, hstep / fmt->hsub);
+	if (two_line) {
+		/* Two line buffers only allow linear vertical interpolation. */
+		for (i = 0; i < SUN8I_VI_SCALER_COEFF_COUNT; i++) {
+			u32 val = ((64 - 2 * i) << 8) | ((2 * i) << 16);
+
+			regmap_write(map, DE35_ASU_COEFF(base, 2) + 4 * i, val);
+			regmap_write(map, DE35_ASU_COEFF(base, 5) + 4 * i, val);
+		}
+	} else {
+		sun60i_de35_coeff(map, DE35_ASU_COEFF(base, 2), lan2coefftab32, vstep);
+		sun60i_de35_coeff(map, DE35_ASU_COEFF(base, 5), vert, vstep / fmt->vsub);
+	}
+}
+
 void sun8i_vi_scaler_enable(struct sun8i_layer *layer, bool enable)
 {
 	u32 val, base;
 
 	base = sun8i_vi_scaler_base(layer);
 
-	if (enable)
+	if (enable && layer->cfg->de_type == SUN8I_MIXER_DE35)
+		val = layer->channel ? SUN8I_SCALER_VSU_CTRL_EN :
+		      DE35_ASU_CTRL_Y_EN | DE35_ASU_CTRL_C_EN | DE35_ASU_CTRL_WIN_EN;
+	else if (enable)
 		val = SUN8I_SCALER_VSU_CTRL_EN |
 		      SUN8I_SCALER_VSU_CTRL_COEFF_RDY;
 	else
@@ -966,6 +1072,13 @@ void sun8i_vi_scaler_setup(struct sun8i_layer *layer,
 		cvphase = vphase;
 	}
 
+	if (layer->cfg->de_type == SUN8I_MIXER_DE35 && !layer->channel) {
+		regmap_write(layer->regs, SUN8I_SCALER_VSU_OUTSIZE(base), outsize);
+		sun60i_asu_setup(layer->regs, base, src_w, src_h, hscale, vscale,
+				 hphase, vphase, chphase, cvphase, format);
+		return;
+	}
+
 	if (layer->cfg->de_type >= SUN8I_MIXER_DE3) {
 		u32 val;
 
@@ -1006,6 +1119,18 @@ void sun8i_vi_scaler_setup(struct sun8i_layer *layer,
 		     SUN8I_SCALER_VSU_CHPHASE(base), chphase);
 	regmap_write(layer->regs,
 		     SUN8I_SCALER_VSU_CVPHASE(base), cvphase);
+	if (layer->cfg->de_type == SUN8I_MIXER_DE35) {
+		/* VSU8 has only three four-tap filter banks. */
+		sun60i_de35_coeff(layer->regs, SUN8I_SCALER_VSU_YHCOEFF0(base, 0),
+				   lan2coefftab32, hscale);
+		sun60i_de35_coeff(layer->regs, SUN8I_SCALER_VSU_YVCOEFF(base, 0),
+				   lan2coefftab32, vscale);
+		sun60i_de35_coeff(layer->regs, SUN8I_SCALER_VSU_CHCOEFF0(base, 0),
+				   format->is_yuv ? bicubic4coefftab32 : lan2coefftab32,
+				   hscale / format->hsub);
+		return;
+	}
+
 	sun8i_vi_scaler_set_coeff(layer->regs, base,
 				  hscale, vscale, format);
 }

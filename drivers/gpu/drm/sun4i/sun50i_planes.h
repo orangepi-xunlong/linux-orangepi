@@ -41,6 +41,7 @@ struct sun50i_planes {
 struct drm_plane **
 sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 		    unsigned int mixer);
+unsigned int sun50i_planes_rcq_num_blocks(void);
 struct sun60i_de35_rcq *sun50i_planes_get_rcq(struct device *dev);
 
 extern struct platform_driver sun50i_planes_platform_driver;
