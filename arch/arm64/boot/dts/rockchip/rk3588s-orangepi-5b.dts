@@ -3,7 +3,6 @@
 /dts-v1/;
 
 #include "rk3588s-orangepi-5-5b.dtsi"
-#include "rk3588s-orangepi-5-camera-ports.dtsi"
 
 / {
 	model = "Xunlong Orange Pi 5B";
@@ -30,9 +29,7 @@
 };
 
 &pcie2x1l2 {
-	reset-gpios = <&gpio3 RK_PD1 GPIO_ACTIVE_HIGH>;
 	vpcie3v3-supply = <&vcc3v3_wlan>;
-	status = "okay";
 
 	pcie@0,0 {
 		reg = <0x400000 0 0 0 0>;

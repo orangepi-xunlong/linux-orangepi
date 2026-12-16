@@ -181,6 +181,11 @@
 	};
 };
 
+&pcie2x1l2 {
+	reset-gpios = <&gpio3 RK_PD1 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
 &pinctrl {
 	usb-typec {
 		usbc0_int: usbc0-int {
@@ -321,3 +326,5 @@
 		remote-endpoint = <&dp0_in_vp1>;
 	};
 };
+
+#include "rk3588s-orangepi-5-camera-ports.dtsi"
