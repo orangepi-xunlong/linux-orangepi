@@ -437,6 +437,12 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	u32 reg;
 
 	sps = run->h265.sps;
+	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+	    (sps->bit_depth_luma_minus8 != 2 || sps->bit_depth_chroma_minus8 != 2 ||
+	     sps->pic_width_in_luma_samples != ctx->src_fmt.width ||
+	     sps->pic_height_in_luma_samples != ctx->src_fmt.height))
+		return -EINVAL;
+
 	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010 &&
 	    (!ctx->codec.h265.scaler_buf || sps->bit_depth_luma_minus8 != 2 ||
 	     sps->bit_depth_chroma_minus8 != 2 || !sps->pic_width_in_luma_samples ||
@@ -827,6 +833,8 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 				   sps->pic_width_in_luma_samples,
 				   sps->pic_height_in_luma_samples,
 				   ctx->codec.h265.scaler_dma);
+	} else if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT) {
+		cedrus_afbc_output(ctx);
 	} else if (ctx->bit_depth > 8) {
 		unsigned int stride = ALIGN(ctx->dst_fmt.width / 4, 32);
 
@@ -943,7 +951,8 @@ static void cedrus_h265_trigger(struct cedrus_ctx *ctx)
 static unsigned int cedrus_h265_extra_cap_size(struct cedrus_ctx *ctx,
 					       struct v4l2_pix_format *pix_fmt)
 {
-	if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010)
+	if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010 ||
+	    pix_fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT)
 		return 0;
 
 	if (ctx->bit_depth > 8)

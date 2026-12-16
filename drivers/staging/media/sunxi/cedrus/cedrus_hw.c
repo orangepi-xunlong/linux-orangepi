@@ -53,8 +53,9 @@ int cedrus_prepare_engine(struct cedrus_ctx *ctx)
 
 static bool cedrus_use_afbc(const struct v4l2_pix_format *fmt)
 {
-	/* Only A733 advertises P010. Compress UHD references, never scanout. */
-	return fmt->pixelformat == V4L2_PIX_FMT_P010 && fmt->width >= 3840;
+	/* Linear P010 still uses a private compressed reference surface. */
+	return fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT ||
+	       (fmt->pixelformat == V4L2_PIX_FMT_P010 && fmt->width >= 3840);
 }
 
 int cedrus_engine_enable(struct cedrus_ctx *ctx)
@@ -116,6 +117,9 @@ void cedrus_dst_format_set(struct cedrus_dev *dev,
 	u32 reg;
 
 	switch (fmt->pixelformat) {
+	case V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT:
+		/* The native stride is programmed by cedrus_afbc_output(). */
+		return;
 	case V4L2_PIX_FMT_NV12:
 	case V4L2_PIX_FMT_NV21:
 	case V4L2_PIX_FMT_YUV420:
@@ -236,7 +240,7 @@ static unsigned int cedrus_2bit_stride(unsigned int width)
 	return ALIGN(DIV_ROUND_UP(width, 4), 32);
 }
 
-size_t cedrus_p010_recon_size(const struct v4l2_pix_format *fmt)
+size_t cedrus_recon_size(const struct v4l2_pix_format *fmt)
 {
 	size_t size = cedrus_2bit_stride(fmt->width) * fmt->height * 3 / 2;
 
@@ -255,6 +259,10 @@ dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 	if (!buf)
 		return 0;
 
+	if (fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT)
+		return cedrus_dst_buf_addr(ctx, buf, 0) +
+		       ALIGN(fmt->width, 64) * ctx->src_fmt.height * plane;
+
 	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
 		return cedrus_dst_buf_addr(ctx, buf, plane);
 
@@ -263,6 +271,20 @@ dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 		return 0;
 
 	return pic->recon_dma + ALIGN(fmt->width, 64) * fmt->height * plane;
+}
+
+void cedrus_afbc_output(struct cedrus_ctx *ctx)
+{
+	struct cedrus_dev *dev = ctx->dev;
+	struct v4l2_pix_format recon = ctx->src_fmt;
+
+	/* The first output is the AFBC buffer itself. No linear writeback. */
+	recon.pixelformat = V4L2_PIX_FMT_NV12;
+	recon.bytesperline = ALIGN(recon.width, 64);
+	cedrus_dst_format_set(dev, &recon);
+	cedrus_write(dev, VE_DEC_H265_SDRT_CTRL, 0);
+	cedrus_write(dev, VE_DEC_H265_OFFSET_ADDR_FIRST_OUT, cedrus_afbc_size(&recon));
+	cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, cedrus_2bit_stride(recon.width));
 }
 
 void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,

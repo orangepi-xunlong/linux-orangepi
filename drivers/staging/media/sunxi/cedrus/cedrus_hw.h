@@ -23,9 +23,10 @@ void cedrus_engine_disable(struct cedrus_dev *dev);
 void cedrus_dst_format_set(struct cedrus_dev *dev,
 			   struct v4l2_pix_format *fmt);
 
-size_t cedrus_p010_recon_size(const struct v4l2_pix_format *fmt);
+size_t cedrus_recon_size(const struct v4l2_pix_format *fmt);
 dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 			     unsigned int plane);
+void cedrus_afbc_output(struct cedrus_ctx *ctx);
 void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 			unsigned int width, unsigned int height, dma_addr_t scaler_dma);
 

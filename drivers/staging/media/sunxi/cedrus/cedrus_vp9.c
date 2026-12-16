@@ -770,7 +770,8 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 				 V4L2_VP9_FRAME_FLAG_INTRA_ONLY);
 	bool seg_on = f->seg.flags & V4L2_VP9_SEGMENTATION_FLAG_ENABLED;
 	bool p010 = ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010;
-	bool ten_bit = p010 || ctx->vp9_depth == 10;
+	bool afbc = ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT;
+	bool ten_bit = p010 || afbc || ctx->vp9_depth == 10;
 	bool lossless, prev_mvs;
 	dma_addr_t src_addr;
 	unsigned int hdr_bytes, payload, fctx_idx, r, c, i;
@@ -784,6 +785,8 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 		    (f->bit_depth != 8 || f->profile != 0)) ||
 	    !(f->flags & V4L2_VP9_FRAME_FLAG_X_SUBSAMPLING) ||
 	    !(f->flags & V4L2_VP9_FRAME_FLAG_Y_SUBSAMPLING))
+		return -EINVAL;
+	if (afbc && (width != ctx->src_fmt.width || height != ctx->src_fmt.height))
 		return -EINVAL;
 	if (width > ctx->src_fmt.width || height > ctx->src_fmt.height)
 		return -EINVAL;
@@ -1003,6 +1006,8 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	if (p010) {
 		cedrus_p010_output(ctx, &run->dst->vb2_buf, width, height,
 				   vp9->scaler_dma);
+	} else if (afbc) {
+		cedrus_afbc_output(ctx);
 	} else if (ten_bit) {
 		const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
 		u32 stride = ALIGN(DIV_ROUND_UP(fmt->width, 4), 32);

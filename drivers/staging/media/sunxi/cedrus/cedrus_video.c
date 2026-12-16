@@ -76,6 +76,11 @@ static struct cedrus_format cedrus_formats[] = {
 		.capabilities	= CEDRUS_CAPABILITY_P010,
 	},
 	{
+		.pixelformat	= V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT,
+		.directions	= CEDRUS_DECODE_DST,
+		.capabilities	= CEDRUS_CAPABILITY_P010,
+	},
+	{
 		.pixelformat	= V4L2_PIX_FMT_NV21,
 		.directions	= CEDRUS_DECODE_DST,
 		.capabilities	= CEDRUS_CAPABILITY_UNTILED,
@@ -94,6 +99,18 @@ static struct cedrus_format cedrus_formats[] = {
 
 static bool cedrus_capture_format_supported(struct cedrus_ctx *ctx, u32 fmt)
 {
+	if (fmt == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT) {
+		/* Only advertise the verified A733 UHD block layout. */
+		if (ctx->src_fmt.width != 3840 || ctx->src_fmt.height != 2160)
+			return false;
+
+		if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
+			return ctx->bit_depth == 10;
+
+		return ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+		       ctx->vp9_depth != 8;
+	}
+
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME)
 		return fmt == V4L2_PIX_FMT_NV12 ||
 		       (fmt == V4L2_PIX_FMT_P010 && ctx->vp9_depth != 8);
@@ -176,6 +193,12 @@ void cedrus_prepare_format(struct v4l2_pix_format *pix_fmt)
 		/* Chroma plane size. */
 		sizeimage += bytesperline * ALIGN(height, 64) / 2;
 
+		break;
+
+	case V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT:
+		/* Nominal 15 bits/pixel. The buffer also covers VE padding. */
+		bytesperline = ALIGN(width, 16) * 15 / 8;
+		sizeimage = cedrus_recon_size(pix_fmt);
 		break;
 
 	case V4L2_PIX_FMT_P010:
@@ -302,6 +325,11 @@ static int cedrus_try_fmt_vid_cap_p(struct cedrus_ctx *ctx,
 	pix_fmt->height = ctx->src_fmt.height;
 	cedrus_prepare_format(pix_fmt);
 
+	/* HEVC stores four padding lines before the first visible row. */
+	if (pix_fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+	    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
+		pix_fmt->height = ALIGN(ctx->src_fmt.height + 4, 16);
+
 	/* VP9 requires the chroma DMA address to be aligned to 1 KiB. */
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
 	    pix_fmt->pixelformat == V4L2_PIX_FMT_NV12) {
@@ -314,6 +342,35 @@ static int cedrus_try_fmt_vid_cap_p(struct cedrus_ctx *ctx,
 			ctx->current_codec->extra_cap_size(ctx, pix_fmt);
 
 	return 0;
+}
+
+static int cedrus_g_selection(struct file *file, void *priv, struct v4l2_selection *s)
+{
+	struct cedrus_ctx *ctx = cedrus_file2ctx(file);
+
+	if (s->type != V4L2_BUF_TYPE_VIDEO_CAPTURE)
+		return -EINVAL;
+
+	s->r = (struct v4l2_rect) {
+		.width = ctx->dst_fmt.width,
+		.height = ctx->dst_fmt.height,
+	};
+
+	switch (s->target) {
+	case V4L2_SEL_TGT_COMPOSE_BOUNDS:
+	case V4L2_SEL_TGT_COMPOSE_PADDED:
+		return 0;
+	case V4L2_SEL_TGT_COMPOSE:
+	case V4L2_SEL_TGT_COMPOSE_DEFAULT:
+		if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
+			s->r.top = 4;
+		s->r.width = ctx->src_fmt.width;
+		s->r.height = ctx->src_fmt.height;
+		return 0;
+	default:
+		return -EINVAL;
+	}
 }
 
 static int cedrus_try_fmt_vid_cap(struct file *file, void *priv,
@@ -470,6 +527,7 @@ const struct v4l2_ioctl_ops cedrus_ioctl_ops = {
 	.vidioc_querycap		= cedrus_querycap,
 
 	.vidioc_enum_fmt_vid_cap	= cedrus_enum_fmt_vid_cap,
+	.vidioc_g_selection		= cedrus_g_selection,
 	.vidioc_g_fmt_vid_cap		= cedrus_g_fmt_vid_cap,
 	.vidioc_try_fmt_vid_cap		= cedrus_try_fmt_vid_cap,
 	.vidioc_s_fmt_vid_cap		= cedrus_s_fmt_vid_cap,
@@ -583,13 +641,17 @@ static int cedrus_buf_prepare(struct vb2_buffer *vb)
 		struct cedrus_buffer *pic = vb2_to_cedrus_buffer(vb);
 		unsigned int payload = pix_fmt->sizeimage;
 
+		if (pix_fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+		    !IS_ALIGNED(vb2_dma_contig_plane_dma_addr(vb, 0), SZ_1K))
+			return -EINVAL;
+
 		/*
 		 * Keep the reference surface out of userspace DMA-BUFs.
 		 * A compositor can retain the exported picture after STREAMOFF.
 		 * Allocate on first use so probing a format does not pin a DPB.
 		 */
 		if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010 && !pic->recon) {
-			pic->recon_size = cedrus_p010_recon_size(pix_fmt);
+			pic->recon_size = cedrus_recon_size(pix_fmt);
 			pic->recon = dma_alloc_attrs(vq->dev, pic->recon_size,
 						     &pic->recon_dma, GFP_KERNEL,
 						     DMA_ATTR_NO_KERNEL_MAPPING);
