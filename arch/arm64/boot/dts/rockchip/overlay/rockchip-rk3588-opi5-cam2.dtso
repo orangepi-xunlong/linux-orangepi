@@ -37,9 +37,13 @@
 	};
 };
 
-&vicap {
+/* CAM2 and CAM3 share MCLK4 and may probe before VICAP. */
+&pinctrl {
 	pinctrl-names = "default";
 	pinctrl-0 = <&mipim0_camera4_clk>;
+};
+
+&vicap {
 	status = "okay";
 };
 
