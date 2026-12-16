@@ -707,7 +707,11 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	if (ret < 0)
 		goto err_pm_disable;
 
-	mixer->reset = devm_reset_control_array_get_exclusive(dev);
+	/* A733 shares the DE reset lines with the IOMMU micro-TLB. */
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+		mixer->reset = devm_reset_control_array_get_shared(dev);
+	else
+		mixer->reset = devm_reset_control_array_get_exclusive(dev);
 	if (IS_ERR(mixer->reset)) {
 		dev_err(dev, "Couldn't get our reset line\n");
 		ret = PTR_ERR(mixer->reset);
