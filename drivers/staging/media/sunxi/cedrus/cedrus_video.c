@@ -761,6 +761,12 @@ int cedrus_queue_init(void *priv, struct vb2_queue *src_vq,
 		return ret;
 
 	dst_vq->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	/* Zero-copy clients hold display pictures in addition to references.
+	 * Cedrus uses DMA addresses, not vb2 indices, as hardware slots.
+	 * Allow additional CAPTURE buffers to be created on demand.
+	 */
+	if (cedrus_is_capable(ctx, CEDRUS_CAPABILITY_P010))
+		dst_vq->max_num_buffers = 64;
 	dst_vq->io_modes = VB2_MMAP | VB2_DMABUF;
 	dst_vq->drv_priv = ctx;
 	dst_vq->buf_struct_size = sizeof(struct cedrus_buffer);
