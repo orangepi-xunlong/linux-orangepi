@@ -162,6 +162,8 @@ struct snps_hdmirx_dev {
 	bool hpd_trigger_level_high;
 	bool tmds_clk_ratio;
 	bool plugged;
+	u8 avi_vic;
+	unsigned long next_retrain;
 	int num_clks;
 	u32 edid_blocks_written;
 	u32 cur_fmt_fourcc;
@@ -253,20 +255,16 @@ static bool tx_5v_power_present(struct snps_hdmirx_dev *hdmirx_dev)
 	return ret;
 }
 
+static bool hdmirx_tmds_locked(struct snps_hdmirx_dev *hdmirx_dev)
+{
+	return (hdmirx_readl(hdmirx_dev, MAINUNIT_STATUS) & TMDSVALID_STABLE_ST) &&
+	       (hdmirx_readl(hdmirx_dev, CMU_STATUS) & TMDSQPCLK_LOCKED_ST);
+}
+
 static bool signal_not_lock(struct snps_hdmirx_dev *hdmirx_dev)
 {
-	u32 mu_status, dma_st10, cmu_st;
-
-	mu_status = hdmirx_readl(hdmirx_dev, MAINUNIT_STATUS);
-	dma_st10 = hdmirx_readl(hdmirx_dev, DMA_STATUS10);
-	cmu_st = hdmirx_readl(hdmirx_dev, CMU_STATUS);
-
-	if ((mu_status & TMDSVALID_STABLE_ST) &&
-	    (dma_st10 & HDMIRX_LOCK) &&
-	    (cmu_st & TMDSQPCLK_LOCKED_ST))
-		return false;
-
-	return true;
+	return !hdmirx_tmds_locked(hdmirx_dev) ||
+	       !(hdmirx_readl(hdmirx_dev, DMA_STATUS10) & HDMIRX_LOCK);
 }
 
 static void hdmirx_get_timings(struct snps_hdmirx_dev *hdmirx_dev,
@@ -298,6 +296,10 @@ static void hdmirx_get_timings(struct snps_hdmirx_dev *hdmirx_dev,
 		hbp *= 2;
 		hs *= 2;
 	}
+
+	/* The DMA counters can be only partially latched after a relock. */
+	if (htotal <= hact + hs + hbp || vtotal <= vact + vs + vbp)
+		return;
 
 	hfp = htotal - hact - hs - hbp;
 	vfp = vtotal - vact - vs - vbp;
@@ -421,6 +423,47 @@ static u32 hdmirx_get_colordepth(struct snps_hdmirx_dev *hdmirx_dev)
 }
 
 /*
+ * Some sources keep a valid TMDS clock while the DMA counters lose
+ * frame sync. Only use the AVI mode as a cross-check if the independent
+ * video monitor agrees with its progressive frame height and line count.
+ */
+static bool hdmirx_dma_out_of_sync(struct snps_hdmirx_dev *hdmirx_dev,
+				   const struct v4l2_bt_timings *bt)
+{
+	struct v4l2_dv_timings vic;
+	u32 vmon;
+
+	if (!(hdmirx_readl(hdmirx_dev, DMA_STATUS10) & HDMIRX_LOCK))
+		return true;
+
+	if (!hdmirx_dev->avi_vic ||
+	    !v4l2_find_dv_timings_cea861_vic(&vic, hdmirx_dev->avi_vic) ||
+	    vic.bt.interlaced)
+		return false;
+
+	vmon = hdmirx_readl(hdmirx_dev, VMON_STATUS6);
+	if (lower_16_bits(vmon) != vic.bt.height ||
+	    upper_16_bits(vmon) != V4L2_DV_BT_FRAME_HEIGHT(&vic.bt))
+		return false;
+
+	return bt->interlaced || bt->width != vic.bt.width ||
+	       bt->height != vic.bt.height ||
+	       V4L2_DV_BT_FRAME_HEIGHT(bt) != upper_16_bits(vmon);
+}
+
+static void hdmirx_retrain(struct snps_hdmirx_dev *hdmirx_dev);
+
+static bool hdmirx_can_retrain(struct snps_hdmirx_dev *hdmirx_dev)
+{
+	return hdmirx_dev->plugged && hdmirx_dev->edid_blocks_written &&
+	       !vb2_is_streaming(&hdmirx_dev->stream.buf_queue) &&
+	       !READ_ONCE(hdmirx_dev->audio_streaming) &&
+	       !delayed_work_pending(&hdmirx_dev->delayed_work_res_change) &&
+	       time_after_eq(jiffies, hdmirx_dev->next_retrain) &&
+	       tx_5v_power_present(hdmirx_dev);
+}
+
+/*
  * When querying DV timings during preview, if the DMA's timing is stable,
  * we retrieve the timings directly from the DMA. However, if the current
  * resolution is negative, obtaining the timing from CTRL may require a
@@ -435,7 +478,7 @@ static int hdmirx_get_detected_timings(struct snps_hdmirx_dev *hdmirx_dev,
 	unsigned int num_retries = 0;
 	u32 field_type, deframer_st, color_depth;
 	u64 tmp_data, tmds_clk;
-	bool is_dvi_mode;
+	bool is_dvi_mode, out_of_sync;
 	int ret;
 
 	mutex_lock(&hdmirx_dev->work_lock);
@@ -478,20 +521,41 @@ retry:
 	 * Timing will be invalid until it's latched by HW or if signal's
 	 * polarity doesn't match.
 	 */
-	if (!hdmirx_check_timing_valid(bt)) {
+	out_of_sync = hdmirx_dma_out_of_sync(hdmirx_dev, bt);
+	if (out_of_sync || !hdmirx_check_timing_valid(bt)) {
+		if (!hdmirx_tmds_locked(hdmirx_dev)) {
+			ret = -ENOLCK;
+			goto out;
+		}
+
+		/*
+		 * Ignore a single torn sample. On the third failed read,
+		 * retry the PHY once, only on an idle receiver. Rate-limit
+		 * repeated queries from applications polling a bad link.
+		 */
+		if (num_retries == 2 && out_of_sync &&
+		    hdmirx_can_retrain(hdmirx_dev)) {
+			hdmirx_dev->next_retrain = jiffies + 2 * HZ;
+			v4l2_dbg(1, debug, v4l2_dev,
+				 "unstable DMA timing, retraining receiver\n");
+			hdmirx_retrain(hdmirx_dev);
+		}
+
 		if (num_retries++ < 20) {
-			if (num_retries == 10)
+			if (num_retries == 10 && !hdmirx_check_timing_valid(bt) &&
+			    !vb2_is_streaming(&hdmirx_dev->stream.buf_queue))
 				hdmirx_toggle_polarity(hdmirx_dev);
 
 			usleep_range(10 * 1000, 10 * 1100);
 			goto retry;
 		}
 
-		ret = -ERANGE;
+		ret = signal_not_lock(hdmirx_dev) ? -ENOLCK : -ERANGE;
 	} else {
 		ret = 0;
 	}
 
+out:
 	mutex_unlock(&hdmirx_dev->work_lock);
 
 	return ret;
@@ -515,7 +579,7 @@ static int hdmirx_query_dv_timings(struct file *file, void *priv,
 		return -ENOLINK;
 	}
 
-	if (signal_not_lock(hdmirx_dev)) {
+	if (!hdmirx_tmds_locked(hdmirx_dev)) {
 		v4l2_err(v4l2_dev, "%s: signal is not locked\n", __func__);
 		return -ENOLCK;
 	}
@@ -686,6 +750,7 @@ static void hdmirx_plugout(struct snps_hdmirx_dev *hdmirx_dev)
 		v4l2_ctrl_s_ctrl(hdmirx_dev->content_type,
 				 V4L2_DV_IT_CONTENT_TYPE_NO_ITC);
 
+	hdmirx_dev->avi_vic = 0;
 	hdmirx_dev->plugged = false;
 }
 
@@ -1089,6 +1154,7 @@ static void hdmirx_get_avi_infoframe(struct snps_hdmirx_dev *hdmirx_dev)
 	u8 aviif[3 + 7 * 4];
 	int err;
 
+	hdmirx_dev->avi_vic = 0;
 	hdmirx_read_avi_infoframe(hdmirx_dev, aviif);
 
 	err = hdmi_infoframe_unpack(&frame, aviif, sizeof(aviif));
@@ -1097,6 +1163,7 @@ static void hdmirx_get_avi_infoframe(struct snps_hdmirx_dev *hdmirx_dev)
 		return;
 	}
 
+	hdmirx_dev->avi_vic = frame.avi.video_code;
 	v4l2_ctrl_s_ctrl(hdmirx_dev->rgb_range, frame.avi.quantization_range);
 
 	if (frame.avi.itc)
@@ -1799,7 +1866,9 @@ static void avpunit_0_int_handler(struct snps_hdmirx_dev *hdmirx_dev,
 	if (status & (CED_DYN_CNT_CH2_IRQ |
 		      CED_DYN_CNT_CH1_IRQ |
 		      CED_DYN_CNT_CH0_IRQ)) {
-		process_signal_change(hdmirx_dev);
+		/* Channel errors alone do not imply a timing change. */
+		if (signal_not_lock(hdmirx_dev))
+			process_signal_change(hdmirx_dev);
 		v4l2_dbg(2, debug, v4l2_dev, "%s: avp0_st:%#x\n",
 			 __func__, status);
 		*handled = true;
@@ -2202,6 +2271,7 @@ static void hdmirx_plugin(struct snps_hdmirx_dev *hdmirx_dev)
 	hdmirx_phy_config(hdmirx_dev);
 	hdmirx_interrupts_setup(hdmirx_dev, true);
 
+	hdmirx_dev->next_retrain = jiffies;
 	hdmirx_dev->plugged = true;
 }
 
@@ -2224,7 +2294,38 @@ static void hdmirx_delayed_work_hotplug(struct work_struct *work)
 	if (plugin)
 		hdmirx_plugin(hdmirx_dev);
 
+	/*
+	 * A source present at boot can start DDC and TMDS immediately
+	 * after HPD. Finish setting up SCDC, the PHY and IRQs first.
+	 * A userspace EDID override may already have raised HPD or
+	 * disabled the EDID while the initial work was pending.
+	 */
+	if (hdmirx_dev->edid_blocks_written &&
+	    (hdmirx_readl(hdmirx_dev, SCDC_CONFIG) & HPDLOW))
+		hdmirx_hpd_ctrl(hdmirx_dev, true);
+
 	mutex_unlock(&hdmirx_dev->work_lock);
+}
+
+static void hdmirx_retrain(struct snps_hdmirx_dev *hdmirx_dev)
+{
+	lockdep_assert_held(&hdmirx_dev->work_lock);
+
+	hdmirx_interrupts_setup(hdmirx_dev, false);
+	hdmirx_submodule_init(hdmirx_dev);
+	hdmirx_update_bits(hdmirx_dev, SCDC_CONFIG, POWERPROVIDED,
+			   POWERPROVIDED);
+	hdmirx_phy_config(hdmirx_dev);
+
+	if (hdmirx_wait_signal_lock(hdmirx_dev)) {
+		hdmirx_plugout(hdmirx_dev);
+		queue_delayed_work(system_dfl_wq,
+				   &hdmirx_dev->delayed_work_hotplug,
+				   msecs_to_jiffies(200));
+	} else {
+		hdmirx_dma_config(hdmirx_dev);
+		hdmirx_interrupts_setup(hdmirx_dev, true);
+	}
 }
 
 static void hdmirx_delayed_work_res_change(struct work_struct *work)
@@ -2239,23 +2340,8 @@ static void hdmirx_delayed_work_res_change(struct work_struct *work)
 	plugin = tx_5v_power_present(hdmirx_dev);
 	v4l2_dbg(1, debug, &hdmirx_dev->v4l2_dev, "%s: plugin:%d\n",
 		 __func__, plugin);
-	if (plugin) {
-		hdmirx_interrupts_setup(hdmirx_dev, false);
-		hdmirx_submodule_init(hdmirx_dev);
-		hdmirx_update_bits(hdmirx_dev, SCDC_CONFIG, POWERPROVIDED,
-				   POWERPROVIDED);
-		hdmirx_phy_config(hdmirx_dev);
-
-		if (hdmirx_wait_signal_lock(hdmirx_dev)) {
-			hdmirx_plugout(hdmirx_dev);
-			queue_delayed_work(system_dfl_wq,
-					   &hdmirx_dev->delayed_work_hotplug,
-					   msecs_to_jiffies(200));
-		} else {
-			hdmirx_dma_config(hdmirx_dev);
-			hdmirx_interrupts_setup(hdmirx_dev, true);
-		}
-	}
+	if (plugin)
+		hdmirx_retrain(hdmirx_dev);
 	mutex_unlock(&hdmirx_dev->work_lock);
 }
 
@@ -2467,12 +2553,11 @@ static void hdmirx_load_default_edid(struct snps_hdmirx_dev *hdmirx_dev)
 	if (!IS_ENABLED(CONFIG_VIDEO_SYNOPSYS_HDMIRX_LOAD_DEFAULT_EDID))
 		return;
 
-	/* disable hpd and write edid */
 	def_edid.blocks = sizeof(edid_default) / EDID_BLOCK_SIZE;
 	def_edid.edid = edid_default;
 
+	/* The initial hotplug worker raises HPD once the receiver is ready. */
 	hdmirx_write_edid(hdmirx_dev, &def_edid);
-	hdmirx_hpd_ctrl(hdmirx_dev, true);
 }
 
 static int hdmirx_disable(struct device *dev)
@@ -2521,10 +2606,15 @@ static void hdmirx_disable_irq(struct device *dev)
 
 	disable_irq(hdmirx_dev->det_irq);
 	disable_irq(hdmirx_dev->dma_irq);
-	disable_irq(hdmirx_dev->hdmi_irq);
 
+	/*
+	 * A failed lock can queue another hotplug from res_change.
+	 * Block new resolution changes and drain both workers while
+	 * the HDMI IRQ can still complete their PHY transactions.
+	 */
+	disable_delayed_work_sync(&hdmirx_dev->delayed_work_res_change);
 	cancel_delayed_work_sync(&hdmirx_dev->delayed_work_hotplug);
-	cancel_delayed_work_sync(&hdmirx_dev->delayed_work_res_change);
+	disable_irq(hdmirx_dev->hdmi_irq);
 }
 
 static void hdmirx_enable_irq(struct device *dev)
@@ -2584,13 +2674,14 @@ static __maybe_unused int hdmirx_resume(struct device *dev)
 	 */
 	if (READ_ONCE(hdmirx_dev->audio_streaming)) {
 		hdmirx_audio_setup(hdmirx_dev, hdmirx_dev->audio_fs);
-		mod_delayed_work(system_unbound_wq, &hdmirx_dev->audio_work,
+		mod_delayed_work(system_dfl_wq, &hdmirx_dev->audio_work,
 				 msecs_to_jiffies(200));
 	}
 
 	/* TODO restore CEC HW state */
 	enable_irq(hdmirx_dev->cec->irq);
 
+	enable_delayed_work(&hdmirx_dev->delayed_work_res_change);
 	hdmirx_enable_irq(dev);
 
 	return 0;
@@ -2861,7 +2952,7 @@ out:
 	 * audio_shutdown).
 	 */
 	if (READ_ONCE(hdmirx_dev->audio_streaming))
-		queue_delayed_work(system_unbound_wq, &hdmirx_dev->audio_work,
+		queue_delayed_work(system_dfl_wq, &hdmirx_dev->audio_work,
 				   msecs_to_jiffies(delay));
 }
 
@@ -2892,7 +2983,7 @@ static int hdmirx_audio_hw_params(struct device *dev, void *data,
 	hdmirx_audio_setup(hdmirx_dev, fs);
 
 	WRITE_ONCE(hdmirx_dev->audio_streaming, true);
-	mod_delayed_work(system_unbound_wq, &hdmirx_dev->audio_work,
+	mod_delayed_work(system_dfl_wq, &hdmirx_dev->audio_work,
 			 msecs_to_jiffies(200));
 
 	dev_dbg(dev, "audio hw_params: fs=%u\n", fs);
