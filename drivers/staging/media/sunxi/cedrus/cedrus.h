@@ -106,6 +106,11 @@ struct cedrus_run {
 struct cedrus_buffer {
 	struct v4l2_m2m_buffer          m2m_buf;
 
+	/* Private P010 reference picture, indexed by the CAPTURE buffer. */
+	void				*recon;
+	dma_addr_t			recon_dma;
+	size_t				recon_size;
+
 	union {
 		struct {
 			unsigned int			position;

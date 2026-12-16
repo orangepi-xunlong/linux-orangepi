@@ -944,7 +944,7 @@ static unsigned int cedrus_h265_extra_cap_size(struct cedrus_ctx *ctx,
 					       struct v4l2_pix_format *pix_fmt)
 {
 	if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010)
-		return cedrus_p010_extra_cap_size(ctx, pix_fmt);
+		return 0;
 
 	if (ctx->bit_depth > 8)
 		return cedrus_h265_2bit_size(pix_fmt->width, pix_fmt->height);

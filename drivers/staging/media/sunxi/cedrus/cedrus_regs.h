@@ -35,6 +35,8 @@
 
 #define VE_MODE					0x00
 
+/* A733 primary reconstruction compression, enabled as a group. */
+#define VE_MODE_A733_AFBC			(BIT(29) | BIT(12) | BIT(4))
 #define VE_MODE_PIC_WIDTH_IS_4096		BIT(22)
 #define VE_MODE_PIC_WIDTH_MORE_2048		BIT(21)
 #define VE_MODE_REC_WR_MODE_2MB			(0x01 << 20)

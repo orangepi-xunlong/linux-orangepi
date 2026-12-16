@@ -1133,7 +1133,7 @@ static unsigned int cedrus_vp9_extra_cap_size(struct cedrus_ctx *ctx,
 	if (fmt->pixelformat == V4L2_PIX_FMT_NV12 && ctx->vp9_depth == 10)
 		return ALIGN(DIV_ROUND_UP(fmt->width, 4), 32) * fmt->height * 3 / 2;
 
-	return cedrus_p010_extra_cap_size(ctx, fmt);
+	return 0;
 }
 
 struct cedrus_dec_ops cedrus_dec_ops_vp9 = {

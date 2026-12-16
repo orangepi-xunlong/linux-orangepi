@@ -13,6 +13,7 @@
  * Marek Szyprowski, <m.szyprowski@samsung.com>
  */
 
+#include <linux/dma-mapping.h>
 #include <linux/pm_runtime.h>
 
 #include <media/videobuf2-dma-contig.h>
@@ -547,6 +548,18 @@ static int cedrus_buf_out_validate(struct vb2_buffer *vb)
 	return 0;
 }
 
+static void cedrus_buf_cleanup(struct vb2_buffer *vb)
+{
+	struct cedrus_buffer *pic = vb2_to_cedrus_buffer(vb);
+
+	if (!pic->recon)
+		return;
+
+	dma_free_attrs(vb->vb2_queue->dev, pic->recon_size, pic->recon,
+		       pic->recon_dma, DMA_ATTR_NO_KERNEL_MAPPING);
+	pic->recon = NULL;
+}
+
 static int cedrus_buf_prepare(struct vb2_buffer *vb)
 {
 	struct vb2_queue *vq = vb->vb2_queue;
@@ -567,11 +580,25 @@ static int cedrus_buf_prepare(struct vb2_buffer *vb)
 	 * it to buffer length).
 	 */
 	if (V4L2_TYPE_IS_CAPTURE(vq->type)) {
+		struct cedrus_buffer *pic = vb2_to_cedrus_buffer(vb);
 		unsigned int payload = pix_fmt->sizeimage;
 
-		if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010 ||
-		    (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
-		     ctx->vp9_depth == 10))
+		/*
+		 * Keep the reference surface out of userspace DMA-BUFs.
+		 * A compositor can retain the exported picture after STREAMOFF.
+		 * Allocate on first use so probing a format does not pin a DPB.
+		 */
+		if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010 && !pic->recon) {
+			pic->recon_size = cedrus_p010_recon_size(pix_fmt);
+			pic->recon = dma_alloc_attrs(vq->dev, pic->recon_size,
+						     &pic->recon_dma, GFP_KERNEL,
+						     DMA_ATTR_NO_KERNEL_MAPPING);
+			if (!pic->recon)
+				return -ENOMEM;
+		}
+
+		if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
+		    pix_fmt->pixelformat == V4L2_PIX_FMT_NV12 && ctx->vp9_depth == 10)
 			payload = pix_fmt->bytesperline * pix_fmt->height * 3 / 2;
 
 		vb2_set_plane_payload(vb, 0, payload);
@@ -641,6 +668,7 @@ static void cedrus_buf_request_complete(struct vb2_buffer *vb)
 static const struct vb2_ops cedrus_qops = {
 	.queue_setup		= cedrus_queue_setup,
 	.buf_prepare		= cedrus_buf_prepare,
+	.buf_cleanup		= cedrus_buf_cleanup,
 	.buf_queue		= cedrus_buf_queue,
 	.buf_out_validate	= cedrus_buf_out_validate,
 	.buf_request_complete	= cedrus_buf_request_complete,

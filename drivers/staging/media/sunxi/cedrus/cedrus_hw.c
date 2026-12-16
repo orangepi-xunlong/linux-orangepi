@@ -51,6 +51,12 @@ int cedrus_prepare_engine(struct cedrus_ctx *ctx)
 	return 0;
 }
 
+static bool cedrus_use_afbc(const struct v4l2_pix_format *fmt)
+{
+	/* Only A733 advertises P010. Compress UHD references, never scanout. */
+	return fmt->pixelformat == V4L2_PIX_FMT_P010 && fmt->width >= 3840;
+}
+
 int cedrus_engine_enable(struct cedrus_ctx *ctx)
 {
 	u32 reg = 0;
@@ -87,6 +93,9 @@ int cedrus_engine_enable(struct cedrus_ctx *ctx)
 		reg |= VE_MODE_PIC_WIDTH_IS_4096;
 	if (ctx->src_fmt.width > 2048)
 		reg |= VE_MODE_PIC_WIDTH_MORE_2048;
+
+	if (cedrus_use_afbc(&ctx->dst_fmt))
+		reg |= VE_MODE_A733_AFBC;
 
 	cedrus_write(ctx->dev, VE_MODE, reg);
 
@@ -207,10 +216,19 @@ void cedrus_watchdog(struct work_struct *work)
 					 VB2_BUF_STATE_ERROR);
 }
 
-/* The P010 output precedes the hidden NV12 and packed low-bit planes. */
-static unsigned int cedrus_recon_offset(const struct v4l2_pix_format *fmt)
+/*
+ * The primary output is read back by the decoder as a reference. Follow
+ * CedarC 2.0 fbm.c for the worst-case A733 10-bit allocation: 16-byte
+ * header and 512-byte body per 16x16 block, four top padding lines, a
+ * 32-byte prefix and 1 KiB alignment slack. Reserve the low bits too.
+ * The secondary output is always a standard linear P010 image.
+ */
+static u32 cedrus_afbc_size(const struct v4l2_pix_format *fmt)
 {
-	return ALIGN(fmt->bytesperline * fmt->height * 3 / 2, SZ_1K);
+	unsigned int blocks = DIV_ROUND_UP(fmt->width, 16) *
+			      DIV_ROUND_UP(fmt->height + 4, 16);
+
+	return blocks * (512 + 16) + 32 + SZ_1K;
 }
 
 static unsigned int cedrus_2bit_stride(unsigned int width)
@@ -218,24 +236,21 @@ static unsigned int cedrus_2bit_stride(unsigned int width)
 	return ALIGN(DIV_ROUND_UP(width, 4), 32);
 }
 
-unsigned int cedrus_p010_extra_cap_size(struct cedrus_ctx *ctx,
-					struct v4l2_pix_format *fmt)
+size_t cedrus_p010_recon_size(const struct v4l2_pix_format *fmt)
 {
-	unsigned int stride;
+	size_t size = cedrus_2bit_stride(fmt->width) * fmt->height * 3 / 2;
 
-	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
-		return 0;
+	if (cedrus_use_afbc(fmt))
+		return size + cedrus_afbc_size(fmt);
 
-	stride = ALIGN(fmt->width, 64);
-	return cedrus_recon_offset(fmt) - fmt->sizeimage +
-	       (stride + cedrus_2bit_stride(fmt->width)) * fmt->height * 3 / 2;
+	return size + ALIGN(fmt->width, 64) * fmt->height * 3 / 2;
 }
 
 dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 			     unsigned int plane)
 {
 	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
-	dma_addr_t addr;
+	struct cedrus_buffer *pic;
 
 	if (!buf)
 		return 0;
@@ -243,9 +258,11 @@ dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 	if (fmt->pixelformat != V4L2_PIX_FMT_P010)
 		return cedrus_dst_buf_addr(ctx, buf, plane);
 
-	addr = vb2_dma_contig_plane_dma_addr(buf, 0);
-	return addr + cedrus_recon_offset(fmt) +
-	       ALIGN(fmt->width, 64) * fmt->height * plane;
+	pic = vb2_to_cedrus_buffer(buf);
+	if (!pic->recon)
+		return 0;
+
+	return pic->recon_dma + ALIGN(fmt->width, 64) * fmt->height * plane;
 }
 
 void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
@@ -275,6 +292,7 @@ void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 		     cedrus_dst_buf_addr(ctx, buf, 1) >> 8);
 
 	cedrus_write(dev, VE_DEC_H265_OFFSET_ADDR_FIRST_OUT,
+		     cedrus_use_afbc(fmt) ? cedrus_afbc_size(fmt) :
 		     recon.bytesperline * (fmt->height + ALIGN(height, 8) / 2));
 	cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, VE_DEC_H265_A733_P010 |
 		     cedrus_2bit_stride(fmt->width));
