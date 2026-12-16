@@ -237,6 +237,17 @@ config ROCKCHIP_IOMMU
 	  Say Y here if you are using a Rockchip SoC that includes an IOMMU
 	  device.
 
+config SUN60I_IOMMU
+	bool "Allwinner A733 video IOMMU support"
+	depends on ARCH_SUNXI && ARM64_4K_PAGES && OF
+	select IOMMU_API
+	select IOMMU_DMA
+	help
+	  Enable address translation on the A733 decoder and display ports.
+	  Both share a v2 IOMMU address space with 4 KiB pages.
+	  This lets a frame backed by discontiguous memory be imported by
+	  the display engine using a contiguous DMA address range.
+
 config SUN50I_IOMMU
 	bool "Allwinner H6 IOMMU Support"
 	depends on HAS_DMA
