@@ -934,11 +934,14 @@ int sun60i_de35_scaler_check(struct sun8i_layer *layer,
 	    state->src.y1 != state->src_y)
 		return -EINVAL;
 
-	if (fmt->is_yuv && ((coords & BIT(16)) ||
-	    !IS_ALIGNED(state->fb->pitches[1], fmt->cpp[1]) ||
-	    !IS_ALIGNED(state->fb->offsets[1], fmt->cpp[1]) ||
-	    !IS_ALIGNED(state->fb->pitches[0], fmt->cpp[0]) ||
-	    !IS_ALIGNED(state->fb->offsets[0], fmt->cpp[0])))
+	if (fmt->is_yuv && (coords & BIT(16)))
+		return -EINVAL;
+
+	if (fmt->is_yuv && state->fb->modifier == DRM_FORMAT_MOD_LINEAR &&
+	    (!IS_ALIGNED(state->fb->pitches[1], fmt->cpp[1]) ||
+	     !IS_ALIGNED(state->fb->offsets[1], fmt->cpp[1]) ||
+	     !IS_ALIGNED(state->fb->pitches[0], fmt->cpp[0]) ||
+	     !IS_ALIGNED(state->fb->offsets[0], fmt->cpp[0])))
 		return -EINVAL;
 
 	if (!fmt->is_yuv && w == drm_rect_width(&state->dst) &&

@@ -8,6 +8,7 @@
 #include <drm/drm_blend.h>
 #include <drm/drm_crtc.h>
 #include <drm/drm_fb_dma_helper.h>
+#include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_atomic_helper.h>
 #include <drm/drm_gem_dma_helper.h>
@@ -20,10 +21,100 @@
 #include "sun8i_vi_layer.h"
 #include "sun8i_vi_scaler.h"
 
+/* DE3.5 has a single AFBC decoder in front of the VCH0 scaler. */
+#define SUN60I_AFBD_CTL			0x5000
+#define SUN60I_AFBD_SEQ			0x5004
+#define SUN60I_AFBD_SIZE		0x5008
+#define SUN60I_AFBD_BLOCKS		0x500c
+#define SUN60I_AFBD_SRC_CROP		0x5010
+#define SUN60I_AFBD_LAYER_CROP		0x5014
+#define SUN60I_AFBD_FMT			0x5018
+#define SUN60I_AFBD_HEADER_LO		0x5020
+#define SUN60I_AFBD_HEADER_HI		0x5024
+#define SUN60I_AFBD_OVL_SIZE		0x5030
+#define SUN60I_AFBD_OVL_COORD		0x5034
+#define SUN60I_AFBD_BG_COLOR		0x5038
+#define SUN60I_AFBD_FILL_COLOR		0x503c
+#define SUN60I_AFBD_COLOR0		0x5050
+#define SUN60I_AFBD_COLOR1		0x5054
+
+#define SUN60I_AFBC_MOD	DRM_FORMAT_MOD_ARM_AFBC(AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 | \
+						AFBC_FORMAT_MOD_SPARSE | AFBC_FORMAT_MOD_SPLIT)
+
+static bool sun60i_has_afbd(const struct sun8i_layer *layer)
+{
+	return layer->cfg->de_type == SUN8I_MIXER_DE35 && !layer->channel;
+}
+
+static bool sun8i_vi_format_mod_supported(struct drm_plane *plane,
+					  u32 format, u64 modifier)
+{
+	if (format == DRM_FORMAT_YUV420_10BIT)
+		return sun60i_has_afbd(plane_to_sun8i_layer(plane)) &&
+		       modifier == SUN60I_AFBC_MOD;
+	return modifier == DRM_FORMAT_MOD_LINEAR;
+}
+
+static int sun60i_afbd_check(struct sun8i_layer *layer, struct drm_framebuffer *fb)
+{
+	struct drm_gem_dma_object *obj = drm_fb_dma_get_gem_obj(fb, 0);
+	u64 blocks, bytes, addr;
+
+	if (!sun60i_has_afbd(layer) || fb->modifier != SUN60I_AFBC_MOD ||
+	    fb->width > 4096 || fb->height > 4096 || !obj ||
+	    fb->format->format != DRM_FORMAT_YUV420_10BIT)
+		return -EINVAL;
+
+	/* 16-byte header and 512-byte sparse slot per 10-bit superblock. */
+	blocks = DIV_ROUND_UP(fb->width, 16) * DIV_ROUND_UP(fb->height, 16);
+	bytes = ALIGN(blocks * 16, 1024) + blocks * 512;
+	addr = obj->dma_addr + fb->offsets[0];
+	if (!IS_ALIGNED(addr, 1024) || addr + bytes > BIT_ULL(40) ||
+	    fb->offsets[0] + bytes > obj->base.size)
+		return -EINVAL;
+
+	return 0;
+}
+
+static void sun60i_afbd_update(struct sun8i_layer *layer, struct drm_plane_state *state)
+{
+	struct drm_framebuffer *fb = state->fb;
+	struct drm_gem_dma_object *obj = drm_fb_dma_get_gem_obj(fb, 0);
+	dma_addr_t addr = obj->dma_addr + fb->offsets[0];
+	struct regmap *regs = layer->regs;
+	unsigned int w = drm_rect_width(&state->src) >> 16;
+	unsigned int h = drm_rect_height(&state->src) >> 16;
+	u32 size = (w - 1) | ((h - 1) << 16);
+	u32 crop = (state->src.x1 >> 16) | state->src.y1;
+
+	/* The AFBC input replaces the ordinary VI overlay on this channel. */
+	regmap_write(regs, SUN8I_MIXER_CHAN_VI_LAYER_ATTR(sun8i_channel_base(layer), 0), 0);
+	regmap_write(regs, SUN60I_AFBD_SEQ, 0x3210);
+	regmap_write(regs, SUN60I_AFBD_SIZE, size);
+	regmap_write(regs, SUN60I_AFBD_BLOCKS,
+		     DIV_ROUND_UP(fb->width, 16) | (DIV_ROUND_UP(fb->height, 16) << 16));
+	regmap_write(regs, SUN60I_AFBD_SRC_CROP, 0);
+	regmap_write(regs, SUN60I_AFBD_LAYER_CROP, crop);
+	/* YUV420B10, 16x16 layout 1, sub-block sizes 1 and 2. */
+	regmap_write(regs, SUN60I_AFBD_FMT, 0x30 | BIT(8) | BIT(16) | BIT(19));
+	regmap_write(regs, SUN60I_AFBD_HEADER_LO, lower_32_bits(addr));
+	regmap_write(regs, SUN60I_AFBD_HEADER_HI, upper_32_bits(addr));
+	regmap_write(regs, SUN60I_AFBD_OVL_SIZE, size);
+	regmap_write(regs, SUN60I_AFBD_OVL_COORD, 0);
+	regmap_write(regs, SUN60I_AFBD_BG_COLOR, 0xff000000);
+	regmap_write(regs, SUN60I_AFBD_FILL_COLOR, 0);
+	regmap_write(regs, SUN60I_AFBD_COLOR0, 0x3ff);
+	regmap_write(regs, SUN60I_AFBD_COLOR1, 0x03ff03ff);
+	regmap_write(regs, SUN60I_AFBD_CTL,
+		     ((u32)(state->alpha >> 8) << 24) | BIT(4) | BIT(2) | BIT(0));
+}
+
 static void sun8i_vi_layer_disable(struct sun8i_layer *layer)
 {
 	u32 ch_base = sun8i_channel_base(layer);
 
+	if (sun60i_has_afbd(layer))
+		regmap_write(layer->regs, SUN60I_AFBD_CTL, 0);
 	regmap_write(layer->regs,
 		     SUN8I_MIXER_CHAN_VI_LAYER_ATTR(ch_base, layer->overlay), 0);
 }
@@ -267,7 +358,10 @@ static int sun8i_vi_layer_atomic_check(struct drm_plane *plane,
 		return -EINVAL;
 
 	fmt = new_plane_state->fb->format;
-	ret = sun8i_mixer_drm_format_to_hw(fmt->format, &hw_fmt);
+	if (new_plane_state->fb->modifier == SUN60I_AFBC_MOD)
+		ret = sun60i_afbd_check(layer, new_plane_state->fb);
+	else
+		ret = sun8i_mixer_drm_format_to_hw(fmt->format, &hw_fmt);
 	if (ret) {
 		DRM_DEBUG_DRIVER("Invalid plane format\n");
 		return ret;
@@ -322,6 +416,15 @@ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
 		return;
 	}
 
+	if (new_state->fb->modifier == SUN60I_AFBC_MOD) {
+		sun8i_vi_layer_update_coord(layer, plane);
+		sun8i_csc_config(layer, new_state);
+		sun60i_afbd_update(layer, new_state);
+		return;
+	}
+
+	if (sun60i_has_afbd(layer))
+		regmap_write(layer->regs, SUN60I_AFBD_CTL, 0);
 	sun8i_vi_layer_update_attributes(layer, plane);
 	sun8i_vi_layer_update_coord(layer, plane);
 	sun8i_csc_config(layer, new_state);
@@ -334,6 +437,7 @@ static const struct drm_plane_helper_funcs sun8i_vi_layer_helper_funcs = {
 };
 
 static const struct drm_plane_funcs sun8i_vi_layer_funcs = {
+	.format_mod_supported	= sun8i_vi_format_mod_supported,
 	.atomic_destroy_state	= drm_atomic_helper_plane_destroy_state,
 	.atomic_duplicate_state	= drm_atomic_helper_plane_duplicate_state,
 	.destroy		= drm_plane_cleanup,
@@ -480,6 +584,14 @@ static const u32 sun60i_vi_layer_de35_formats[] = {
 
 	DRM_FORMAT_NV12,
 	DRM_FORMAT_P010,
+	/* AFBC-only formats must be last, only VCH0 can fetch them. */
+	DRM_FORMAT_YUV420_10BIT,
+};
+
+static const uint64_t sun60i_afbd_modifiers[] = {
+	DRM_FORMAT_MOD_LINEAR,
+	SUN60I_AFBC_MOD,
+	DRM_FORMAT_MOD_INVALID,
 };
 
 static const uint64_t sun8i_layer_modifiers[] = {
@@ -499,6 +611,7 @@ struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 	struct sun8i_layer *layer;
 	bool yuv_support = true;
 	const u32 *formats;
+	const u64 *modifiers = sun8i_layer_modifiers;
 	int ret;
 
 	layer = devm_kzalloc(drm->dev, sizeof(*layer), GFP_KERNEL);
@@ -521,6 +634,10 @@ struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 		if (layer->cfg->de_type == SUN8I_MIXER_DE35) {
 			formats = sun60i_vi_layer_de35_formats;
 			format_count = ARRAY_SIZE(sun60i_vi_layer_de35_formats);
+			if (sun60i_has_afbd(layer))
+				modifiers = sun60i_afbd_modifiers;
+			else
+				format_count--;
 		} else if (yuv_support) {
 			formats = sun8i_vi_layer_de3_formats;
 			format_count = ARRAY_SIZE(sun8i_vi_layer_de3_formats);
@@ -537,7 +654,7 @@ struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 	ret = drm_universal_plane_init(drm, &layer->plane, 0,
 				       &sun8i_vi_layer_funcs,
 				       formats, format_count,
-				       sun8i_layer_modifiers,
+				       modifiers,
 				       type, NULL);
 	if (ret) {
 		dev_err(drm->dev, "Couldn't initialize layer\n");

@@ -64,6 +64,9 @@ static const struct sun60i_de35_rcq_block_desc sun60i_a733_plane_blocks[] = {
 	{ 0x0e1000, 0x90 }, /* uch1 */
 	{ 0x101000, 0x90 }, /* uch2 */
 
+	/* VCH0 AFBD */
+	{ 0x005000, 0x58 },
+
 	/* VCH0 ASU */
 	{ 0x004000, 0x14 }, { 0x004020, 0x20 }, { 0x004040, 0x10 },
 	{ 0x004050, 0x20 }, { 0x004070, 0x20 },
