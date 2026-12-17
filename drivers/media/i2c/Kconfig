@@ -463,6 +463,18 @@ config VIDEO_OV08X40
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov08x40.
 
+config VIDEO_OV13850
+	tristate "OmniVision OV13850 sensor support"
+	depends on PM
+	select V4L2_CCI_I2C
+	help
+	  Support OV13850 image sensors with a four-lane MIPI CSI-2 link
+	  and an external 24 MHz clock. The sensor provides a binned
+	  RAW10 stream with exposure, gain and test pattern controls.
+
+	  To compile this driver as a module, choose M here. The module
+	  will be called ov13850.
+
 config VIDEO_OV13858
 	tristate "OmniVision OV13858 sensor support"
 	help
