@@ -234,6 +234,9 @@ void sun4i_tcon_enable_vblank(struct sun4i_tcon *tcon, bool enable)
 		SUN4I_TCON_GINT0_VBLANK_ENABLE(1) |
 		SUN4I_TCON_GINT0_TCON0_TRI_FINISH_ENABLE;
 
+	/* Only the trigger completion corresponds to a complete DSI frame. */
+	if (tcon->quirks->dsi_displl)
+		mask = SUN4I_TCON_GINT0_TCON0_TRI_FINISH_ENABLE;
 	if (enable)
 		val = mask;
 
@@ -344,6 +347,46 @@ static void sun4i_tcon0_mode_set_dithering(struct sun4i_tcon *tcon,
 	regmap_write(tcon->regs, SUN4I_TCON_FRM_CTL_REG, val);
 }
 
+static void sun4i_tcon0_set_timings(struct sun4i_tcon *tcon,
+				    const struct drm_display_mode *mode)
+{
+	unsigned int bp, hsync, vsync;
+
+	/*
+	 * This is called a backporch in the register documentation,
+	 * but it really is the back porch + hsync
+	 */
+	bp = mode->crtc_htotal - mode->crtc_hsync_start;
+	DRM_DEBUG_DRIVER("Setting horizontal total %d, backporch %d\n",
+			 mode->crtc_htotal, bp);
+
+	/* Set horizontal display timings */
+	regmap_write(tcon->regs, SUN4I_TCON0_BASIC1_REG,
+		     SUN4I_TCON0_BASIC1_H_TOTAL(mode->crtc_htotal) |
+		     SUN4I_TCON0_BASIC1_H_BACKPORCH(bp));
+
+	/*
+	 * This is called a backporch in the register documentation,
+	 * but it really is the back porch + hsync
+	 */
+	bp = mode->crtc_vtotal - mode->crtc_vsync_start;
+	DRM_DEBUG_DRIVER("Setting vertical total %d, backporch %d\n",
+			 mode->crtc_vtotal, bp);
+
+	/* Set vertical display timings */
+	regmap_write(tcon->regs, SUN4I_TCON0_BASIC2_REG,
+		     SUN4I_TCON0_BASIC2_V_TOTAL(mode->crtc_vtotal * 2) |
+		     SUN4I_TCON0_BASIC2_V_BACKPORCH(bp));
+
+	/* Set Hsync and Vsync length */
+	hsync = mode->crtc_hsync_end - mode->crtc_hsync_start;
+	vsync = mode->crtc_vsync_end - mode->crtc_vsync_start;
+	DRM_DEBUG_DRIVER("Setting HSYNC %d, VSYNC %d\n", hsync, vsync);
+	regmap_write(tcon->regs, SUN4I_TCON0_BASIC3_REG,
+		     SUN4I_TCON0_BASIC3_V_SYNC(vsync) |
+		     SUN4I_TCON0_BASIC3_H_SYNC(hsync));
+}
+
 static void sun4i_tcon0_mode_set_cpu(struct sun4i_tcon *tcon,
 				     const struct drm_encoder *encoder,
 				     const struct drm_display_mode *mode)
@@ -355,14 +398,23 @@ static void sun4i_tcon0_mode_set_cpu(struct sun4i_tcon *tcon,
 	u8 lanes = device->lanes;
 	u32 block_space, start_delay;
 	u32 tcon_div;
+	u32 safe_cycles = 3000;
 
-	/*
-	 * dclk is required to run at 1/4 the DSI per-lane bit rate.
-	 */
-	tcon->dclk_min_div = SUN6I_DSI_TCON_DIV;
-	tcon->dclk_max_div = SUN6I_DSI_TCON_DIV;
-	clk_set_rate(tcon->dclk, mode->crtc_clock * 1000 * (bpp / lanes)
-						  / SUN6I_DSI_TCON_DIV);
+	if (tcon->quirks->dsi_displl) {
+		/* The PHY produces one pixel clock per RGB pixel. */
+		regmap_update_bits(tcon->regs, SUN4I_TCON0_DCLK_REG,
+				   GENMASK(6, 0), 1);
+		sun4i_tcon0_set_timings(tcon, mode);
+		regmap_update_bits(tcon->regs, SUN4I_TCON0_CTL_REG,
+				   SUN4I_TCON0_CTL_CLK_DELAY_MASK,
+				   SUN4I_TCON0_CTL_CLK_DELAY(2));
+		safe_cycles = mode->clock * 15 / 1000;
+	} else {
+		tcon->dclk_min_div = SUN6I_DSI_TCON_DIV;
+		tcon->dclk_max_div = SUN6I_DSI_TCON_DIV;
+		clk_set_rate(tcon->dclk, mode->crtc_clock * 1000 * (bpp / lanes)
+							/ SUN6I_DSI_TCON_DIV);
+	}
 
 	/* Set the resolution */
 	regmap_write(tcon->regs, SUN4I_TCON0_BASIC0_REG,
@@ -376,8 +428,9 @@ static void sun4i_tcon0_mode_set_cpu(struct sun4i_tcon *tcon,
 			   SUN4I_TCON0_CTL_IF_MASK,
 			   SUN4I_TCON0_CTL_IF_8080);
 
-	regmap_write(tcon->regs, SUN4I_TCON_ECC_FIFO_REG,
-		     SUN4I_TCON_ECC_FIFO_EN);
+	if (!tcon->quirks->dsi_displl)
+		regmap_write(tcon->regs, SUN4I_TCON_ECC_FIFO_REG,
+			     SUN4I_TCON_ECC_FIFO_EN);
 
 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_IF_REG,
 		     SUN4I_TCON0_CPU_IF_MODE_DSI |
@@ -391,10 +444,16 @@ static void sun4i_tcon0_mode_set_cpu(struct sun4i_tcon *tcon,
 	 * The datasheet says that this should be set higher than 20 *
 	 * pixel cycle, but it's not clear what a pixel cycle is.
 	 */
-	regmap_read(tcon->regs, SUN4I_TCON0_DCLK_REG, &tcon_div);
-	tcon_div &= GENMASK(6, 0);
-	block_space = mode->htotal * bpp / (tcon_div * lanes);
-	block_space -= mode->hdisplay + 40;
+	if (tcon->quirks->dsi_displl) {
+		/* Compensate for BLOCK_SPACE subtracting one on older TCONs. */
+		block_space = mode->htotal + 1;
+	} else {
+		regmap_read(tcon->regs, SUN4I_TCON0_DCLK_REG, &tcon_div);
+		tcon_div &= GENMASK(6, 0);
+		block_space = mode->htotal * bpp / (tcon_div * lanes);
+	}
+	block_space = max_t(u32, block_space, mode->hdisplay + 41) -
+		      mode->hdisplay - 40;
 
 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_TRI0_REG,
 		     SUN4I_TCON0_CPU_TRI0_BLOCK_SPACE(block_space) |
@@ -403,9 +462,16 @@ static void sun4i_tcon0_mode_set_cpu(struct sun4i_tcon *tcon,
 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_TRI1_REG,
 		     SUN4I_TCON0_CPU_TRI1_BLOCK_NUM(mode->vdisplay));
 
-	start_delay = (mode->crtc_vtotal - mode->crtc_vdisplay - 10 - 1);
-	start_delay = start_delay * mode->crtc_htotal * 149;
-	start_delay = start_delay / (mode->crtc_clock / 1000) / 8;
+	if (tcon->quirks->dsi_displl) {
+		/* Three lines of prefetch, in units of eight pixel clocks. */
+		start_delay = mode->htotal * min(3, mode->vtotal - mode->vsync_end) / 8;
+		start_delay = max(start_delay, 1U) - 1;
+	} else {
+		start_delay = (mode->crtc_vtotal - mode->crtc_vdisplay - 10 - 1);
+		start_delay = start_delay * mode->crtc_htotal * 149;
+		start_delay = start_delay / (mode->crtc_clock / 1000) / 8;
+	}
+
 	regmap_write(tcon->regs, SUN4I_TCON0_CPU_TRI2_REG,
 		     SUN4I_TCON0_CPU_TRI2_TRANS_START_SET(10) |
 		     SUN4I_TCON0_CPU_TRI2_START_DELAY(start_delay));
@@ -415,12 +481,12 @@ static void sun4i_tcon0_mode_set_cpu(struct sun4i_tcon *tcon,
 	 * the display clock * 15, but uses an hardcoded 3000...
 	 */
 	regmap_write(tcon->regs, SUN4I_TCON_SAFE_PERIOD_REG,
-		     SUN4I_TCON_SAFE_PERIOD_NUM(3000) |
+		     SUN4I_TCON_SAFE_PERIOD_NUM(safe_cycles) |
 		     SUN4I_TCON_SAFE_PERIOD_MODE(3));
 
 	/* Enable the output on the pins */
 	regmap_write(tcon->regs, SUN4I_TCON0_IO_TRI_REG,
-		     0xe0000000);
+		     tcon->quirks->dsi_displl ? 0 : 0xe0000000);
 }
 
 static void sun4i_tcon0_mode_set_lvds(struct sun4i_tcon *tcon,
@@ -509,7 +575,6 @@ static void sun4i_tcon0_mode_set_rgb(struct sun4i_tcon *tcon,
 {
 	struct drm_connector *connector = sun4i_tcon_get_connector(encoder);
 	const struct drm_display_info *info = &connector->display_info;
-	unsigned int bp, hsync, vsync;
 	u8 clk_delay;
 	u32 val = 0;
 
@@ -533,39 +598,7 @@ static void sun4i_tcon0_mode_set_rgb(struct sun4i_tcon *tcon,
 			   SUN4I_TCON0_CTL_CLK_DELAY_MASK,
 			   SUN4I_TCON0_CTL_CLK_DELAY(clk_delay));
 
-	/*
-	 * This is called a backporch in the register documentation,
-	 * but it really is the back porch + hsync
-	 */
-	bp = mode->crtc_htotal - mode->crtc_hsync_start;
-	DRM_DEBUG_DRIVER("Setting horizontal total %d, backporch %d\n",
-			 mode->crtc_htotal, bp);
-
-	/* Set horizontal display timings */
-	regmap_write(tcon->regs, SUN4I_TCON0_BASIC1_REG,
-		     SUN4I_TCON0_BASIC1_H_TOTAL(mode->crtc_htotal) |
-		     SUN4I_TCON0_BASIC1_H_BACKPORCH(bp));
-
-	/*
-	 * This is called a backporch in the register documentation,
-	 * but it really is the back porch + hsync
-	 */
-	bp = mode->crtc_vtotal - mode->crtc_vsync_start;
-	DRM_DEBUG_DRIVER("Setting vertical total %d, backporch %d\n",
-			 mode->crtc_vtotal, bp);
-
-	/* Set vertical display timings */
-	regmap_write(tcon->regs, SUN4I_TCON0_BASIC2_REG,
-		     SUN4I_TCON0_BASIC2_V_TOTAL(mode->crtc_vtotal * 2) |
-		     SUN4I_TCON0_BASIC2_V_BACKPORCH(bp));
-
-	/* Set Hsync and Vsync length */
-	hsync = mode->crtc_hsync_end - mode->crtc_hsync_start;
-	vsync = mode->crtc_vsync_end - mode->crtc_vsync_start;
-	DRM_DEBUG_DRIVER("Setting HSYNC %d, VSYNC %d\n", hsync, vsync);
-	regmap_write(tcon->regs, SUN4I_TCON0_BASIC3_REG,
-		     SUN4I_TCON0_BASIC3_V_SYNC(vsync) |
-		     SUN4I_TCON0_BASIC3_H_SYNC(hsync));
+	sun4i_tcon0_set_timings(tcon, mode);
 
 	/* Setup the polarity of the various signals */
 	if (mode->flags & DRM_MODE_FLAG_PHSYNC)
@@ -1583,6 +1616,13 @@ static const struct sun4i_tcon_quirks sun20i_d1_lcd_quirks = {
 	.set_mux		= sun8i_r40_tcon_tv_set_mux,
 };
 
+static const struct sun4i_tcon_quirks sun60i_a733_lcd_quirks = {
+	.has_channel_0		= true,
+	.dclk_min_div		= 1,
+	.dsi_displl		= true,
+	.set_mux		= sun8i_r40_tcon_tv_set_mux,
+};
+
 static const struct sun4i_tcon_quirks sun60i_a733_tv_quirks = {
 	.has_channel_1		= true,
 	.polarity_in_ch0	= true,
@@ -1610,7 +1650,7 @@ const struct of_device_id sun4i_tcon_of_table[] = {
 	{ .compatible = "allwinner,sun9i-a80-tcon-tv", .data = &sun9i_a80_tcon_tv_quirks },
 	{ .compatible = "allwinner,sun20i-d1-tcon-lcd", .data = &sun20i_d1_lcd_quirks },
 	{ .compatible = "allwinner,sun20i-d1-tcon-tv", .data = &sun8i_r40_tv_quirks },
-	{ .compatible = "allwinner,sun60i-a733-tcon-lcd", .data = &sun20i_d1_lcd_quirks },
+	{ .compatible = "allwinner,sun60i-a733-tcon-lcd", .data = &sun60i_a733_lcd_quirks },
 	{ .compatible = "allwinner,sun60i-a733-tcon-tv", .data = &sun60i_a733_tv_quirks },
 	{ }
 };

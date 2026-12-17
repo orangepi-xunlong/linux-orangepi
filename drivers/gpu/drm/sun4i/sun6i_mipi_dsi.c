@@ -22,6 +22,7 @@
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_encoder.h>
 #include <drm/drm_mipi_dsi.h>
+#include <drm/drm_of.h>
 #include <drm/drm_panel.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
@@ -165,6 +166,7 @@ enum sun6i_dsi_start_inst {
 	DSI_START_LPTX,
 	DSI_START_HSC,
 	DSI_START_HSD,
+	DSI_START_VIDEO,
 };
 
 enum sun6i_dsi_inst_id {
@@ -436,7 +438,8 @@ static void sun6i_dsi_setup_burst(struct sun6i_dsi *dsi,
 			     SUN6I_DSI_BURST_LINE_SYNC_POINT(SUN6I_DSI_SYNC_POINT));
 
 		val = SUN6I_DSI_TCON_DRQ_ENABLE_MODE;
-	} else if ((mode->hsync_start - mode->hdisplay) > 20) {
+	} else if (mode->hsync_start - mode->hdisplay > 20 ||
+		   (dsi->variant->displl && mode->hsync_start - mode->hdisplay == 20)) {
 		/* Maaaaaagic */
 		u16 drq = (mode->hsync_start - mode->hdisplay) - 20;
 
@@ -587,12 +590,12 @@ static void sun6i_dsi_setup_timings(struct sun6i_dsi *dsi,
 			   (mode->htotal - (mode->hsync_end - mode->hsync_start)) * Bpp -
 			   HBLK_PACKET_OVERHEAD);
 
-		/*
-		 * And I'm not entirely sure what vblk is about. The driver in
-		 * Allwinner BSP is using a rather convoluted calculation
-		 * there only for 4 lanes. However, using 0 (the !4 lanes
-		 * case) even with a 4 lanes screen seems to work...
-		 */
+		/* For A733 the HSE packet is accounted for in the back porch. */
+		if (dsi->variant->displl && hbp >= HBP_PACKET_OVERHEAD + 4) {
+			hbp -= 4;
+			hfp += 4;
+		}
+
 		vblk = 0;
 	}
 
@@ -689,13 +692,22 @@ static int sun6i_dsi_start(struct sun6i_dsi *dsi,
 			     DSI_INST_ID_END  << (4 * DSI_INST_ID_HSC));
 		break;
 	case DSI_START_HSD:
+	case DSI_START_VIDEO: {
+		u32 entry = DSI_INST_ID_NOP;
+
+		/* A733 starts the clock and all data lanes in one sequence. */
+		if (func == DSI_START_VIDEO)
+			entry = DSI_INST_ID_HSC |
+				(DSI_INST_ID_NOP << (4 * DSI_INST_ID_HSC));
+
 		regmap_write(dsi->regs, SUN6I_DSI_INST_JUMP_SEL_REG,
-			     DSI_INST_ID_NOP  << (4 * DSI_INST_ID_LP11) |
+			     entry |
 			     DSI_INST_ID_HSD  << (4 * DSI_INST_ID_NOP) |
 			     DSI_INST_ID_DLY  << (4 * DSI_INST_ID_HSD) |
 			     DSI_INST_ID_NOP  << (4 * DSI_INST_ID_DLY) |
 			     DSI_INST_ID_END  << (4 * DSI_INST_ID_HSCEXIT));
 		break;
+	}
 	default:
 		regmap_write(dsi->regs, SUN6I_DSI_INST_JUMP_SEL_REG,
 			     DSI_INST_ID_END  << (4 * DSI_INST_ID_LP11));
@@ -727,10 +739,18 @@ static void sun6i_dsi_encoder_enable(struct drm_encoder *encoder)
 
 	err = regulator_enable(dsi->regulator);
 	if (err)
-		dev_warn(dsi->dev, "failed to enable VCC-DSI supply: %d\n", err);
-
-	reset_control_deassert(dsi->reset);
-	clk_prepare_enable(dsi->mod_clk);
+		goto err_report;
+	err = reset_control_deassert(dsi->reset);
+	if (err)
+		goto err_regulator;
+	if (dsi->variant->displl) {
+		err = clk_prepare_enable(dsi->bus_clk);
+		if (err)
+			goto err_reset;
+	}
+	err = clk_prepare_enable(dsi->mod_clk);
+	if (err)
+		goto err_bus;
 
 	/*
 	 * Enable the DSI block.
@@ -747,7 +767,8 @@ static void sun6i_dsi_encoder_enable(struct drm_encoder *encoder)
 
 	regmap_write(dsi->regs, SUN6I_DSI_DEBUG_DATA_REG, 0xff);
 
-	delay = sun6i_dsi_get_video_start_delay(dsi, mode);
+	/* The LCD timing controller supplies the prefetch delay on A733. */
+	delay = dsi->variant->displl ? 1 : sun6i_dsi_get_video_start_delay(dsi, mode);
 	regmap_write(dsi->regs, SUN6I_DSI_BASIC_CTL1_REG,
 		     SUN6I_DSI_BASIC_CTL1_VIDEO_ST_DELAY(delay) |
 		     SUN6I_DSI_BASIC_CTL1_VIDEO_FILL |
@@ -759,46 +780,74 @@ static void sun6i_dsi_encoder_enable(struct drm_encoder *encoder)
 	sun6i_dsi_setup_format(dsi, mode);
 	sun6i_dsi_setup_timings(dsi, mode);
 
-	phy_init(dsi->dphy);
+	err = phy_init(dsi->dphy);
+	if (err)
+		goto err_mod;
 
 	phy_mipi_dphy_get_default_config(mode->clock * 1000,
 					 mipi_dsi_pixel_format_to_bpp(device->format),
 					 device->lanes, cfg);
 
-	phy_set_mode(dsi->dphy, PHY_MODE_MIPI_DPHY);
-	phy_configure(dsi->dphy, &opts);
-	phy_power_on(dsi->dphy);
+	err = phy_set_mode(dsi->dphy, PHY_MODE_MIPI_DPHY);
+	if (err)
+		goto err_phy;
+	err = phy_configure(dsi->dphy, &opts);
+	if (err)
+		goto err_phy;
+	err = phy_power_on(dsi->dphy);
+	if (err)
+		goto err_phy;
 
 	if (dsi->panel)
 		drm_panel_prepare(dsi->panel);
 
-	/*
-	 * FIXME: This should be moved after the switch to HS mode.
-	 *
-	 * Unfortunately, once in HS mode, it seems like we're not
-	 * able to send DCS commands anymore, which would prevent any
-	 * panel to send any DCS command as part as their enable
-	 * method, which is quite common.
-	 *
-	 * I haven't seen any artifact due to that sub-optimal
-	 * ordering on the panels I've tested it with, so I guess this
-	 * will do for now, until that IP is better understood.
-	 */
-	if (dsi->panel)
-		drm_panel_enable(dsi->panel);
+	if (dsi->variant->displl) {
+		/* Allow the LCD trigger FIFO to settle before starting video. */
+		msleep(100);
+		sun6i_dsi_start(dsi, DSI_START_VIDEO);
+		if (dsi->panel)
+			drm_panel_enable(dsi->panel);
+	} else {
+		/* Older controllers need LP access during panel enable. */
+		if (dsi->panel)
+			drm_panel_enable(dsi->panel);
 
-	sun6i_dsi_start(dsi, DSI_START_HSC);
+		sun6i_dsi_start(dsi, DSI_START_HSC);
+		udelay(1000);
+		sun6i_dsi_start(dsi, DSI_START_HSD);
+	}
+	dsi->enabled = true;
+	return;
 
-	udelay(1000);
-
-	sun6i_dsi_start(dsi, DSI_START_HSD);
+err_phy:
+	phy_exit(dsi->dphy);
+err_mod:
+	clk_disable_unprepare(dsi->mod_clk);
+err_bus:
+	if (dsi->variant->displl)
+		clk_disable_unprepare(dsi->bus_clk);
+err_reset:
+	reset_control_assert(dsi->reset);
+err_regulator:
+	regulator_disable(dsi->regulator);
+err_report:
+	dev_err(dsi->dev, "Failed to start DSI link: %d\n", err);
 }
 
 static void sun6i_dsi_encoder_disable(struct drm_encoder *encoder)
 {
 	struct sun6i_dsi *dsi = encoder_to_sun6i_dsi(encoder);
 
+	if (!dsi->enabled)
+		return;
+	dsi->enabled = false;
 	DRM_DEBUG_DRIVER("Disabling DSI output\n");
+
+	if (dsi->variant->displl) {
+		/* Leave video mode before issuing LP sleep/display commands. */
+		sun6i_dsi_inst_abort(dsi);
+		sun6i_dsi_inst_init(dsi, dsi->device);
+	}
 
 	if (dsi->panel) {
 		drm_panel_disable(dsi->panel);
@@ -809,6 +858,8 @@ static void sun6i_dsi_encoder_disable(struct drm_encoder *encoder)
 	phy_exit(dsi->dphy);
 
 	clk_disable_unprepare(dsi->mod_clk);
+	if (dsi->variant->displl)
+		clk_disable_unprepare(dsi->bus_clk);
 	reset_control_assert(dsi->reset);
 	regulator_disable(dsi->regulator);
 }
@@ -955,6 +1006,9 @@ static int sun6i_dsi_dcs_read(struct sun6i_dsi *dsi,
 
 	regmap_read(dsi->regs, SUN6I_DSI_CMD_RX_REG(0), &val);
 	byte0 = val & 0xff;
+	if (dsi->variant->displl &&
+	    byte0 != MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE)
+		return -EPROTO;
 	if (byte0 == MIPI_DSI_RX_ACKNOWLEDGE_AND_ERROR_REPORT)
 		return -EIO;
 
@@ -967,7 +1021,13 @@ static int sun6i_dsi_attach(struct mipi_dsi_host *host,
 			    struct mipi_dsi_device *device)
 {
 	struct sun6i_dsi *dsi = host_to_sun6i_dsi(host);
-	struct drm_panel *panel = of_drm_find_panel(device->dev.of_node);
+	struct drm_panel *panel;
+
+	if (dsi->variant->displl &&
+	    (device->format != MIPI_DSI_FMT_RGB888 || device->lanes != 4))
+		return -EOPNOTSUPP;
+
+	panel = of_drm_find_panel(device->dev.of_node);
 
 	if (IS_ERR(panel))
 		return PTR_ERR(panel);
@@ -1070,7 +1130,12 @@ static int sun6i_dsi_bind(struct device *dev, struct device *master,
 		dev_err(dsi->dev, "Couldn't initialise the DSI encoder\n");
 		return ret;
 	}
-	dsi->encoder.possible_crtcs = BIT(0);
+	dsi->encoder.possible_crtcs = dsi->variant->displl ?
+		drm_of_find_possible_crtcs(drm, dev->of_node) : BIT(0);
+	if (!dsi->encoder.possible_crtcs) {
+		drm_encoder_cleanup(&dsi->encoder);
+		return dev_err_probe(dev, -EINVAL, "No CRTC connected to DSI\n");
+	}
 
 	drm_connector_helper_add(&dsi->connector,
 				 &sun6i_dsi_connector_helper_funcs);
@@ -1233,6 +1298,11 @@ static const struct sun6i_dsi_variant sun50i_a100_mipi_dsi_variant = {
 	.has_mod_clk	= true,
 };
 
+static const struct sun6i_dsi_variant sun60i_a733_mipi_dsi_variant = {
+	.has_mod_clk	= true,
+	.displl		= true,
+};
+
 static const struct of_device_id sun6i_dsi_of_table[] = {
 	{
 		.compatible	= "allwinner,sun6i-a31-mipi-dsi",
@@ -1248,7 +1318,7 @@ static const struct of_device_id sun6i_dsi_of_table[] = {
 	},
 	{
 		.compatible	= "allwinner,sun60i-a733-mipi-dsi",
-		.data		= &sun50i_a100_mipi_dsi_variant,
+		.data		= &sun60i_a733_mipi_dsi_variant,
 	},
 	{ }
 };

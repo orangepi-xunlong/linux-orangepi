@@ -16,11 +16,13 @@
 #define SUN6I_DSI_TCON_DIV	4
 
 struct sun6i_dsi_variant {
+	bool			displl;
 	bool			has_mod_clk;
 	bool			set_mod_clk;
 };
 
 struct sun6i_dsi {
+	bool				enabled;
 	struct drm_connector	connector;
 	struct drm_encoder	encoder;
 	struct mipi_dsi_host	host;

@@ -16,6 +16,11 @@
 
 #include "sun8i_tcon_top.h"
 
+#define SUN60I_TOP_CLK_SEL		0x0c
+#define SUN60I_TOP_CLK_LCD1_DISPLL	BIT(1)
+#define SUN60I_TOP_CLK_PHY1_DISPLL	BIT(5)
+#define SUN60I_TOP_DSI1_GATE		BIT(17)
+
 struct sun8i_tcon_top_quirks {
 	bool has_tcon_tv1;
 	bool has_dsi;
@@ -252,11 +257,14 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
 		goto err_disable_ahb;
 	}
 
-	/*
-	 * A733 VO0 has no TV or HDMI output. The LCD and DSI module
-	 * clocks come from the CCU, independently of the VO1 gates.
-	 */
+	/* VO0 LCD1 and DSI1 must share the D-PHY PLL. */
 	if (quirks->lcd_only) {
+		u32 val = readl(regs + SUN60I_TOP_CLK_SEL);
+
+		val |= SUN60I_TOP_CLK_LCD1_DISPLL | SUN60I_TOP_CLK_PHY1_DISPLL;
+		writel(val, regs + SUN60I_TOP_CLK_SEL);
+		val = readl(regs + TCON_TOP_GATE_SRC_REG);
+		writel(val | SUN60I_TOP_DSI1_GATE, regs + TCON_TOP_GATE_SRC_REG);
 		dev_set_drvdata(dev, tcon_top);
 		return 0;
 	}
