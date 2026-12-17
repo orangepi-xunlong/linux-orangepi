@@ -28,7 +28,7 @@
 #define SUN55I_A523_CSI_CCU_MCSI_MIPI0_CLK_EN	BIT(16)
 #define SUN55I_A523_CSI_CCU_MCSI_MIPI1_CLK_EN	BIT(17)
 
-#define SUN60I_A733_CSI_CCU_PORT2_EN (BIT(2) | BIT(10) | BIT(18))
+#define SUN60I_A733_CSI_CCU_PORT_EN(n) (BIT(n) | BIT(8 + (n)) | BIT(16 + (n)))
 
 #define SUN55I_A523_CSI_CCU_ISP_CLK_EN		0x008
 #define SUN55I_A523_CSI_CCU_MISP0_CLK_EN	BIT(0)
@@ -55,6 +55,10 @@ struct sun55i_a523_csi {
 	void __iomem		*ccu_base;
 	void __iomem		*top_base;
 	void __iomem		*parser_base;
+	void __iomem		*parsers[SUN6I_CSI_MAX_MIPI_ENDPOINTS];
+	u32			parser_clocks;
+	unsigned int		parser_id;
+	bool			legacy_parser;
 	void __iomem		*dma_base;
 
 	struct clk		*clock_bus;
@@ -134,10 +138,39 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 	if (IS_ERR(a523->top_base))
 		return PTR_ERR(a523->top_base);
 
-	a523->parser_base =
-		devm_platform_ioremap_resource_byname(platform_dev, "parser");
-	if (IS_ERR(a523->parser_base))
-		return PTR_ERR(a523->parser_base);
+	a523->is_a733 = of_device_is_compatible(dev_of_node(dev),
+					      "allwinner,sun60i-a733-csi");
+	if (a523->is_a733) {
+		unsigned int i;
+
+		for (i = 0; i < ARRAY_SIZE(a523->parsers); i++) {
+			char name[12];
+
+			snprintf(name, sizeof(name), "parser%u", i);
+			if (!platform_get_resource_byname(platform_dev, IORESOURCE_MEM, name))
+				continue;
+			a523->parsers[i] =
+				devm_platform_ioremap_resource_byname(platform_dev, name);
+			if (IS_ERR(a523->parsers[i]))
+				return PTR_ERR(a523->parsers[i]);
+			a523->parser_clocks |= SUN60I_A733_CSI_CCU_PORT_EN(i);
+		}
+		if (a523->parser_clocks)
+			csi_dev->num_mipi_endpoints = ARRAY_SIZE(a523->parsers);
+	}
+
+	/* Older device trees describe the parser as a single resource. */
+	if (!a523->parser_clocks) {
+		a523->parser_base =
+			devm_platform_ioremap_resource_byname(platform_dev, "parser");
+		if (IS_ERR(a523->parser_base))
+			return PTR_ERR(a523->parser_base);
+		if (a523->is_a733) {
+			a523->legacy_parser = true;
+			a523->parsers[2] = a523->parser_base;
+			a523->parser_clocks = SUN60I_A733_CSI_CCU_PORT_EN(2);
+		}
+	}
 
 	a523->dma_base =
 		devm_platform_ioremap_resource_byname(platform_dev, "dma");
@@ -169,8 +202,6 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 		return dev_err_probe(dev, PTR_ERR(a523->reset),
 				     "failed to acquire reset\n");
 
-	a523->is_a733 = of_device_is_compatible(dev_of_node(dev),
-					      "allwinner,sun60i-a733-csi");
 	csi_dev->priv = a523;
 
 	irq = platform_get_irq(platform_dev, 0);
@@ -260,7 +291,7 @@ sun55i_a523_csi_runtime_resume(struct sun6i_csi_device *csi_dev)
 	 */
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 	if (a523->is_a733)
-		value |= SUN60I_A733_CSI_CCU_PORT2_EN;
+		value |= a523->parser_clocks;
 	else
 		value |= SUN55I_A523_CSI_CCU_MCSI_PARSER0_CLK_EN |
 			 SUN55I_A523_CSI_CCU_MCSI_PARSER1_CLK_EN |
@@ -293,7 +324,7 @@ sun55i_a523_csi_runtime_suspend(struct sun6i_csi_device *csi_dev)
 
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 	if (a523->is_a733)
-		value &= ~SUN60I_A733_CSI_CCU_PORT2_EN;
+		value &= ~a523->parser_clocks;
 	else
 		value &= ~(SUN55I_A523_CSI_CCU_MCSI_PARSER0_CLK_EN |
 			   SUN55I_A523_CSI_CCU_MCSI_PARSER1_CLK_EN |
@@ -421,8 +452,6 @@ sun55i_a523_csi_buffer_configure(struct sun6i_csi_device *csi_dev,
 
 #define SUN55I_A523_CSI_TOP_PARSER0_CH0	0
 #define SUN55I_A523_CSI_TOP_PARSER1_CH0	4
-#define SUN55I_A523_CSI_TOP_PARSER2_CH0	8
-#define SUN55I_A523_CSI_TOP_PARSER3_CH0	12
 
 #define SUN55I_A523_CSI_DMA_TOP_EN		0x000
 #define SUN55I_A523_CSI_DMA_CH0_EN		0x200
@@ -440,7 +469,7 @@ sun55i_a523_csi_bridge_configure(struct sun6i_csi_device *csi_dev,
 	unsigned int width, height;
 	u32 mbus_code;
 
-	if (source != &csi_dev->bridge.source_mipi_csi2) {
+	if (source->endpoint.base.port != SUN6I_CSI_PORT_MIPI_CSI2) {
 		dev_warn(csi_dev->dev, "A523 CSI only supports MIPI CSI-2 input\n");
 		return;
 	}
@@ -462,7 +491,7 @@ sun55i_a523_csi_bridge_configure(struct sun6i_csi_device *csi_dev,
 
 	if (a523->is_a733) {
 		/* A733 ISP1 is a pass-through channel for raw capture. */
-		writel(SUN55I_A523_CSI_TOP_PARSER2_CH0,
+		writel(a523->parser_id * 4,
 		       a523->top_base + SUN60I_A733_CSI_TOP_ISP1_IN0);
 		writel(SUN60I_A733_CSI_TOP_DMA_IN_ISP1_CH0,
 		       a523->top_base + SUN60I_A733_CSI_TOP_DMA0_IN);
@@ -479,6 +508,25 @@ sun55i_a523_csi_bridge_configure(struct sun6i_csi_device *csi_dev,
 	       a523->parser_base + SUN55I_A523_CSI_PRS_CH0_HSIZE);
 	writel(height << 16,
 	       a523->parser_base + SUN55I_A523_CSI_PRS_CH0_VSIZE);
+}
+
+static int sun55i_a523_csi_stream_prepare(struct sun6i_csi_device *csi_dev,
+					  struct sun6i_csi_bridge_source *source)
+{
+	struct sun55i_a523_csi *a523 = csi_dev->priv;
+
+	if (source->endpoint.base.port != SUN6I_CSI_PORT_MIPI_CSI2)
+		return -EINVAL;
+
+	if (a523->is_a733) {
+		a523->parser_id = a523->legacy_parser ? 2 : source->endpoint.base.id;
+		if (a523->parser_id >= ARRAY_SIZE(a523->parsers) ||
+		    !a523->parsers[a523->parser_id])
+			return -EINVAL;
+		a523->parser_base = a523->parsers[a523->parser_id];
+	}
+
+	return 0;
 }
 
 static void sun55i_a523_csi_bridge_enable(struct sun6i_csi_device *csi_dev)
@@ -539,6 +587,7 @@ static const struct sun6i_csi_hw_ops sun55i_a523_csi_hw_ops = {
 	.irq_clear		= sun55i_a523_csi_irq_clear,
 	.bridge_enable		= sun55i_a523_csi_bridge_enable,
 	.bridge_disable		= sun55i_a523_csi_bridge_disable,
+	.stream_prepare		= sun55i_a523_csi_stream_prepare,
 	.bridge_configure	= sun55i_a523_csi_bridge_configure,
 	.capture_configure	= sun55i_a523_csi_capture_configure,
 	.buffer_configure	= sun55i_a523_csi_buffer_configure,

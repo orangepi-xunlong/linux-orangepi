@@ -416,6 +416,7 @@ static int sun6i_csi_bridge_s_stream(struct v4l2_subdev *subdev, int on)
 	struct sun6i_csi_bridge_source *source;
 	struct v4l2_subdev *source_subdev;
 	struct media_pad *remote_pad;
+	unsigned int i;
 	int ret;
 
 	/* Source */
@@ -429,10 +430,16 @@ static int sun6i_csi_bridge_s_stream(struct v4l2_subdev *subdev, int on)
 
 	source_subdev = media_entity_to_v4l2_subdev(remote_pad->entity);
 
-	if (source_subdev == bridge->source_parallel.subdev)
-		source = &bridge->source_parallel;
-	else
-		source = &bridge->source_mipi_csi2;
+	source = &bridge->source_parallel;
+	if (source_subdev != source->subdev) {
+		for (i = 0; i < ARRAY_SIZE(bridge->source_mipi_csi2); i++) {
+			source = &bridge->source_mipi_csi2[i];
+			if (source->subdev == source_subdev)
+				break;
+		}
+		if (i == ARRAY_SIZE(bridge->source_mipi_csi2))
+			return -ENOLINK;
+	}
 
 	if (!on) {
 		if (!csi_dev->variant->source_stream_last)
@@ -447,6 +454,14 @@ static int sun6i_csi_bridge_s_stream(struct v4l2_subdev *subdev, int on)
 	ret = pm_runtime_resume_and_get(dev);
 	if (ret < 0)
 		return ret;
+
+	if (ops->stream_prepare) {
+		ret = ops->stream_prepare(csi_dev, source);
+		if (ret) {
+			pm_runtime_put(dev);
+			return ret;
+		}
+	}
 
 	/* Clear */
 
@@ -618,7 +633,25 @@ static const struct v4l2_subdev_internal_ops sun6i_csi_bridge_internal_ops = {
 
 /* Media Entity */
 
+static int sun6i_csi_bridge_link_setup(struct media_entity *entity,
+				       const struct media_pad *local,
+				       const struct media_pad *remote, u32 flags)
+{
+	struct v4l2_subdev *subdev = media_entity_to_v4l2_subdev(entity);
+	struct sun6i_csi_device *csi_dev = v4l2_get_subdevdata(subdev);
+	struct media_pad *active;
+
+	if (csi_dev->num_mipi_endpoints < 2 ||
+	    local->index != SUN6I_CSI_BRIDGE_PAD_SINK ||
+	    !(flags & MEDIA_LNK_FL_ENABLED))
+		return 0;
+
+	active = media_pad_remote_pad_first(local);
+	return active && active != remote ? -EBUSY : 0;
+}
+
 static const struct media_entity_operations sun6i_csi_bridge_entity_ops = {
+	.link_setup	= sun6i_csi_bridge_link_setup,
 	.link_validate	= v4l2_subdev_link_validate,
 };
 
@@ -677,6 +710,7 @@ sun6i_csi_bridge_notifier_bound(struct v4l2_async_notifier *notifier,
 	struct sun6i_csi_bridge *bridge = &csi_dev->bridge;
 	struct sun6i_csi_bridge_source *source = bridge_async_subdev->source;
 	bool enabled = false;
+	unsigned int i;
 	int ret;
 
 	switch (source->endpoint.base.port) {
@@ -685,6 +719,10 @@ sun6i_csi_bridge_notifier_bound(struct v4l2_async_notifier *notifier,
 		break;
 	case SUN6I_CSI_PORT_MIPI_CSI2:
 		enabled = !bridge->source_parallel.expected;
+		for (i = 0; i < (csi_dev->num_mipi_endpoints ?: 1) &&
+		     i < source->endpoint.base.id; i++)
+			if (bridge->source_mipi_csi2[i].expected)
+				enabled = false;
 		break;
 	default:
 		return -EINVAL;
@@ -730,19 +768,27 @@ sun6i_csi_bridge_notifier_ops = {
 
 static int sun6i_csi_bridge_source_setup(struct sun6i_csi_device *csi_dev,
 					 struct sun6i_csi_bridge_source *source,
-					 u32 port,
+					 u32 port, u32 id,
 					 enum v4l2_mbus_type *bus_types)
 {
 	struct device *dev = csi_dev->dev;
 	struct v4l2_async_notifier *notifier = &csi_dev->bridge.notifier;
 	struct v4l2_fwnode_endpoint *endpoint = &source->endpoint;
 	struct sun6i_csi_bridge_async_subdev *bridge_async_subdev;
-	struct fwnode_handle *handle;
+	struct fwnode_handle *handle, *remote;
 	int ret;
 
-	handle = fwnode_graph_get_endpoint_by_id(dev_fwnode(dev), port, 0, 0);
+	handle = fwnode_graph_get_endpoint_by_id(dev_fwnode(dev), port, id, 0);
 	if (!handle)
 		return -ENODEV;
+
+	remote = fwnode_graph_get_remote_port_parent(handle);
+	if (!remote || !fwnode_device_is_available(remote)) {
+		fwnode_handle_put(remote);
+		ret = -ENODEV;
+		goto complete;
+	}
+	fwnode_handle_put(remote);
 
 	ret = v4l2_fwnode_endpoint_parse(handle, endpoint);
 	if (ret)
@@ -799,6 +845,7 @@ int sun6i_csi_bridge_setup(struct sun6i_csi_device *csi_dev)
 		V4L2_MBUS_BT656,
 		V4L2_MBUS_INVALID
 	};
+	unsigned int i;
 	int ret;
 
 	mutex_init(&bridge->lock);
@@ -856,10 +903,14 @@ int sun6i_csi_bridge_setup(struct sun6i_csi_device *csi_dev)
 	notifier->ops = &sun6i_csi_bridge_notifier_ops;
 
 	sun6i_csi_bridge_source_setup(csi_dev, &bridge->source_parallel,
-				      SUN6I_CSI_PORT_PARALLEL,
+				      SUN6I_CSI_PORT_PARALLEL, 0,
 				      parallel_mbus_types);
-	sun6i_csi_bridge_source_setup(csi_dev, &bridge->source_mipi_csi2,
-				      SUN6I_CSI_PORT_MIPI_CSI2, NULL);
+	for (i = 0; i < (csi_dev->num_mipi_endpoints ?: 1); i++) {
+		ret = sun6i_csi_bridge_source_setup(csi_dev, &bridge->source_mipi_csi2[i],
+						   SUN6I_CSI_PORT_MIPI_CSI2, i, NULL);
+		if (ret && ret != -ENODEV)
+			goto error_v4l2_async_notifier;
+	}
 
 	ret = v4l2_async_nf_register(notifier);
 	if (ret) {

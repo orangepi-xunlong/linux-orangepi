@@ -321,21 +321,23 @@ sun6i_mipi_csi2_mbus_format_prepare(struct v4l2_mbus_framefmt *mbus_format)
 static int sun6i_mipi_csi2_init_state(struct v4l2_subdev *subdev,
 				      struct v4l2_subdev_state *state)
 {
-	struct sun6i_mipi_csi2_device *csi2_dev = v4l2_get_subdevdata(subdev);
-	unsigned int pad = SUN6I_MIPI_CSI2_PAD_SINK;
-	struct v4l2_mbus_framefmt *mbus_format =
-		v4l2_subdev_state_get_format(state, pad);
-	struct mutex *lock = &csi2_dev->bridge.lock;
+	unsigned int pad;
 
-	mutex_lock(lock);
+	/*
+	 * This subdev does not perform format conversion,
+	 * initialize both pads identically.
+	 */
+	for (pad = 0; pad < subdev->entity.num_pads; pad++) {
+		struct v4l2_mbus_framefmt *mbus_format;
 
-	mbus_format->code = sun6i_mipi_csi2_formats[0].mbus_code;
-	mbus_format->width = 640;
-	mbus_format->height = 480;
+		mbus_format = v4l2_subdev_state_get_format(state, pad);
 
-	sun6i_mipi_csi2_mbus_format_prepare(mbus_format);
+		mbus_format->code = sun6i_mipi_csi2_formats[0].mbus_code;
+		mbus_format->width = 640;
+		mbus_format->height = 480;
 
-	mutex_unlock(lock);
+		sun6i_mipi_csi2_mbus_format_prepare(mbus_format);
+	}
 
 	return 0;
 }
@@ -382,15 +384,21 @@ static int sun6i_mipi_csi2_set_fmt(struct v4l2_subdev *subdev,
 	struct v4l2_mbus_framefmt *mbus_format = &format->format;
 	struct mutex *lock = &csi2_dev->bridge.lock;
 
+	/* The source pad always mirrors the sink. */
+	if (format->pad != SUN6I_MIPI_CSI2_PAD_SINK)
+		return sun6i_mipi_csi2_get_fmt(subdev, state, format);
+
 	mutex_lock(lock);
 
 	sun6i_mipi_csi2_mbus_format_prepare(mbus_format);
 
-	if (format->which == V4L2_SUBDEV_FORMAT_TRY)
-		*v4l2_subdev_state_get_format(state, format->pad) =
+	if (format->which == V4L2_SUBDEV_FORMAT_TRY) {
+		*v4l2_subdev_state_get_format(state, format->pad) = *mbus_format;
+		*v4l2_subdev_state_get_format(state, SUN6I_MIPI_CSI2_PAD_SOURCE) =
 			*mbus_format;
-	else
+	} else {
 		csi2_dev->bridge.mbus_format = *mbus_format;
+	}
 
 	mutex_unlock(lock);
 
@@ -521,7 +529,12 @@ static int sun6i_mipi_csi2_bridge_setup(struct sun6i_mipi_csi2_device *csi2_dev)
 
 	v4l2_subdev_init(subdev, &sun6i_mipi_csi2_subdev_ops);
 	subdev->internal_ops = &sun6i_mipi_csi2_internal_ops;
-	strscpy(subdev->name, SUN6I_MIPI_CSI2_NAME, sizeof(subdev->name));
+	if (of_device_is_compatible(dev->of_node,
+				    "allwinner,sun60i-a733-mipi-csi2"))
+		snprintf(subdev->name, sizeof(subdev->name), "%s %s",
+			 SUN6I_MIPI_CSI2_NAME, dev_name(dev));
+	else
+		strscpy(subdev->name, SUN6I_MIPI_CSI2_NAME, sizeof(subdev->name));
 	subdev->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
 	subdev->owner = THIS_MODULE;
 	subdev->dev = dev;
@@ -796,6 +809,12 @@ static const u8 sun55i_a523_mipi_csi2_lane_map[][4] = {
 	{ 12, 13, 0, 0 },
 };
 
+static const u8 sun60i_a733_mipi_csi2_lane_map[][4] = {
+	{ 0, 1, 2, 3 },
+	{ 4, 5, 6, 7 },
+	{ 8, 9 },
+};
+
 static int
 sun55i_a523_mipi_csi2_port_id(struct sun6i_mipi_csi2_device *csi2_dev)
 {
@@ -848,6 +867,7 @@ sun55i_a523_mipi_csi2_configure(struct sun6i_mipi_csi2_device *csi2_dev)
 	const struct sun6i_mipi_csi2_format *format;
 	const u8 *lane_map;
 	u32 lane_map_value = 0;
+	unsigned int max_lanes;
 	unsigned int lane;
 	int port_id;
 
@@ -862,22 +882,23 @@ sun55i_a523_mipi_csi2_configure(struct sun6i_mipi_csi2_device *csi2_dev)
 		return port_id;
 	}
 
-	if (!lanes_count ||
-	    lanes_count > ARRAY_SIZE(sun55i_a523_mipi_csi2_lane_map[0]) ||
-	    ((port_id == 1 || port_id == 3) && lanes_count > 2)) {
+	if (of_device_is_compatible(csi2_dev->dev->of_node,
+				    "allwinner,sun60i-a733-mipi-csi2")) {
+		if (port_id >= ARRAY_SIZE(sun60i_a733_mipi_csi2_lane_map))
+			return -EINVAL;
+		lane_map = sun60i_a733_mipi_csi2_lane_map[port_id];
+		max_lanes = port_id == 2 ? 2 : 4;
+	} else {
+		lane_map = sun55i_a523_mipi_csi2_lane_map[port_id];
+		max_lanes = port_id % 2 ? 2 : 4;
+	}
+
+	if (!lanes_count || lanes_count > max_lanes) {
 		dev_err(csi2_dev->dev,
-			"invalid lane count %u for A523 MIPI CSI-2 port %d\n",
+			"invalid lane count %u for MIPI CSI-2 port %d\n",
 			lanes_count, port_id);
 		return -EINVAL;
 	}
-
-	if (of_device_is_compatible(csi2_dev->dev->of_node,
-				    "allwinner,sun60i-a733-mipi-csi2") &&
-	    (port_id != 2 || lanes_count != 2))
-		return -EINVAL;
-
-	/* A733 MIPI2 uses lanes 8 and 9, matching the first two A523 lanes. */
-	lane_map = sun55i_a523_mipi_csi2_lane_map[port_id];
 
 	for (lane = 0; lane < lanes_count; lane++)
 		lane_map_value |= lane_map[lane] << (lane * 4);

@@ -10,6 +10,8 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-fwnode.h>
 
+#define SUN6I_CSI_MAX_MIPI_ENDPOINTS	3
+
 #define SUN6I_CSI_BRIDGE_NAME	"sun6i-csi-bridge"
 
 enum sun6i_csi_bridge_pad {
@@ -46,7 +48,7 @@ struct sun6i_csi_bridge {
 	struct mutex			lock; /* Mbus format lock. */
 
 	struct sun6i_csi_bridge_source	source_parallel;
-	struct sun6i_csi_bridge_source	source_mipi_csi2;
+	struct sun6i_csi_bridge_source	source_mipi_csi2[SUN6I_CSI_MAX_MIPI_ENDPOINTS];
 };
 
 /* Helpers */

@@ -4,6 +4,7 @@
  */
 
 #include <linux/bitfield.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/phy/phy.h>
@@ -89,6 +90,7 @@ struct sun55i_a523_mipi_dphy {
 	struct phy *phy;
 	struct phy_configure_opts_mipi_dphy config;
 	unsigned int id;
+	unsigned int max_lanes;
 };
 
 static void
@@ -155,12 +157,7 @@ static int sun55i_a523_mipi_dphy_configure(struct phy *phy,
 	if (ret)
 		return ret;
 
-	/*
-	 * A single A523 combo PHY handles up to two data lanes. Four-lane
-	 * operation combines adjacent PHY instances and requires additional
-	 * global link-mode programming.
-	 */
-	if (!config->lanes || config->lanes > 2)
+	if (!config->lanes || config->lanes > dphy->max_lanes)
 		return -EINVAL;
 
 	dphy->config = *config;
@@ -312,9 +309,16 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
 				     "invalid PHY register address\n");
 
 	dphy->id = offset / SUN55I_A523_DPHY_STRIDE;
-	dphy->trescal = of_device_is_compatible(pdev->dev.of_node,
-					       "allwinner,sun60i-a733-csi-dphy")
-			? 0x10 : 0xa;
+	if (of_device_is_compatible(pdev->dev.of_node,
+				    "allwinner,sun60i-a733-csi-dphy")) {
+		if (dphy->id > 2)
+			return -EINVAL;
+		dphy->trescal = 0x10;
+		dphy->max_lanes = dphy->id == 2 ? 2 : 4;
+	} else {
+		dphy->trescal = 0xa;
+		dphy->max_lanes = 2;
+	}
 
 	base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(base))
@@ -325,12 +329,17 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
 	if (IS_ERR(dphy->regs))
 		return PTR_ERR(dphy->regs);
 
-	base = devm_platform_ioremap_resource_byname(pdev, "combo-top");
-	if (IS_ERR(base))
-		return PTR_ERR(base);
+	if (of_property_present(pdev->dev.of_node, "allwinner,phy-common")) {
+		dphy->top_regs = syscon_regmap_lookup_by_phandle(
+			pdev->dev.of_node, "allwinner,phy-common");
+	} else {
+		base = devm_platform_ioremap_resource_byname(pdev, "combo-top");
+		if (IS_ERR(base))
+			return PTR_ERR(base);
 
-	dphy->top_regs = devm_regmap_init_mmio(
-		&pdev->dev, base, &sun55i_a523_mipi_dphy_top_regmap_config);
+		dphy->top_regs = devm_regmap_init_mmio(
+			&pdev->dev, base, &sun55i_a523_mipi_dphy_top_regmap_config);
+	}
 	if (IS_ERR(dphy->top_regs))
 		return PTR_ERR(dphy->top_regs);
 

@@ -51,6 +51,7 @@ struct sun6i_csi_device {
 	struct reset_control		*reset;
 
 	bool                            isp_available;
+	u8				num_mipi_endpoints;
 
 	const struct sun6i_csi_variant  *variant;
 	void                            *priv;
@@ -67,6 +68,8 @@ struct sun6i_csi_hw_ops {
 	void (*irq_disable)(struct sun6i_csi_device *csi_dev);
 	void (*irq_clear)(struct sun6i_csi_device *csi_dev);
 
+	int (*stream_prepare)(struct sun6i_csi_device *csi_dev,
+			      struct sun6i_csi_bridge_source *source);
 	void (*bridge_enable)(struct sun6i_csi_device *csi_dev);
 	void (*bridge_disable)(struct sun6i_csi_device *csi_dev);
 	void (*bridge_configure)(struct sun6i_csi_device *csi_dev,
