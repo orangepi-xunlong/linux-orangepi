@@ -237,7 +237,13 @@ static void sun8i_vi_layer_update_coord(struct sun8i_layer *layer,
 			ability = (u64)(clk_get_rate(mixer->mod_clk) / 1000) *
 				  mode->htotal * dst_h * 9;
 			ability = div64_u64(ability, (u64)src_w * mode->clock * 10);
-			if (ability < src_h) {
+			/*
+			 * AFBD feeds the scaler directly. The vertical coarse
+			 * decimator belongs to the bypassed VI overlay, so the
+			 * scaler must consume the entire AFBC source rectangle.
+			 */
+			if (ability < src_h &&
+			    state->fb->modifier != SUN60I_AFBC_MOD) {
 				vm = src_h;
 				vn = max_t(u32, 8, round_down(ability, format->vsub));
 				src_h = vn;
