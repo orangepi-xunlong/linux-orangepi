@@ -95,7 +95,9 @@ int cedrus_engine_enable(struct cedrus_ctx *ctx)
 	if (ctx->src_fmt.width > 2048)
 		reg |= VE_MODE_PIC_WIDTH_MORE_2048;
 
-	if (cedrus_use_afbc(&ctx->dst_fmt))
+	if (cedrus_use_afbc(&ctx->dst_fmt) ||
+	    (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_H264_SLICE &&
+	     ctx->codec.h264.afbc))
 		reg |= VE_MODE_A733_AFBC;
 
 	cedrus_write(ctx->dev, VE_MODE, reg);

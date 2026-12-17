@@ -36,6 +36,7 @@
 #define CEDRUS_CAPABILITY_H265_10_DEC	BIT(5)
 #define CEDRUS_CAPABILITY_VP9_DEC	BIT(6)
 #define CEDRUS_CAPABILITY_P010		BIT(7)
+#define CEDRUS_CAPABILITY_H264_AFBC	BIT(8)
 
 enum cedrus_irq_status {
 	CEDRUS_IRQ_NONE,
@@ -159,6 +160,8 @@ struct cedrus_ctx {
 			void		*intra_pred_buf;
 			dma_addr_t	intra_pred_buf_dma;
 			ssize_t		intra_pred_buf_size;
+			bool		layout_set;
+			bool		afbc;
 		} h264;
 		struct {
 			void		*neighbor_info_buf;

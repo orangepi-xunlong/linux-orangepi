@@ -77,8 +77,14 @@ static void cedrus_fill_ref_pic(struct cedrus_ctx *ctx,
 	pic->bottom_field_order_cnt = cpu_to_le32(bottom_field_order_cnt);
 	pic->frame_info = cpu_to_le32(buf->codec.h264.pic_type << 8);
 
-	pic->luma_ptr = cpu_to_le32(cedrus_buf_addr(vbuf, &ctx->dst_fmt, 0));
-	pic->chroma_ptr = cpu_to_le32(cedrus_buf_addr(vbuf, &ctx->dst_fmt, 1));
+	if (ctx->codec.h264.afbc) {
+		pic->luma_ptr = cpu_to_le32(buf->recon_dma);
+		pic->chroma_ptr = cpu_to_le32(buf->recon_dma +
+					      ctx->dst_fmt.bytesperline * ctx->dst_fmt.height);
+	} else {
+		pic->luma_ptr = cpu_to_le32(cedrus_buf_addr(vbuf, &ctx->dst_fmt, 0));
+		pic->chroma_ptr = cpu_to_le32(cedrus_buf_addr(vbuf, &ctx->dst_fmt, 1));
+	}
 	pic->mv_col_top_ptr = cpu_to_le32(cedrus_h264_mv_col_buf_addr(buf, 0));
 	pic->mv_col_bot_ptr = cpu_to_le32(cedrus_h264_mv_col_buf_addr(buf, 1));
 }
@@ -114,6 +120,8 @@ static int cedrus_write_frame_list(struct cedrus_ctx *ctx,
 			continue;
 
 		cedrus_buf = vb2_to_cedrus_buffer(buf);
+		if (ctx->codec.h264.afbc && !cedrus_buf->recon)
+			return -EINVAL;
 		position = cedrus_buf->codec.h264.position;
 		used_dpbs |= BIT(position);
 
@@ -516,10 +524,93 @@ static void cedrus_h264_irq_disable(struct cedrus_ctx *ctx)
 		     reg & ~VE_H264_CTRL_INT_MASK);
 }
 
+/*
+ * A733 reads the private AFBC reconstruction when predicting later pictures.
+ * The second output writes the user's NV12 surface directly. Both outputs
+ * are produced by the VE in the same decode operation. The linear buffer
+ * must never be used as the compressed DPB or exposed as AFBC.
+ */
+static int cedrus_h264_prepare_recon(struct cedrus_ctx *ctx, struct cedrus_run *run)
+{
+	const struct v4l2_ctrl_h264_sps *sps = run->h264.sps;
+	struct cedrus_buffer *buf = vb2_to_cedrus_buffer(&run->dst->vb2_buf);
+	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
+	unsigned int blocks;
+
+	if (!ctx->codec.h264.layout_set) {
+		ctx->codec.h264.afbc =
+			cedrus_is_capable(ctx, CEDRUS_CAPABILITY_H264_AFBC) &&
+			ctx->src_fmt.width == 3840 && ctx->src_fmt.height == 2160 &&
+			fmt->pixelformat == V4L2_PIX_FMT_NV12 &&
+			fmt->width == 3840 && fmt->height == 2160 &&
+			(sps->flags & V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY);
+		ctx->codec.h264.layout_set = true;
+	}
+
+	if (!ctx->codec.h264.afbc)
+		return 0;
+
+	if (!(sps->flags & V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY) ||
+	    (sps->pic_width_in_mbs_minus1 + 1) * 16 != fmt->width ||
+	    (sps->pic_height_in_map_units_minus1 + 1) * 16 != fmt->height)
+		return -EINVAL;
+
+	if (buf->recon)
+		return 0;
+
+	/*
+	 * Sparse 16x16 8-bit 4:2:0. The VE adds four lines to the header
+	 * grid and uses a 384-byte slot per block. Leave 1 KiB for body
+	 * alignment, then a separate, aligned secondary-output line buffer.
+	 * cedrus_buf_cleanup() frees both when this CAPTURE slot is released.
+	 */
+	blocks = DIV_ROUND_UP(fmt->width, 16) * DIV_ROUND_UP(fmt->height + 4, 16);
+	buf->recon_size = ALIGN(blocks * (16 + 384) + 32 + SZ_1K, SZ_1K) + SZ_64K;
+	buf->recon = dma_alloc_attrs(ctx->dev->dev, buf->recon_size, &buf->recon_dma,
+				     GFP_KERNEL, DMA_ATTR_NO_KERNEL_MAPPING);
+	return buf->recon ? 0 : -ENOMEM;
+}
+
+static void cedrus_h264_nv12_output(struct cedrus_ctx *ctx, struct vb2_buffer *dst)
+{
+	struct cedrus_buffer *pic = vb2_to_cedrus_buffer(dst);
+	struct cedrus_dev *dev = ctx->dev;
+	u32 pitch = ctx->dst_fmt.bytesperline;
+	u32 size = (ctx->dst_fmt.width << 16) | ctx->dst_fmt.height;
+	dma_addr_t line = pic->recon_dma + pic->recon_size - SZ_64K;
+	unsigned int i;
+
+	cedrus_write(dev, VE_SECONDARY_FB_LINE_STRIDE,
+		     VE_PRIMARY_FB_LINE_STRIDE_LUMA(pitch) |
+		     VE_PRIMARY_FB_LINE_STRIDE_CHROMA(pitch / 2));
+	cedrus_write(dev, VE_CHROMA_BUF_LEN, VE_SECONDARY_OUT_FMT_EXT |
+		     VE_CHROMA_BUF_LEN_SDRT(pitch * ctx->dst_fmt.height / 4));
+	cedrus_write(dev, VE_PRIMARY_OUT_FMT,
+		     VE_PRIMARY_OUT_FMT_NV12 | VE_SECONDARY_OUT_FMT_EXT_NV12);
+	cedrus_write(dev, VE_H264_SDROT_LUMA_ADDR, cedrus_dst_buf_addr(ctx, dst, 0));
+	cedrus_write(dev, VE_H264_SDROT_CHROMA_ADDR, cedrus_dst_buf_addr(ctx, dst, 1));
+
+	/* Even a 1:1 secondary output goes through the A733 scaler. */
+	cedrus_write(dev, VE_SCALER_INPUT_SIZE, size);
+	cedrus_write(dev, VE_SCALER_OUTPUT_SIZE, size);
+	cedrus_write(dev, VE_SCALER_STEP, VE_SCALER_STEP_UNITY);
+	cedrus_write(dev, VE_SCALER_INV_STEP, VE_SCALER_STEP_UNITY);
+	cedrus_write(dev, VE_SCALER_LINE_BUFFER, line >> 8);
+	cedrus_write(dev, VE_SCALER_COEF_IDX, VE_SCALER_COEF_IDX_INIT);
+	for (i = 0; i < 64; i++)
+		cedrus_write(dev, VE_SCALER_COEF_DATA, VE_SCALER_COEF_PASSTHROUGH);
+	cedrus_write(dev, VE_H264_CTRL, cedrus_read(dev, VE_H264_CTRL) |
+		     VE_H264_CTRL_SECOND_OUT);
+}
+
 static int cedrus_h264_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 {
 	struct cedrus_dev *dev = ctx->dev;
 	int ret;
+
+	ret = cedrus_h264_prepare_recon(ctx, run);
+	if (ret)
+		return ret;
 
 	cedrus_engine_enable(ctx);
 
@@ -535,6 +626,8 @@ static int cedrus_h264_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 		return ret;
 
 	cedrus_set_params(ctx, run);
+	if (ctx->codec.h264.afbc)
+		cedrus_h264_nv12_output(ctx, &run->dst->vb2_buf);
 
 	return 0;
 }
@@ -549,6 +642,9 @@ static int cedrus_h264_start(struct cedrus_ctx *ctx)
 	 * NOTE: All buffers allocated here are only used by HW, so we
 	 * can add DMA_ATTR_NO_KERNEL_MAPPING flag when allocating them.
 	 */
+
+	ctx->codec.h264.layout_set = false;
+	ctx->codec.h264.afbc = false;
 
 	/* Formula for picture buffer size is taken from CedarX source. */
 
