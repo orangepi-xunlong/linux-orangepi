@@ -17,6 +17,7 @@ properties:
           - allwinner,sun6i-a31-mipi-dsi
           - allwinner,sun50i-a64-mipi-dsi
           - allwinner,sun50i-a100-mipi-dsi
+          - allwinner,sun60i-a733-mipi-dsi
       - items:
           - const: allwinner,sun20i-d1-mipi-dsi
           - const: allwinner,sun50i-a100-mipi-dsi
@@ -37,6 +38,9 @@ properties:
     items:
       - const: bus
       - const: mod
+
+  power-domains:
+    maxItems: 1
 
   resets:
     maxItems: 1
@@ -75,6 +79,7 @@ allOf:
             enum:
               - allwinner,sun6i-a31-mipi-dsi
               - allwinner,sun50i-a100-mipi-dsi
+              - allwinner,sun60i-a733-mipi-dsi
 
     then:
       properties:
@@ -100,6 +105,17 @@ allOf:
     then:
       required:
         - vcc-dsi-supply
+
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun60i-a733-mipi-dsi
+    then:
+      required:
+        - power-domains
+    else:
+      properties:
+        power-domains: false
 
 unevaluatedProperties: false
 

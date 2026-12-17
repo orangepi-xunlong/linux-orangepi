@@ -43,6 +43,7 @@ properties:
       - allwinner,sun8i-r40-tcon-top
       - allwinner,sun20i-d1-tcon-top
       - allwinner,sun50i-h6-tcon-top
+      - allwinner,sun60i-a733-tcon-lcd-top
       - allwinner,sun60i-a733-tcon-top
 
   reg:
@@ -104,22 +105,48 @@ properties:
     required:
       - port@0
       - port@1
-      - port@4
-      - port@5
 
 required:
-  - "#clock-cells"
   - compatible
   - reg
   - clocks
   - clock-names
-  - clock-output-names
   - resets
   - ports
 
 additionalProperties: false
 
 allOf:
+  - if:
+      properties:
+        compatible:
+          const: allwinner,sun60i-a733-tcon-lcd-top
+    then:
+      properties:
+        clocks:
+          maxItems: 2
+        clock-names:
+          items:
+            - const: bus
+            - const: ahb
+        resets:
+          minItems: 2
+        "#clock-cells": false
+        clock-output-names: false
+        ports:
+          properties:
+            port@4: false
+            port@5: false
+    else:
+      required:
+        - "#clock-cells"
+        - clock-output-names
+      properties:
+        ports:
+          required:
+            - port@4
+            - port@5
+
   - if:
       properties:
         compatible:
@@ -234,9 +261,16 @@ allOf:
           items:
             - description: The TCON TOP interface reset
             - description: The video output subsystem reset
+
+  - if:
+      properties:
+        compatible:
+          enum:
+            - allwinner,sun60i-a733-tcon-lcd-top
+            - allwinner,sun60i-a733-tcon-top
+    then:
       required:
         - power-domains
-
     else:
       properties:
         power-domains: false
