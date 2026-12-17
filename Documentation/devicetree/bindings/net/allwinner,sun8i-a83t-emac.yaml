@@ -69,7 +69,7 @@ properties:
 
   clocks:
     minItems: 1
-    maxItems: 5
+    maxItems: 6
 
   clock-names:
     minItems: 1
@@ -79,6 +79,7 @@ properties:
       - const: ptp_ref
       - const: ahb-msi-lite0
       - const: mbus-msi-lite0
+      - const: phy
 
   phy-supply:
     description: PHY regulator
