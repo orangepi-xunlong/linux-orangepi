@@ -363,9 +363,13 @@
 
 &mmc1 {
 	bus-width = <4>;
-	max-frequency = <25000000>;
+	max-frequency = <200000000>;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
 	vmmc-supply = <&reg_vcc3v3_sys>;
-	vqmmc-supply = <&reg_vcc1v8>;
+	vqmmc-supply = <&reg_bldo5>;
 	mmc-pwrseq = <&wifi_pwrseq>;
 	cap-sdio-irq;
 	keep-power-in-suspend;
