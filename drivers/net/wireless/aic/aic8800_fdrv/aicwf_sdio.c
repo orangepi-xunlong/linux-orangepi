@@ -1708,6 +1708,15 @@ int aicwf_sdiov3_func_init(struct aic_sdio_dev *sdiodev)
 		return ret;
 	}
 	usleep_range(1000, 1500);
+
+	/*
+	 * The card's output delay has changed since the initial CMD19.
+	 * Let the MMC core retune before the next transfer, while the
+	 * device is still quiescent.
+	 */
+	if (host->ios.timing == MMC_TIMING_UHS_SDR104 ||
+	    host->ios.timing == MMC_TIMING_UHS_SDR50)
+		mmc_retune_needed(host);
 	sdio_release_host(sdiodev->func);
 
 	/* 1: no byte mode */
