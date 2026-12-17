@@ -340,7 +340,7 @@ static const struct sunxi_pck600_desc sun60i_a733_pck600_desc = {
 	.managed_domains = BIT(PD_DE_SYS) | BIT(PD_VO1) |
 			   BIT(PD_VE_DEC) | BIT(PD_VE_ENC) |
 			   BIT(PD_GPU_TOP) | BIT(PD_GPU_CORE) |
-			   BIT(PD_PCIE) | BIT(PD_USB2),
+			   BIT(PD_PCIE) | BIT(PD_USB2) | BIT(PD_NPU),
 	.logic_power_switch0_delay_offset = 0xc00,
 	.logic_power_switch1_delay_offset = 0xc04,
 	.off2on_delay_offset = 0xc10,
