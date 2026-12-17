@@ -364,6 +364,11 @@
 	no-sd;
 	no-mmc;
 	status = "okay";
+
+	wifi@1 {
+		compatible = "aicsemi,aic8800d80-fmac";
+		reg = <1>;
+	};
 };
 
 &mmc2 {
