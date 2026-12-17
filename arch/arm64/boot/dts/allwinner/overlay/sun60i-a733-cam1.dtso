@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-4-pro", "allwinner,sun60i-a733";
+
+	fragment@0 {
+		target-path = "/soc/phy@5810300";
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/soc/mipi-csi2@5811800";
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@2 {
+		target-path = "/soc/camera@5800800";
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@3 {
+		target-path = "/soc/i2c@2518000";
+		__overlay__ {
+			status = "okay";
+		};
+	};
+};

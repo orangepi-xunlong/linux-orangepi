@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/*
+ * Orange Pi 4 Pro, 26 MHz HOSC. Frequencies and voltages from the
+ * Allwinner 6.6 sun60iw2p1-cpu-vf.dtsi tables. Speed 0 is the safe
+ * fallback, 1..6 are vf0100..vf0600, 7 and 8 are vf0401 and vf0501.
+ * Keep the shared DSU supply at or above the firmware voltage.
+ */
+#include <dt-bindings/thermal/thermal.h>
+
+/ {
+	cpu_l_opp: opp-table-little {
+		compatible = "allwinner,sun60i-a733-operating-points";
+		nvmem-cells = <&cpu_speed_grade>;
+		opp-shared;
+
+		opp-416000000 {
+			opp-hz = /bits/ 64 <416000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-780000000 {
+			opp-hz = /bits/ 64 <780000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1014000000 {
+			opp-hz = /bits/ 64 <1014000000>;
+			opp-supported-hw = <0x1ff>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1092000000 {
+			opp-hz = /bits/ 64 <1092000000>;
+			opp-supported-hw = <0x002>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1196000000 {
+			opp-hz = /bits/ 64 <1196000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt-speed1 = <850000>;
+			opp-microvolt-speed2 = <800000>;
+			opp-microvolt-speed3 = <800000>;
+			opp-microvolt-speed4 = <800000>;
+			opp-microvolt-speed5 = <800000>;
+			opp-microvolt-speed6 = <800000>;
+			opp-microvolt-speed7 = <800000>;
+			opp-microvolt-speed8 = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1300000000 {
+			opp-hz = /bits/ 64 <1300000000>;
+			opp-supported-hw = <0x006>;
+			opp-microvolt-speed1 = <900000>;
+			opp-microvolt-speed2 = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1404000000 {
+			opp-hz = /bits/ 64 <1404000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt-speed1 = <950000>;
+			opp-microvolt-speed2 = <850000>;
+			opp-microvolt-speed3 = <860000>;
+			opp-microvolt-speed4 = <840000>;
+			opp-microvolt-speed5 = <800000>;
+			opp-microvolt-speed6 = <840000>;
+			opp-microvolt-speed7 = <800000>;
+			opp-microvolt-speed8 = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1508000000 {
+			opp-hz = /bits/ 64 <1508000000>;
+			opp-supported-hw = <0x1b6>;
+			opp-microvolt-speed1 = <1000000>;
+			opp-microvolt-speed2 = <900000>;
+			opp-microvolt-speed4 = <880000>;
+			opp-microvolt-speed5 = <820000>;
+			opp-microvolt-speed7 = <820000>;
+			opp-microvolt-speed8 = <820000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1612000000 {
+			opp-hz = /bits/ 64 <1612000000>;
+			opp-supported-hw = <0x1b4>;
+			opp-microvolt-speed2 = <950000>;
+			opp-microvolt-speed4 = <920000>;
+			opp-microvolt-speed5 = <860000>;
+			opp-microvolt-speed7 = <860000>;
+			opp-microvolt-speed8 = <840000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1716000000 {
+			opp-hz = /bits/ 64 <1716000000>;
+			opp-supported-hw = <0x1b4>;
+			opp-microvolt-speed2 = <1000000>;
+			opp-microvolt-speed4 = <960000>;
+			opp-microvolt-speed5 = <900000>;
+			opp-microvolt-speed7 = <900000>;
+			opp-microvolt-speed8 = <860000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1794000000 {
+			opp-hz = /bits/ 64 <1794000000>;
+			opp-supported-hw = <0x1b0>;
+			opp-microvolt-speed4 = <1000000>;
+			opp-microvolt-speed5 = <950000>;
+			opp-microvolt-speed7 = <950000>;
+			opp-microvolt-speed8 = <900000>;
+			clock-latency-ns = <1000000>;
+		};
+	};
+
+	cpu_b_opp: opp-table-big {
+		compatible = "allwinner,sun60i-a733-operating-points";
+		nvmem-cells = <&cpu_speed_grade>;
+		opp-shared;
+
+		opp-416000000 {
+			opp-hz = /bits/ 64 <416000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-780000000 {
+			opp-hz = /bits/ 64 <780000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1014000000 {
+			opp-hz = /bits/ 64 <1014000000>;
+			opp-supported-hw = <0x1ff>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1196000000 {
+			opp-hz = /bits/ 64 <1196000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1300000000 {
+			opp-hz = /bits/ 64 <1300000000>;
+			opp-supported-hw = <0x002>;
+			opp-microvolt = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1404000000 {
+			opp-hz = /bits/ 64 <1404000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt-speed1 = <850000>;
+			opp-microvolt-speed2 = <800000>;
+			opp-microvolt-speed3 = <820000>;
+			opp-microvolt-speed4 = <800000>;
+			opp-microvolt-speed5 = <800000>;
+			opp-microvolt-speed6 = <800000>;
+			opp-microvolt-speed7 = <800000>;
+			opp-microvolt-speed8 = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1508000000 {
+			opp-hz = /bits/ 64 <1508000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt-speed1 = <900000>;
+			opp-microvolt-speed2 = <800000>;
+			opp-microvolt-speed3 = <860000>;
+			opp-microvolt-speed4 = <820000>;
+			opp-microvolt-speed5 = <800000>;
+			opp-microvolt-speed6 = <800000>;
+			opp-microvolt-speed7 = <800000>;
+			opp-microvolt-speed8 = <800000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1612000000 {
+			opp-hz = /bits/ 64 <1612000000>;
+			opp-supported-hw = <0x1fe>;
+			opp-microvolt-speed1 = <950000>;
+			opp-microvolt-speed2 = <850000>;
+			opp-microvolt-speed3 = <900000>;
+			opp-microvolt-speed4 = <840000>;
+			opp-microvolt-speed5 = <820000>;
+			opp-microvolt-speed6 = <850000>;
+			opp-microvolt-speed7 = <820000>;
+			opp-microvolt-speed8 = <820000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1716000000 {
+			opp-hz = /bits/ 64 <1716000000>;
+			opp-supported-hw = <0x1b6>;
+			opp-microvolt-speed1 = <1000000>;
+			opp-microvolt-speed2 = <900000>;
+			opp-microvolt-speed4 = <870000>;
+			opp-microvolt-speed5 = <850000>;
+			opp-microvolt-speed7 = <850000>;
+			opp-microvolt-speed8 = <840000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1794000000 {
+			opp-hz = /bits/ 64 <1794000000>;
+			opp-supported-hw = <0x1b6>;
+			opp-microvolt-speed1 = <1050000>;
+			opp-microvolt-speed2 = <950000>;
+			opp-microvolt-speed4 = <920000>;
+			opp-microvolt-speed5 = <900000>;
+			opp-microvolt-speed7 = <900000>;
+			opp-microvolt-speed8 = <870000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1898000000 {
+			opp-hz = /bits/ 64 <1898000000>;
+			opp-supported-hw = <0x1b4>;
+			opp-microvolt-speed2 = <1000000>;
+			opp-microvolt-speed4 = <970000>;
+			opp-microvolt-speed5 = <940000>;
+			opp-microvolt-speed7 = <940000>;
+			opp-microvolt-speed8 = <900000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-1950000000 {
+			opp-hz = /bits/ 64 <1950000000>;
+			opp-supported-hw = <0x1b0>;
+			opp-microvolt-speed4 = <1000000>;
+			opp-microvolt-speed5 = <970000>;
+			opp-microvolt-speed7 = <970000>;
+			opp-microvolt-speed8 = <930000>;
+			clock-latency-ns = <1000000>;
+		};
+
+		opp-2002000000 {
+			opp-hz = /bits/ 64 <2002000000>;
+			opp-supported-hw = <0x1b4>;
+			opp-microvolt-speed2 = <1050000>;
+			opp-microvolt-speed4 = <1050000>;
+			opp-microvolt-speed5 = <1000000>;
+			opp-microvolt-speed7 = <1000000>;
+			opp-microvolt-speed8 = <960000>;
+			clock-latency-ns = <1000000>;
+		};
+	};
+};
+
+&cpu0 {
+	clocks = <&cpupll 0>;
+	cpu-supply = <&reg_cpul>;
+	operating-points-v2 = <&cpu_l_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu1 {
+	clocks = <&cpupll 0>;
+	cpu-supply = <&reg_cpul>;
+	operating-points-v2 = <&cpu_l_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu2 {
+	clocks = <&cpupll 0>;
+	cpu-supply = <&reg_cpul>;
+	operating-points-v2 = <&cpu_l_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu3 {
+	clocks = <&cpupll 0>;
+	cpu-supply = <&reg_cpul>;
+	operating-points-v2 = <&cpu_l_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu4 {
+	clocks = <&cpupll 0>;
+	cpu-supply = <&reg_cpul>;
+	operating-points-v2 = <&cpu_l_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu5 {
+	clocks = <&cpupll 0>;
+	cpu-supply = <&reg_cpul>;
+	operating-points-v2 = <&cpu_l_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu_l_thermal {
+	trips {
+		cpu_l_passive: cpu-l-passive {
+			temperature = <85000>;
+			hysteresis = <3000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu_l_passive>;
+			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};
+
+&cpu6 {
+	clocks = <&cpupll 1>;
+	cpu-supply = <&reg_cpub>;
+	operating-points-v2 = <&cpu_b_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu7 {
+	clocks = <&cpupll 1>;
+	cpu-supply = <&reg_cpub>;
+	operating-points-v2 = <&cpu_b_opp>;
+	#cooling-cells = <2>;
+};
+
+&cpu_b_thermal {
+	trips {
+		cpu_b_passive: cpu-b-passive {
+			temperature = <85000>;
+			hysteresis = <3000>;
+			type = "passive";
+		};
+	};
+
+	cooling-maps {
+		map0 {
+			trip = <&cpu_b_passive>;
+			cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+					 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+		};
+	};
+};

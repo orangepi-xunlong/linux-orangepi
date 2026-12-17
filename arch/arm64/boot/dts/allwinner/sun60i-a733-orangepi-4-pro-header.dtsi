@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+/* Controllers used by the Orange Pi 4 Pro expansion header and radio. */
+
+&pio {
+	uart1_board_pins: uart1-board-pins {
+		pins = "PG6", "PG7", "PG8", "PG9";
+		function = "uart1";
+		allwinner,pinmux = <2>;
+	};
+};
+
+&pio {
+	uart2_board_pins: uart2-board-pins {
+		pins = "PB0", "PB1", "PB2", "PB3";
+		function = "uart2";
+		allwinner,pinmux = <2>;
+	};
+};
+
+&pio {
+	uart6_board_pins: uart6-board-pins {
+		pins = "PI6", "PI7";
+		function = "uart6";
+		allwinner,pinmux = <2>;
+	};
+};
+
+&r_pio {
+	r_uart1_board_pins: r-uart1-board-pins {
+		pins = "PL8", "PL9";
+		function = "r-uart1";
+		allwinner,pinmux = <3>;
+	};
+};
+
+&pio {
+	i2c2_board_pins: i2c2-board-pins {
+		pins = "PE1", "PE2";
+		function = "i2c2";
+		allwinner,pinmux = <2>;
+	};
+};
+
+&pio {
+	i2c3_board_pins: i2c3-board-pins {
+		pins = "PE3", "PE4";
+		function = "i2c3";
+		allwinner,pinmux = <2>;
+	};
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_board_pins>;
+	uart-has-rtscts;
+	status = "okay";
+};
+
+&r_pio {
+	/* PL0–31, then PM0–3. PM2 and PM3 power and wake the AIC8800D80. */
+	gpio-line-names =
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "", "",
+		"", "", "a733-bt-enable", "a733-bt-wake";
+};
+
+&{/soc@0} {
+	pwm0: pwm@2527000 {
+		compatible = "allwinner,sun60i-a733-pwm";
+		reg = <0x02527000 0x400>;
+		clocks = <&ccu CLK_SYS_24M>, <&ccu CLK_BUS_PWM0>;
+		clock-names = "mod", "bus";
+		resets = <&ccu RST_BUS_PWM0>;
+		#pwm-cells = <3>;
+		status = "disabled";
+	};
+
+	r_pwm: pwm@7023000 {
+		compatible = "allwinner,sun60i-a733-pwm";
+		reg = <0x07023000 0x400>;
+		clocks = <&r_ccu CLK_R_PWM>, <&r_ccu CLK_BUS_R_PWM>;
+		clock-names = "mod", "bus";
+		assigned-clocks = <&r_ccu CLK_R_PWM>;
+		assigned-clock-parents = <&hosc>;
+		resets = <&r_ccu RST_BUS_R_PWM>;
+		#pwm-cells = <3>;
+		status = "disabled";
+	};
+};
+
+&pio {
+	pwm0_0_board_pins: pwm0-0-board-pins {
+		pins = "PD0";
+		function = "pwm0_0";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_1_board_pins: pwm0-1-board-pins {
+		pins = "PK20";
+		function = "pwm0_1";
+		allwinner,pinmux = <5>;
+	};
+};
+
+&pio {
+	pwm0_2_board_pins: pwm0-2-board-pins {
+		pins = "PD2";
+		function = "pwm0_2";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_3_board_pins: pwm0-3-board-pins {
+		pins = "PD3";
+		function = "pwm0_3";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_4_board_pins: pwm0-4-board-pins {
+		pins = "PD4";
+		function = "pwm0_4";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_5_board_pins: pwm0-5-board-pins {
+		pins = "PD5";
+		function = "pwm0_5";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_6_board_pins: pwm0-6-board-pins {
+		pins = "PD6";
+		function = "pwm0_6";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_7_board_pins: pwm0-7-board-pins {
+		pins = "PD7";
+		function = "pwm0_7";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_8_board_pins: pwm0-8-board-pins {
+		pins = "PD8";
+		function = "pwm0_8";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&pio {
+	pwm0_9_board_pins: pwm0-9-board-pins {
+		pins = "PD9";
+		function = "pwm0_9";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&r_pio {
+	r_pwm_2_board_pins: r-pwm-2-board-pins {
+		pins = "PL4";
+		function = "r-pwm-2";
+		allwinner,pinmux = <6>;
+	};
+};

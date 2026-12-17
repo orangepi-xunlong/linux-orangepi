@@ -5,6 +5,8 @@
 #include <dt-bindings/clock/sun6i-rtc.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/phy/phy.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/clock/sun8i-tcon-top.h>
 #include <dt-bindings/power/allwinner,sun60i-a733-pck-600.h>
 #include <dt-bindings/reset/allwinner,sun60i-a733-ccu.h>
 #include <dt-bindings/reset/allwinner,sun60i-a733-r-ccu.h>
@@ -59,6 +61,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x0>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <430>;
 		};
 
 		cpu1: cpu@100 {
@@ -66,6 +69,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x100>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <430>;
 		};
 
 		cpu2: cpu@200 {
@@ -73,6 +77,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x200>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <430>;
 		};
 
 		cpu3: cpu@300 {
@@ -80,6 +85,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x300>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <430>;
 		};
 
 		cpu4: cpu@400 {
@@ -87,6 +93,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x400>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <430>;
 		};
 
 		cpu5: cpu@500 {
@@ -94,6 +101,7 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x500>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <430>;
 		};
 
 		cpu6: cpu@600 {
@@ -101,6 +109,7 @@
 			compatible = "arm,cortex-a76";
 			reg = <0x600>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <625>;
 		};
 
 		cpu7: cpu@700 {
@@ -108,7 +117,14 @@
 			compatible = "arm,cortex-a76";
 			reg = <0x700>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <625>;
 		};
+	};
+
+	de: display-engine {
+		compatible = "allwinner,sun60i-a733-display-engine";
+		allwinner,pipelines = <&mixer0>;
+		status = "disabled";
 	};
 
 	hosc: clock-hosc {
@@ -131,6 +147,78 @@
 		method = "smc";
 	};
 
+	thermal-zones {
+		cpu_l_thermal: cpu-l-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <250>;
+			thermal-sensors = <&ths 3>;
+
+			trips {
+				cpu_l_crit: cpu-l-crit {
+					temperature = <110000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
+
+		cpu_b_thermal: cpu-b-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <250>;
+			thermal-sensors = <&ths 0>;
+
+			trips {
+				cpu_b_crit: cpu-b-crit {
+					temperature = <110000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
+
+		gpu_thermal: gpu-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&ths 4>;
+
+			trips {
+				gpu_crit: gpu-crit {
+					temperature = <110000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
+
+		npu_thermal: npu-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&ths 2>;
+
+			trips {
+				npu_crit: npu-crit {
+					temperature = <110000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
+
+		ddr_thermal: ddr-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&ths 1>;
+
+			trips {
+				ddr_crit: ddr-crit {
+					temperature = <110000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
+	};
+
 	timer {
 		compatible = "arm,armv8-timer";
 		interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL_HIGH 0>,
@@ -146,6 +234,52 @@
 		#address-cells = <1>;
 		#size-cells = <1>;
 		ranges = <0x0 0x0 0x0 0x40000000>;
+
+		gpu: gpu@1800000 {
+			compatible = "allwinner,sun60i-a733-gpu", "img,img-bxm-4-64",
+				     "img,img-rogue";
+			reg = <0x01800000 0x90000>;
+			interrupts = <GIC_SPI 63 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_GPU0>, <&ccu CLK_MBUS_GPU0>,
+				 <&ccu CLK_BUS_GPU0>;
+			clock-names = "core", "mem", "sys";
+			assigned-clocks = <&ccu CLK_GPU0>;
+			assigned-clock-parents = <&ccu CLK_PLL_PERIPH0_200M>;
+			assigned-clock-rates = <200000000>;
+			resets = <&ccu RST_BUS_GPU0>;
+			power-domains = <&pck600 PD_GPU_TOP>;
+			status = "disabled";
+		};
+
+		video_codec: video-codec@1c0e000 {
+			compatible = "allwinner,sun60i-a733-video-engine";
+			reg = <0x01c0e000 0x2000>;
+			interrupts = <GIC_SPI 49 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_VE_DEC0>, <&ccu CLK_VE_DEC0>,
+				 <&ccu CLK_MBUS_VE_DEC0>;
+			clock-names = "ahb", "mod", "ram";
+			resets = <&ccu RST_BUS_VE_DEC0>;
+			power-domains = <&pck600 PD_VE_DEC>;
+			iommus = <&iommu1 0>, <&iommu1 1>;
+			allwinner,sram-control = <&sysctrl>;
+		};
+
+		video_encoder: video-encoder@1c10000 {
+			compatible = "allwinner,sun60i-a733-video-encoder";
+			reg = <0x01c10000 0x1000>;
+			interrupts = <GIC_SPI 48 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_VE_ENC0>, <&ccu CLK_VE_ENC0>,
+				 <&ccu CLK_MBUS_VE_ENC0>,
+				 <&ccu CLK_MBUS_VE_ENC0_GATE>,
+				 <&ccu CLK_AHB_VE_ENC>;
+			clock-names = "ahb", "mod", "ram", "mbus", "bridge";
+			assigned-clocks = <&ccu CLK_VE_ENC0>;
+			assigned-clock-parents = <&ccu CLK_PLL_VE0>;
+			assigned-clock-rates = <624000000>;
+			resets = <&ccu RST_BUS_VE_ENC0>;
+			power-domains = <&pck600 PD_VE_ENC>;
+			status = "disabled";
+		};
 
 		pio: pinctrl@2000000 {
 			compatible = "allwinner,sun60i-a733-pinctrl";
@@ -167,54 +301,84 @@
 			interrupt-controller;
 			#interrupt-cells = <3>;
 
-			/omit-if-no-ref/
-			i2c0_pg_pins: i2c0-pg-pins {
-				pins = "PG8", "PG9";
+			i2c0_pb2_pins: i2c0-pb2-pins {
+				pins = "PB2", "PB3";
 				function = "i2c0";
-				allwinner,pinmux = <6>;
+				allwinner,pinmux = <8>;
 			};
 
-			mmc0_pins: mmc0-pins {
-				pins = "PF0", "PF1", "PF2", "PF3", "PF4", "PF5";
-				function = "mmc0";
-				drive-strength = <30>;
-				bias-pull-up;
-				allwinner,pinmux = <2>;
+			i2c1_pb4_pins: i2c1-pb4-pins {
+				pins = "PB4", "PB5";
+				function = "i2c1";
+				allwinner,pinmux = <8>;
 			};
 
-			mmc1_pins: mmc1-pins {
-				pins = "PG0", "PG1", "PG2", "PG3", "PG4", "PG5";
-				function = "mmc1";
-				drive-strength = <30>;
-				bias-pull-up;
-				allwinner,pinmux = <2>;
+			spi0_pins: spi0-pins {
+				pins = "PC2", "PC3", "PC4", "PC12";
+				function = "spi0";
+				allwinner,pinmux = <5>;
+				drive-strength = <20>;
 			};
 
-			mmc2_pins: mmc2-pins {
-				pins = "PC0", "PC1", "PC5", "PC6", "PC8", "PC9",
-				       "PC10", "PC11", "PC13", "PC14", "PC15", "PC16";
-				function = "mmc2";
-				drive-strength = <30>;
-				bias-pull-up;
+			spi3_pe1_pins: spi3-pe1-pins {
+				pins = "PE1", "PE2", "PE3", "PE4";
+				function = "spi3";
+				allwinner,pinmux = <5>;
+			};
+
+			spi3_pe12_pin: spi3-pe12-pin {
+				pins = "PE12";
+				function = "spi3";
 				allwinner,pinmux = <3>;
 			};
 
-			/omit-if-no-ref/
-			gmac0_rgmii_pins: gmac0-rgmii-pins {
-				pins = "PH0", "PH1", "PH2", "PH3",
-				       "PH4", "PH5", "PH6", "PH7",
-				       "PH8", "PH9", "PH10", "PH11",
+			gmac0_rgmii_pins: rgmii0-pins {
+				pins = "PH0", "PH1", "PH2", "PH3", "PH4", "PH5",
+				       "PH6", "PH7", "PH8", "PH9", "PH10", "PH11",
 				       "PH12", "PH13", "PH14", "PH15";
-				function = "gmac0";
+				function = "rgmii0";
 				allwinner,pinmux = <5>;
 				drive-strength = <20>;
 				bias-disable;
 			};
 
-			uart0_pb_pins: uart0-pb-pins {
-				pins = "PB9", "PB10";
+			uart0_pb_pins: uart0-pb0-pins {
+				pins = "PB0", "PB1";
 				function = "uart0";
+				allwinner,pinmux = <3>;
+			};
+
+			mmc0_pins: mmc0-pins {
+				pins = "PF0", "PF1", "PF3", "PF4", "PF5";
+				function = "mmc0";
 				allwinner,pinmux = <2>;
+				drive-strength = <10>;
+				bias-pull-up;
+			};
+
+			mmc0_clk_pin: mmc0-clk-pin {
+				pins = "PF2";
+				function = "mmc0";
+				allwinner,pinmux = <2>;
+				drive-strength = <30>;
+				bias-pull-up;
+			};
+
+			mmc1_pins: mmc1-pins {
+				pins = "PG0", "PG1", "PG2", "PG3", "PG4", "PG5";
+				function = "mmc1";
+				allwinner,pinmux = <2>;
+				drive-strength = <20>;
+				bias-pull-up;
+			};
+
+			mmc2_pins: mmc2-pins {
+				pins = "PC1", "PC5", "PC6", "PC8", "PC9", "PC10",
+				       "PC11", "PC13", "PC14", "PC15", "PC16";
+				function = "mmc2";
+				allwinner,pinmux = <3>;
+				drive-strength = <20>;
+				bias-pull-up;
 			};
 		};
 
@@ -323,12 +487,13 @@
 
 		i2c0: i2c@2510000 {
 			compatible = "allwinner,sun60i-a733-i2c",
-				     "allwinner,sun8i-v536-i2c",
-				     "allwinner,sun6i-a31-i2c";
+				     "allwinner,sun8i-v536-i2c", "allwinner,sun6i-a31-i2c";
 			reg = <0x02510000 0x400>;
 			interrupts = <GIC_SPI 11 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&ccu CLK_BUS_I2C0>;
 			resets = <&ccu RST_BUS_I2C0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c0_pb2_pins>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -336,12 +501,13 @@
 
 		i2c1: i2c@2511000 {
 			compatible = "allwinner,sun60i-a733-i2c",
-				     "allwinner,sun8i-v536-i2c",
-				     "allwinner,sun6i-a31-i2c";
+				     "allwinner,sun8i-v536-i2c", "allwinner,sun6i-a31-i2c";
 			reg = <0x02511000 0x400>;
 			interrupts = <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&ccu CLK_BUS_I2C1>;
 			resets = <&ccu RST_BUS_I2C1>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c1_pb4_pins>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -490,6 +656,103 @@
 			status = "disabled";
 		};
 
+		i2s3: i2s@2535000 {
+			compatible = "allwinner,sun60i-a733-i2s",
+				     "allwinner,sun50i-r329-i2s";
+			reg = <0x02535000 0xa0>;
+			clocks = <&ccu CLK_BUS_I2SPCM3>, <&ccu CLK_I2SPCM3>;
+			clock-names = "apb", "mod";
+			resets = <&ccu RST_BUS_I2SPCM3>;
+			dmas = <&dma 6>, <&dma 6>;
+			dma-names = "rx", "tx";
+			#sound-dai-cells = <0>;
+			status = "disabled";
+		};
+
+		i2s4: i2s@2536000 {
+			compatible = "allwinner,sun60i-a733-i2s",
+				     "allwinner,sun50i-r329-i2s";
+			reg = <0x02536000 0xa0>;
+			clocks = <&ccu CLK_BUS_I2SPCM4>, <&ccu CLK_I2SPCM4>;
+			clock-names = "apb", "mod";
+			resets = <&ccu RST_BUS_I2SPCM4>;
+			dmas = <&dma 7>, <&dma 7>;
+			dma-names = "rx", "tx";
+			#sound-dai-cells = <0>;
+			status = "disabled";
+		};
+
+		ths: thermal-sensor@2522000 {
+			compatible = "allwinner,sun60i-a733-ths";
+			reg = <0x02522000 0x500>;
+			clocks = <&ccu CLK_BUS_THS0>, <&ccu CLK_GPADC0_24M>;
+			clock-names = "bus", "gpadc";
+			resets = <&ccu RST_BUS_THS0>;
+			nvmem-cells = <&ths_calibration>;
+			nvmem-cell-names = "calibration";
+			#thermal-sensor-cells = <1>;
+		};
+
+		spi0: spi@2540000 {
+			compatible = "allwinner,sun60i-a733-spi", "allwinner,sun55i-a523-spi";
+			reg = <0x02540000 0x1000>;
+			interrupts = <GIC_SPI 24 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_SPI0>, <&ccu CLK_SPI0>;
+			clock-names = "ahb", "mod";
+			resets = <&ccu RST_BUS_SPI0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi0_pins>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi3: spi@2543000 {
+			compatible = "allwinner,sun60i-a733-spi", "allwinner,sun55i-a523-spi";
+			reg = <0x02543000 0x1000>;
+			interrupts = <GIC_SPI 27 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_SPI3>, <&ccu CLK_SPI3>;
+			clock-names = "ahb", "mod";
+			resets = <&ccu RST_BUS_SPI3>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi3_pe1_pins>, <&spi3_pe12_pin>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		sysctrl: syscon@3000000 {
+			compatible = "allwinner,sun60i-a733-system-control";
+			reg = <0x03000000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+
+			vip_sram: sram-section@0 {
+				compatible = "allwinner,sun60i-a733-sram-npu";
+				reg = <0x0 0x80000>;
+			};
+		};
+
+		sid: efuse@3006000 {
+			compatible = "allwinner,sun60i-a733-sid";
+			reg = <0x03006000 0x1000>;
+
+			nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				cpu_speed_grade: speed-grade@4c {
+					reg = <0x4c 0x4>;
+				};
+
+				ths_calibration: thermal-sensor-calibration@44 {
+					reg = <0x44 0x9>;
+				};
+			};
+		};
+
 		gic: interrupt-controller@3400000 {
 			compatible = "arm,gic-v3";
 			reg = <0x03400000 0x10000>, <0x03460000 0x100000>;
@@ -521,6 +784,55 @@
 			};
 		};
 
+		dma: dma-controller@4601000 {
+			compatible = "allwinner,sun60i-a733-dma";
+			reg = <0x04601000 0x2000>;
+			interrupts = <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_DMA0>, <&ccu CLK_MBUS_DMA0>;
+			clock-names = "bus", "mbus";
+			resets = <&ccu RST_BUS_DMA0>;
+			dma-channels = <16>;
+			dma-requests = <64>;
+			#dma-cells = <1>;
+		};
+
+		iommu1: iommu@3910000 {
+			compatible = "allwinner,sun60i-a733-iommu1";
+			reg = <0x03910000 0x10000>;
+			interrupts = <GIC_SPI 171 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_AHB_IOMMU0_SYS>, <&ccu CLK_APB_IOMMU0_SYS>,
+				 <&ccu CLK_MBUS_IOMMU0_SYS>,
+				 <&ccu CLK_AHB_IOMMU1_SYS>, <&ccu CLK_APB_IOMMU1_SYS>,
+				 <&ccu CLK_MBUS_IOMMU1_SYS>, <&ccu CLK_MBUS_IOMMU1>,
+				 <&ccu CLK_AHB_VE_DEC>, <&ccu CLK_BUS_VE_DEC0>,
+				 <&ccu CLK_MBUS_VE_DEC0_GATE>, <&ccu CLK_MBUS_VE_DEC0>,
+				 <&ccu CLK_AHB_DE>, <&ccu CLK_MBUS_DESYS>, <&ccu CLK_BUS_DE0>,
+				 <&ccu CLK_DE0>;
+			resets = <&ccu RST_BUS_IOMMU0_SYS>, <&ccu RST_BUS_IOMMU1_SYS>,
+				 <&ccu RST_BUS_DE0>, <&ccu RST_BUS_DE_SYS>;
+			power-domains = <&pck600 PD_VE_DEC>, <&pck600 PD_DE_SYS>;
+			power-domain-names = "ve", "de";
+			#iommu-cells = <1>;
+		};
+
+		npu: npu@3600000 {
+			compatible = "vivante,gc";
+			reg = <0x03600000 0x1000>;
+			interrupts = <GIC_SPI 65 IRQ_TYPE_LEVEL_HIGH 0>;
+			allwinner,sram = <&vip_sram 1>;
+			clocks = <&ccu CLK_MBUS_NPU>,
+				 <&ccu CLK_NPU>,
+				 <&ccu CLK_BUS_NPU>;
+			clock-names = "bus", "core", "reg";
+			resets = <&ccu RST_BUS_NPU_CORE>,
+				 <&ccu RST_BUS_NPU_AXI>,
+				 <&ccu RST_BUS_NPU_AHB>,
+				 <&ccu RST_BUS_NPU_SRAM>;
+			power-domains = <&pck600 PD_NPU>;
+			#cooling-cells = <2>;
+			status = "disabled";
+		};
+
 		mmc0: mmc@4020000 {
 			compatible = "allwinner,sun60i-a733-mmc",
 				     "allwinner,sun20i-d1-mmc";
@@ -531,7 +843,7 @@
 			resets = <&ccu RST_BUS_MMC0>;
 			reset-names = "ahb";
 			pinctrl-names = "default";
-			pinctrl-0 = <&mmc0_pins>;
+			pinctrl-0 = <&mmc0_pins>, <&mmc0_clk_pin>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -651,6 +963,178 @@
 			status = "disabled";
 		};
 
+		de35_planes: planes@5100000 {
+			compatible = "allwinner,sun60i-a733-de35-planes";
+			reg = <0x05100000 0x180000>;
+			iommus = <&iommu1 2>;
+		};
+
+		mixer0: mixer@5280000 {
+			compatible = "allwinner,sun60i-a733-de35-mixer-0";
+			reg = <0x05280000 0x20000>, <0x05008000 0x200>;
+			reg-names = "display", "top";
+			clocks = <&ccu CLK_BUS_DE0>,
+				 <&ccu CLK_DE0>,
+				 <&ccu CLK_AHB_DE>,
+				 <&ccu CLK_MBUS_DESYS>;
+			clock-names = "bus", "mod", "ahb", "mbus";
+			resets = <&ccu RST_BUS_DE0>,
+				 <&ccu RST_BUS_DE_SYS>;
+			power-domains = <&pck600 PD_DE_SYS>;
+			iommus = <&iommu1 2>;
+			allwinner,planes = <&de35_planes>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				mixer0_out: port@1 {
+					reg = <1>;
+
+					mixer0_out_tcon_top: endpoint {
+						remote-endpoint = <&tcon_top_mixer0_in_mixer0>;
+					};
+				};
+			};
+		};
+
+		tcon_top1: tcon-top@5510000 {
+			compatible = "allwinner,sun60i-a733-tcon-top";
+			reg = <0x05510000 0x1000>;
+			clocks = <&ccu CLK_BUS_DPSS_TOP1>,
+				 <&ccu CLK_HDMI_TV>,
+				 <&ccu CLK_AHB_VID_COUT1>;
+			clock-names = "bus", "tcon-tv0", "ahb";
+			clock-output-names = "tcon-top-tv0";
+			resets = <&ccu RST_BUS_DPSS_TOP1>,
+				 <&ccu RST_BUS_VIDEO_OUT1>;
+			power-domains = <&pck600 PD_VO1>;
+			#clock-cells = <1>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				tcon_top_mixer0_in: port@0 {
+					reg = <0>;
+
+					tcon_top_mixer0_in_mixer0: endpoint {
+						remote-endpoint = <&mixer0_out_tcon_top>;
+					};
+				};
+
+				tcon_top_mixer0_out: port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					reg = <1>;
+
+					tcon_top_mixer0_out_tcon_tv0: endpoint@2 {
+						reg = <2>;
+						remote-endpoint = <&tcon_tv0_in_tcon_top>;
+					};
+				};
+
+				tcon_top_hdmi_in: port@4 {
+					reg = <4>;
+
+					tcon_top_hdmi_in_tcon_tv0: endpoint {
+						remote-endpoint = <&tcon_tv0_out_hdmi>;
+					};
+				};
+
+				tcon_top_hdmi_out: port@5 {
+					reg = <5>;
+
+					tcon_top_hdmi_out_hdmi: endpoint {
+						remote-endpoint = <&hdmi_in_tcon_top>;
+					};
+				};
+			};
+		};
+
+		hdmi: hdmi@5520000 {
+			compatible = "allwinner,sun60i-a733-dw-hdmi";
+			reg = <0x05520000 0x10000>;
+			reg-io-width = <1>;
+			interrupts = <GIC_SPI 61 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_HDMI_TV>,
+				 <&ccu CLK_HDMI_SFR>,
+				 <&tcon_top1 CLK_TCON_TOP_TV0>,
+				 <&ccu CLK_AHB_VID_COUT1>;
+			clock-names = "iahb", "isfr", "tmds", "ahb";
+			resets = <&ccu RST_BUS_HDMI_MAIN>,
+				 <&ccu RST_BUS_HDMI_SUB>,
+				 <&ccu RST_BUS_HDMI_HDCP>;
+			reset-names = "ctrl", "sub", "hdcp";
+			phys = <&hdmi_phy>;
+			phy-names = "phy";
+			power-domains = <&pck600 PD_VO1>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				hdmi_in: port@0 {
+					reg = <0>;
+
+					hdmi_in_tcon_top: endpoint {
+						remote-endpoint = <&tcon_top_hdmi_out_hdmi>;
+					};
+				};
+
+				hdmi_out: port@1 {
+					reg = <1>;
+				};
+			};
+		};
+
+		hdmi_phy: hdmi-phy@5600000 {
+			compatible = "allwinner,sun60i-a733-hdmi-phy";
+			reg = <0x05600000 0x1000>;
+			clocks = <&hosc>;
+			clock-names = "ref";
+			allwinner,rescal = <&sysctrl>;
+			power-domains = <&pck600 PD_VO1>;
+			#phy-cells = <0>;
+		};
+
+		tcon_tv0: lcd-controller@5730000 {
+			compatible = "allwinner,sun60i-a733-tcon-tv";
+			reg = <0x05730000 0x1000>;
+			interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_TCON_TV0>,
+				 <&tcon_top1 CLK_TCON_TOP_TV0>;
+			clock-names = "ahb", "tcon-ch1";
+			resets = <&ccu RST_BUS_TCON_TV0>;
+			reset-names = "lcd";
+			power-domains = <&pck600 PD_VO1>;
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				tcon_tv0_in: port@0 {
+					reg = <0>;
+
+					tcon_tv0_in_tcon_top: endpoint {
+						remote-endpoint = <&tcon_top_mixer0_out_tcon_tv0>;
+					};
+				};
+
+				tcon_tv0_out: port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					reg = <1>;
+
+					tcon_tv0_out_hdmi: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&tcon_top_hdmi_in_tcon_tv0>;
+					};
+				};
+			};
+		};
+
 		dwc3: usb@6a00000 {
 			compatible = "allwinner,sun60i-a733-dwc3";
 			reg = <0x06a00000 0x100000>;
@@ -751,9 +1235,13 @@
 				 <&ccu CLK_MBUS_GMAC0>,
 				 <&ccu CLK_GMAC_PTP>,
 				 <&ccu CLK_AHB_MSI_LITE0>,
-				 <&ccu CLK_MBUS_MSI_LITE0>;
+				 <&ccu CLK_MBUS_MSI_LITE0>,
+				 <&ccu CLK_GMAC0_PHY>;
 			clock-names = "stmmaceth", "mbus", "ptp_ref",
-				      "ahb-msi-lite0", "mbus-msi-lite0";
+				      "ahb-msi-lite0", "mbus-msi-lite0", "phy";
+			assigned-clocks = <&ccu CLK_GMAC0_PHY>;
+			assigned-clock-rates = <25000000>;
+			snps,fixed-burst;
 			resets = <&ccu RST_BUS_GMAC0_AXI>,
 				 <&ccu RST_BUS_GMAC0>;
 			reset-names = "stmmaceth", "ahb";
@@ -803,16 +1291,21 @@
 			interrupt-controller;
 			#interrupt-cells = <3>;
 
-			r_i2c0_pl_pins: r-i2c0-pl-pins {
+			r_i2c0_pl0_pins: r-i2c0-pl0-pins {
 				pins = "PL0", "PL1";
 				function = "r_i2c0";
 				allwinner,pinmux = <2>;
 			};
 
-			/omit-if-no-ref/
-			r_i2c1_pl_pins: r-i2c1-pl-pins {
-				pins = "PL12", "PL13";
-				function = "r_i2c1";
+			r_i2c2_pl10_pins: r-i2c2-pl10-pins {
+				pins = "PL10", "PL11";
+				function = "r_i2c2";
+				allwinner,pinmux = <3>;
+			};
+
+			r_uart0_pl6_pins: r-uart0-pl6-pins {
+				pins = "PL6", "PL7";
+				function = "r_uart0";
 				allwinner,pinmux = <3>;
 			};
 		};
@@ -820,19 +1313,21 @@
 		pck600: power-controller@7060000 {
 			compatible = "allwinner,sun60i-a733-pck-600";
 			reg = <0x07060000 0xb000>;
-			clocks = <&r_ccu CLK_BUS_R_PPU>;
+			clocks = <&r_ccu CLK_BUS_R_PPU>, <&ccu CLK_PLL_GPU0>;
+			clock-names = "bus", "gpu-core";
 			#power-domain-cells = <1>;
 		};
 
 		r_uart0: serial@7080000 {
-			compatible = "allwinner,sun60i-a733-uart",
-				     "snps,dw-apb-uart";
+			compatible = "snps,dw-apb-uart";
 			reg = <0x07080000 0x400>;
-			interrupts = <GIC_SPI 201 IRQ_TYPE_LEVEL_HIGH 0>;
 			reg-shift = <2>;
 			reg-io-width = <4>;
+			interrupts = <GIC_SPI 201 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&r_ccu CLK_BUS_R_UART0>;
 			resets = <&r_ccu RST_BUS_R_UART0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&r_uart0_pl6_pins>;
 			status = "disabled";
 		};
 
@@ -856,6 +1351,8 @@
 			interrupts = <GIC_SPI 203 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&r_ccu CLK_BUS_R_I2C0>;
 			resets = <&r_ccu RST_BUS_R_I2C0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&r_i2c0_pl0_pins>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -882,6 +1379,8 @@
 			interrupts = <GIC_SPI 205 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&r_ccu CLK_BUS_R_I2C2>;
 			resets = <&r_ccu RST_BUS_R_I2C2>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&r_i2c2_pl10_pins>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -894,6 +1393,13 @@
 			interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&r_ccu CLK_BUS_R_RTC>, <&hosc>, <&r_ccu CLK_R_AHB>;
 			clock-names = "bus", "hosc", "ahb";
+			#clock-cells = <1>;
+		};
+
+		cpupll: clock-controller@8870000 {
+			compatible = "allwinner,sun60i-a733-cpupll";
+			reg = <0x08870000 0x3034>;
+			clocks = <&hosc>;
 			#clock-cells = <1>;
 		};
 	};
@@ -948,3 +1454,5 @@
 		};
 	};
 };
+
+#include "sun60i-a733-csi.dtsi"

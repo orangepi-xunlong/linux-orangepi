@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+#include <dt-bindings/gpio/gpio.h>
+
+&pio {
+	i2c8_pb9_pins: i2c8-pb9-pins {
+		pins = "PB9", "PB10";
+		function = "i2c8";
+		allwinner,pinmux = <8>;
+		drive-strength = <10>;
+		bias-pull-up;
+	};
+
+	csi_mclk1_pe5_pin: csi-mclk1-pe5-pin {
+		pins = "PE5";
+		function = "csi-mclk1";
+		allwinner,pinmux = <2>;
+		drive-strength = <20>;
+	};
+
+	mipi_csi2_pk20_pins: mipi-csi2-pk20-pins {
+		pins = "PK20", "PK21", "PK22", "PK23", "PK24", "PK25";
+		function = "mipi-csi2";
+		allwinner,pinmux = <2>;
+		drive-strength = <10>;
+	};
+
+	i2c9_pe14_pins: i2c9-pe14-pins {
+		pins = "PE14", "PE15";
+		function = "i2c9";
+		allwinner,pinmux = <8>;
+		drive-strength = <10>;
+		bias-pull-up;
+	};
+
+	csi_mclk0_pe0_pin: csi-mclk0-pe0-pin {
+		pins = "PE0";
+		function = "csi-mclk0";
+		allwinner,pinmux = <2>;
+		drive-strength = <20>;
+	};
+
+	mipi_csi2_pk10_pins: mipi-csi2-pk10-pins {
+		pins = "PK10", "PK11", "PK12", "PK13", "PK14", "PK15",
+		       "PK16", "PK17", "PK18", "PK19";
+		function = "mipi-csi2";
+		allwinner,pinmux = <2>;
+		drive-strength = <10>;
+	};
+};
+
+&i2c8 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c8_pb9_pins>;
+
+	sensor@10 {
+		compatible = "sony,imx219";
+		reg = <0x10>;
+		clocks = <&ccu CLK_CSI_MASTER1>;
+		assigned-clocks = <&ccu CLK_CSI_MASTER1>;
+		assigned-clock-parents = <&ccu CLK_SYS_24M>;
+		assigned-clock-rates = <24000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk1_pe5_pin>;
+		/* The module runs when PD8 is high. */
+		reset-gpios = <&pio 3 8 GPIO_ACTIVE_HIGH>;
+
+		port {
+			imx219_out: endpoint {
+				remote-endpoint = <&imx219_csi2_in>;
+				data-lanes = <1 2>;
+				clock-noncontinuous;
+				link-frequencies = /bits/ 64 <456000000>;
+			};
+		};
+	};
+};
+
+&mipi_csi2_2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mipi_csi2_pk20_pins>;
+};
+
+&mipi_csi2_2_in {
+	imx219_csi2_in: endpoint {
+		remote-endpoint = <&imx219_out>;
+		data-lanes = <1 2>;
+		clock-noncontinuous;
+	};
+};
+
+&i2c9 {
+	clock-frequency = <100000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c9_pe14_pins>;
+};
+
+&mipi_csi2_1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mipi_csi2_pk10_pins>;
+};

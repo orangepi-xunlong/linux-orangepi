@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/allwinner,sun60i-a733-ccu.h>
+#include <dt-bindings/gpio/gpio.h>
+
+&i2c9 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	sensor@10 {
+		compatible = "ovti,ov13850";
+		reg = <0x10>;
+		clocks = <&ccu CLK_CSI_MASTER0>;
+		assigned-clocks = <&ccu CLK_CSI_MASTER0>;
+		assigned-clock-parents = <&ccu CLK_SYS_24M>;
+		assigned-clock-rates = <24000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk0_pe0_pin>;
+		reset-gpios = <&pio 4 13 GPIO_ACTIVE_LOW>;
+		powerdown-gpios = <&pio 4 6 GPIO_ACTIVE_LOW>;
+
+		port {
+			ov13850_out: endpoint {
+				remote-endpoint = <&ov13850_csi2_in>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <300000000>;
+			};
+		};
+	};
+};
+
+&csi_dphy1 {
+	status = "okay";
+};
+
+&mipi_csi2_1 {
+	status = "okay";
+};
+
+&mipi_csi2_1_in {
+	ov13850_csi2_in: endpoint {
+		remote-endpoint = <&ov13850_out>;
+		data-lanes = <1 2 3 4>;
+	};
+};
+
+&csi {
+	status = "okay";
+};

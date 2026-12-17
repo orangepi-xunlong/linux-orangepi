@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xunlong,orangepi-4-pro", "allwinner,sun60i-a733";
+};
+
+&r_uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&r_uart1_board_pins>;
+	status = "okay";
+};

@@ -1,378 +1,319 @@
-// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
-/*
- * Copyright (C) 2026 Alastair D'Silva <alastair@d-silva.org>
- */
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/* Orange Pi 4 Pro, wiring checked against OPI 4 PRO V1_3_2.pdf. */
 
 /dts-v1/;
 
 #include "sun60i-a733.dtsi"
-
-#include <dt-bindings/gpio/gpio.h>
-#include <dt-bindings/interrupt-controller/irq.h>
-#include <dt-bindings/leds/common.h>
+#include "sun60i-a733-orangepi-4-pro-header.dtsi"
+#include "sun60i-a733-orangepi-4-pro-camera.dtsi"
+#include "sun60i-a733-orangepi-4-pro-opp.dtsi"
 
 / {
-	model = "Xunlong OrangePi 4 Pro";
+	model = "Orange Pi 4 Pro";
 	compatible = "xunlong,orangepi-4-pro", "allwinner,sun60i-a733";
 
 	aliases {
+		ethernet0 = &gmac0;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
+		i2c10 = &r_i2c0;
+		i2c12 = &r_i2c2;
 		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
+		serial6 = &uart6;
+		serial7 = &r_uart0;
+		serial8 = &r_uart1;
+		spi0 = &spi0;
+		spi3 = &spi3;
+		mmc0 = &mmc0;
+		mmc1 = &mmc1;
+		mmc2 = &mmc2;
+		rtc0 = &ext_rtc;
+		rtc1 = &rtc;
 	};
 
 	chosen {
 		stdout-path = "serial0:115200n8";
 	};
 
-	osc32k: clock-osc32k {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <32768>;
-	};
-
 	leds {
 		compatible = "gpio-leds";
 
-		status-led {
-			function = LED_FUNCTION_STATUS;
-			color = <LED_COLOR_ID_GREEN>;
+		led-status {
+			label = "status_led";
 			gpios = <&pio 1 6 GPIO_ACTIVE_HIGH>; /* PB6 */
 			linux,default-trigger = "heartbeat";
 		};
 	};
 
-	reg_vcc5v: regulator-5v {
+	wifi_pwrseq: wifi-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		/* WL_REG_ON, asserted reset means driving this pin low. */
+		reset-gpios = <&r_pio 1 1 GPIO_ACTIVE_LOW>; /* PM1 */
+		clocks = <&ext_rtc>;
+		clock-names = "ext_clock";
+		post-power-on-delay-ms = <200>;
+	};
+
+	/* Y2 footprint; leave RTC source selection as configured by firmware. */
+	osc32k: oscillator-32k {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "ext-osc32k";
+	};
+
+	/* Vendor bootm replaces this seed with the detected DRAM banks. */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x20000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		bl31@48000000 {
+			reg = <0x0 0x48000000 0x0 0x1000000>;
+			no-map;
+		};
+	};
+
+	/*
+	 * VCC-CARD and VCC-IO are on SWOUT2 (3.3 V). Firmware enables this rail.
+	 * Keep this rail and its PIO voltage modes as set by firmware.
+	 */
+	reg_vcc3v3: regulator-vcc3v3 {
 		compatible = "regulator-fixed";
-		regulator-name = "vcc-5v";
+		regulator-name = "vcc3v3-firmware";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	/* Fixed voltage reference only; does not program any PMIC rail. */
+	reg_vcc1v8: regulator-vcc1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc1v8-firmware";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	/* U90 EN via R90830: PL3 high enables the M.2 3.3 V buck. */
+	reg_pcie3v3: regulator-pcie3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3-pcie";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&r_pio 0 3 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <100000>;
+	};
+
+	reg_usb0_vbus: regulator-usb0-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb0-vbus";
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
+		/* PB7 -> Q37 -> U24 EN: low enables the stacked USB socket. */
+		gpio = <&pio 1 7 GPIO_ACTIVE_LOW>;
+		startup-delay-us = <10000>;
 	};
 
 	reg_usb1_vbus: regulator-usb1-vbus {
 		compatible = "regulator-fixed";
-		regulator-name = "usb1-vbus";
+		regulator-name = "usb1-hub-vbus";
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
-		vin-supply = <&reg_vcc5v>;
-		gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>; /* PB8 */
-		enable-active-high;
+		/* U4012 is pulled on; USB20_EN series resistor R90990 is NC. */
+		regulator-always-on;
 	};
 };
 
-&cpu0 {
-	cpu-supply = <&reg_dcdc5>;
-};
-
-&cpu1 {
-	cpu-supply = <&reg_dcdc5>;
-};
-
-&cpu2 {
-	cpu-supply = <&reg_dcdc5>;
-};
-
-&cpu3 {
-	cpu-supply = <&reg_dcdc5>;
-};
-
-&cpu4 {
-	cpu-supply = <&reg_dcdc5>;
-};
-
-&cpu5 {
-	cpu-supply = <&reg_dcdc5>;
-};
-
-&cpu6 {
-	cpu-supply = <&reg_dcdc3>;
-};
-
-&cpu7 {
-	cpu-supply = <&reg_dcdc3>;
-};
-
-&ehci1 {
-	status = "okay";
-};
-
 &hosc {
+	/* Y1 is 26 MHz; CK-SEL1/CK-SEL0 straps select 1/0. */
 	clock-frequency = <26000000>;
 };
 
-&mmc0 {
-	bus-width = <4>;
-	cap-mmc-highspeed;
-	cap-sd-highspeed;
-	cd-gpios = <&pio 5 6 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>; /* PF6 */
-	disable-wp;
-	vmmc-supply = <&reg_swout2>;
+&i2c0 {
+	/* 40-pin header pins 3/5: PB3 SDA / PB2 SCL. */
+	clock-frequency = <100000>;
 	status = "okay";
 };
 
-&ohci1 {
+&i2c1 {
+	/* 40-pin header pins 27/28: PB5 SDA / PB4 SCL. */
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&r_uart0 {
+	/* 40-pin header pins 8/10: PL6 TX / PL7 RX (UART7). */
+	status = "okay";
+};
+
+&spi0 {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		spi-rx-bus-width = <1>;
+		spi-tx-bus-width = <1>;
+	};
+};
+
+&spi3 {
+	/* 40-pin header: MOSI 19, MISO 21, CLK 23, CS0 24, CS1 26. */
+	/* Child devices must describe the peripheral actually connected. */
+	num-cs = <2>;
 	status = "okay";
 };
 
 &pio {
-	vcc-pb-supply = <&reg_swout2>;	/* via VCC-IO */
-	vcc-pc-supply = <&reg_cldo5>;
-	vcc-pd-supply = <&reg_swout1>;
-	vcc-pe-supply = <&reg_bldo1>;
-	vcc-pf-supply = <&reg_swout2>;	/* via VCC-IO */
-	vcc-pg-supply = <&reg_dcdc1>;
-	vcc-ph-supply = <&reg_swout2>;	/* via VCC-IO */
-	vcc-pj-supply = <&reg_swout1>;
-	vcc-pk-supply = <&reg_bldo1>;
+	vcc-pb-supply = <&reg_vcc3v3>;
+	vcc-pc-supply = <&reg_vcc1v8>;
+	vcc-pd-supply = <&reg_vcc3v3_sys>;
+	vcc-pe-supply = <&reg_vcc1v8>;
+	vcc-pf-supply = <&reg_vcc3v3>;
+	vcc-pg-supply = <&reg_bldo5>;
+	vcc-ph-supply = <&reg_vcc1v8>;
+
+	/* PF switches between SWOUT2 and CLDO5 independently of card VDD. */
+	reg_pf_io: regulator-pf {
+		regulator-name = "vcc-pf-sd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	rtc_irq_pin: rtc-irq-pin {
+		pins = "PD9";
+		function = "gpio_in";
+		allwinner,pinmux = <0>;
+	};
+
+
+};
+
+&r_pio {
+	vcc-pl-supply = <&reg_vcc3v3>;
+	vcc-pm-supply = <&reg_cldo1>;
 };
 
 &r_i2c0 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&r_i2c0_pl_pins>;
-	clock-frequency = <400000>;
+	clock-frequency = <100000>;
 	status = "okay";
 
-	axp318w: pmic@36 {
-		compatible = "x-powers,axp318w";
+	pmic@36 {
+		compatible = "x-powers,axp8191";
 		reg = <0x36>;
-		interrupts-extended = <&nmi_intc 0 IRQ_TYPE_LEVEL_LOW>;
-		interrupt-controller;
-		#interrupt-cells = <1>;
-		aldo156in-supply = <&reg_vcc5v>;
-		aldo234in-supply = <&reg_aldo1>;
-		bldoin-supply = <&reg_swout2>;
-		cldoin-supply = <&reg_vcc5v>;
-		dldoin-supply = <&reg_vcc5v>;
-		eldoin-supply = <&reg_dcdc9>;
-		ips-supply = <&reg_vcc5v>;
-		vin19-supply = <&reg_vcc5v>;
-		vin23-supply = <&reg_vcc5v>;
-		vin45-supply = <&reg_vcc5v>;
-		vin678-supply = <&reg_vcc5v>;
+		system-power-controller;
 
 		regulators {
-			reg_aldo1: aldo1 {
-				regulator-name = "vcc-pl-pm-usb";
-				regulator-min-microvolt = <3300000>;
-				regulator-max-microvolt = <3300000>;
-				regulator-always-on;
-			};
-
-			aldo2 { };
-			aldo3 { };
-			aldo4 { };
-			aldo5 { };
-			aldo6 { };
-
-			reg_bldo1: bldo1 {
-				regulator-name = "vcc-pe-pk-mcsi";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			bldo2 {
-				regulator-name = "vcc-lvds-lcd";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			bldo3 {
-				regulator-name = "vdd08-ufs";
-				regulator-min-microvolt = <1200000>;
-				regulator-max-microvolt = <1200000>;
-			};
-
-			bldo4 {
-				regulator-name = "vdd08-hdmi";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			bldo5 {
-				regulator-name = "vcc18-audio";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			cldo1 {
-				regulator-name = "vdd18-lpddr";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-				regulator-always-on;
-			};
-
-			cldo2 {
-				regulator-name = "vcc18-hdmi";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			cldo3 {
-				regulator-name = "vcc-pll-dram-avcc";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-				regulator-always-on;
-			};
-
-			cldo4 {
-				regulator-name = "vcc-sensor";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			reg_cldo5: cldo5 {
-				regulator-name = "vcc-pc-combo";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
 			reg_dcdc1: dcdc1 {
-				regulator-name = "vcc-pg-wifi";
-				regulator-min-microvolt = <3300000>;
-				regulator-max-microvolt = <3300000>;
-				regulator-always-on;
-			};
-
-			dcdc2 {
-				regulator-name = "vdd-sys";
-				regulator-min-microvolt = <800000>;
-				regulator-max-microvolt = <800000>;
-				regulator-always-on;
-			};
-
-			reg_dcdc3: dcdc3 {
-				regulator-name = "vdd-cpub";
-				regulator-min-microvolt = <800000>;
-				regulator-max-microvolt = <1000000>;
-				regulator-always-on;
-			};
-
-			dcdc4 {
-				regulator-name = "vdd-gpu";
-				regulator-min-microvolt = <800000>;
-				regulator-max-microvolt = <960000>;
-			};
-
-			reg_dcdc5: dcdc5 {
-				regulator-name = "vdd-cpul";
-				regulator-min-microvolt = <800000>;
-				regulator-max-microvolt = <1000000>;
-				regulator-always-on;
-			};
-
-			dcdc6 {
-				regulator-name = "vcc-draml-vddq";
-				regulator-min-microvolt = <500000>;
-				regulator-max-microvolt = <600000>;
-				regulator-always-on;
-			};
-
-			dcdc7 {
-				regulator-name = "vcc-dram";
-				regulator-min-microvolt = <1050000>;
-				regulator-max-microvolt = <1120000>;
-				regulator-always-on;
-			};
-
-			dcdc8 {
-				regulator-name = "vdd-dram";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-				regulator-always-on;
-			};
-
-			reg_dcdc9: dcdc9 {
-				regulator-name = "eldo-input";
-				regulator-min-microvolt = <1240000>;
-				regulator-max-microvolt = <1260000>;
-				regulator-always-on;
-			};
-
-			dldo1 {
-				regulator-name = "vcc-efuse";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-			};
-
-			dldo2 {
-				regulator-name = "vcc-ctp";
-				regulator-min-microvolt = <3300000>;
-				regulator-max-microvolt = <3300000>;
-			};
-
-			dldo3 { };
-			dldo4 { };
-			dldo5 { };
-
-			dldo6 {
-				regulator-name = "vcc-ufs";
-				regulator-min-microvolt = <2500000>;
-				regulator-max-microvolt = <2500000>;
-			};
-
-			eldo1 {
-				regulator-name = "vcc09-vdd2l";
-				regulator-min-microvolt = <870000>;
-				regulator-max-microvolt = <1120000>;
-				regulator-always-on;
-			};
-
-			eldo2 {
-				regulator-name = "vdd-ve";
-				regulator-min-microvolt = <800000>;
-				regulator-max-microvolt = <800000>;
-			};
-
-			eldo3 { };
-			eldo4 { };
-			eldo5 { };
-
-			eldo6 {
-				regulator-name = "vdd-cpus-usb";
-				regulator-min-microvolt = <800000>;
-				regulator-max-microvolt = <800000>;
-				regulator-always-on;
-			};
-
-			rtc-ldo {
-				regulator-name = "vcc-rtc";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
-				regulator-always-on;
-			};
-
-			reg_swout1: swout1 {
-				regulator-name = "vcc-3v3-phy-pd-pj";
-			};
-
-			reg_swout2: swout2 {
 				regulator-name = "vcc-3v3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-always-on;
+			};
+
+			reg_cpub: dcdc3 {
+				regulator-name = "vdd-cpu-b";
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1050000>;
+				regulator-ramp-delay = <250>;
+				regulator-always-on;
+			};
+
+			reg_gpu: dcdc4 {
+				regulator-name = "vdd-gpu";
+				regulator-min-microvolt = <960000>;
+				regulator-max-microvolt = <960000>;
+				regulator-enable-ramp-delay = <1000>;
+				regulator-always-on;
+			};
+
+			reg_cpul: dcdc5 {
+				regulator-name = "vdd-cpu-l";
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-ramp-delay = <250>;
+				regulator-always-on;
+			};
+
+			/* Shared by the HDMI controller and the NPU. */
+			reg_npu_hdmi: dcdc2 {
+				regulator-name = "vdd-npu-hdmi";
+				regulator-min-microvolt = <840000>;
+				regulator-max-microvolt = <840000>;
+				regulator-enable-ramp-delay = <1000>;
+				regulator-always-on;
+			};
+
+			reg_hdmi_io: bldo2 {
+				regulator-name = "vcc-1v8-hdmi";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <1000>;
+				regulator-always-on;
+			};
+
+			reg_audio: bldo4 {
+				regulator-name = "vcc-1v8-audio";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <1000>;
+				regulator-always-on;
+			};
+
+			reg_bldo5: bldo5 {
+				regulator-name = "vcc-1v8-pg";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <1000>;
+				regulator-always-on;
+			};
+
+			reg_cldo1: cldo1 {
+				regulator-name = "vcc-1v8-pm";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <1000>;
+				regulator-always-on;
+			};
+
+			reg_vcc3v3_sys: dc1sw1 {
+				regulator-name = "vcc-3v3-sys";
+				swin-supply = <&reg_dcdc1>;
+				regulator-always-on;
 			};
 		};
 	};
 };
 
 &r_i2c2 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&r_i2c2_pl_pins>;
+	clock-frequency = <100000>;
 	status = "okay";
 
-	rtc@51 {
+	ext_rtc: rtc@51 {
 		compatible = "haoyu,hym8563";
 		reg = <0x51>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&rtc_irq_pin>;
+		interrupt-parent = <&pio>;
+		interrupts = <3 9 IRQ_TYPE_LEVEL_LOW>; /* PD9, RTC-INT */
+		wakeup-source;
 		#clock-cells = <0>;
-	};
-};
-
-&r_pio {
-	/*
-	 * Specifying the supply would create a circular dependency.
-	 *	vcc-pl-supply = <&reg_aldo1>;
-	 */
-	vcc-pm-supply = <&reg_aldo1>;
-
-	r_i2c2_pl_pins: r-i2c2-pl-pins {
-		pins = "PL10", "PL11";
-		function = "r_i2c2";
-		allwinner,pinmux = <3>;
+		clock-output-names = "wifi-32k";
 	};
 };
 
@@ -384,11 +325,229 @@
 
 &uart0 {
 	pinctrl-names = "default";
+	/* PB0/PB1 mux 3 is UART0, as configured by the vendor bootloader. */
 	pinctrl-0 = <&uart0_pb_pins>;
 	status = "okay";
 };
 
+&mmc0 {
+	bus-width = <4>;
+	cap-sd-highspeed;
+	max-frequency = <200000000>;
+	vmmc-supply = <&reg_vcc3v3>;
+	vqmmc-supply = <&reg_pf_io>;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	no-mmc;
+	no-sdio;
+	disable-wp;
+	/*
+	 * J4200 DET opens on insertion. The PF6 path has optional QC1/RC8
+	 * components marked NC in the schematic; poll until the fitted
+	 * card-detect circuit is confirmed on the board.
+	 */
+	broken-cd;
+	status = "okay";
+};
+
+&mmc1 {
+	bus-width = <4>;
+	max-frequency = <25000000>;
+	vmmc-supply = <&reg_vcc3v3_sys>;
+	vqmmc-supply = <&reg_vcc1v8>;
+	mmc-pwrseq = <&wifi_pwrseq>;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	non-removable;
+	no-sd;
+	no-mmc;
+	status = "okay";
+};
+
+&mmc2 {
+	bus-width = <8>;
+	max-frequency = <50000000>;
+	vmmc-supply = <&reg_vcc3v3_sys>;
+	vqmmc-supply = <&reg_vcc1v8>;
+	cap-mmc-highspeed;
+	cap-mmc-hw-reset;
+	non-removable;
+	no-sd;
+	no-sdio;
+	/* Start with SDR; HS200/HS400 tuning needs a fitted module test. */
+	status = "okay";
+};
+
+&gmac0 {
+	/* Internal RGMII clock: the external TXC path stalls the DMA reset. */
+	phy-mode = "rgmii";
+	phy-handle = <&ethernet_phy>;
+	phy-supply = <&reg_vcc3v3_sys>;
+	/* Vendor delay taps 12/10, with the A733's 180 ps steps. The RX
+	 * sampling window shifts with the internal RGMII clock: a live tap
+	 * sweep passes from 14 to 24 taps, so centre it at 19.
+	 */
+	tx-internal-delay-ps = <2160>;
+	rx-internal-delay-ps = <3420>;
+	status = "okay";
+};
+
+&gpu {
+	gpu-supply = <&reg_gpu>;
+	assigned-clocks = <&ccu CLK_PLL_GPU0>, <&ccu CLK_GPU0>;
+	assigned-clock-parents = <0>, <&ccu CLK_PLL_GPU0>;
+	assigned-clock-rates = <1008000000>, <1008000000>;
+	status = "okay";
+};
+
+&video_encoder {
+	status = "okay";
+};
+
+&npu {
+	assigned-clocks = <&ccu CLK_PLL_NPU>, <&ccu CLK_NPU>;
+	assigned-clock-parents = <0>, <&ccu CLK_PLL_NPU>;
+	assigned-clock-rates = <852000000>, <852000000>;
+	status = "okay";
+};
+
+&mdio0 {
+	/* Q6 is a non-inverting 1.8 V / 3.3 V translator, not an inverter. */
+	reset-gpios = <&pio 7 16 GPIO_ACTIVE_LOW>;
+	/* Release the only PHY before the MDIO core tries to read its ID. */
+	reset-delay-us = <10000>;
+	reset-post-delay-us = <100000>;
+
+	ethernet_phy: ethernet-phy@1 {
+		reg = <1>;
+	};
+};
+
+&ehci0 {
+	status = "okay";
+};
+
+&ohci0 {
+	status = "okay";
+};
+
+&ehci1 {
+	status = "okay";
+};
+
+&ohci1 {
+	status = "okay";
+};
+
 &usbphy {
+	usb0_vbus-supply = <&reg_usb0_vbus>;
 	usb1_vbus-supply = <&reg_usb1_vbus>;
 	status = "okay";
+};
+
+&combophy0 {
+	phy-supply = <&reg_vcc1v8>;
+	status = "okay";
+};
+
+&u2phy {
+	status = "okay";
+};
+
+&combophy1 {
+	phy-supply = <&reg_vcc1v8>;
+	status = "okay";
+};
+
+&pcie {
+	/* Direct PD22 -> M.2 pin 50 PERST#; PD21 WAKE# stays an input. */
+	reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
+	vpcie3v3-supply = <&reg_pcie3v3>;
+	/* Gen1 was validated first; try Gen2 now. */
+	max-link-speed = <2>;
+	status = "okay";
+};
+
+&dwc3 {
+	dr_mode = "host";
+	maximum-speed = "super-speed";
+	/* Shared stacked socket VBUS; blue socket USB2 goes through EHCI0. */
+	vbus-supply = <&reg_usb0_vbus>;
+	status = "okay";
+};
+
+/* Persistent storage for the last console/panic log (no serial console on the
+ * production board): survives a warm reset and is exposed via pstore. */
+/ {
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops: ramoops@4a000000 {
+			compatible = "ramoops";
+			reg = <0x00 0x4a000000 0x00 0x200000>;
+			record-size = <0x20000>;
+			console-size = <0x100000>;
+			pmsg-size = <0x80000>;
+			ftrace-size = <0>;
+		};
+	};
+};
+
+&i2s3 {
+	assigned-clocks = <&ccu CLK_I2SPCM3>;
+	assigned-clock-parents = <&ccu CLK_PLL_AUDIO0_4X>;
+	assigned-clock-rates = <22579200>;
+	status = "okay";
+};
+
+&de {
+	status = "okay";
+};
+
+&hdmi {
+	#sound-dai-cells = <0>;
+	hvcc-supply = <&reg_hdmi_io>;
+	status = "okay";
+};
+
+&hdmi_out {
+	hdmi_out_con: endpoint {
+		remote-endpoint = <&hdmi_con_in>;
+	};
+};
+
+/ {
+	hdmi-connector {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+			hdmi_con_in: endpoint {
+				remote-endpoint = <&hdmi_out_con>;
+			};
+		};
+	};
+
+	sound_hdmi: sound-hdmi {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "opi4pro-hdmi";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,bitclock-master = <&hdmi_cpu>;
+		simple-audio-card,frame-master = <&hdmi_cpu>;
+
+		hdmi_cpu: simple-audio-card,cpu {
+			sound-dai = <&i2s3>;
+			dai-tdm-slot-num = <2>;
+			dai-tdm-slot-width = <32>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&hdmi>;
+		};
+	};
 };

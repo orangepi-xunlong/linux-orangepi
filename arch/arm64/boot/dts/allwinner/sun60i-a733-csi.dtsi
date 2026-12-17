@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+/*
+ * The CSI TOP multiplexes the parser outputs into ISP0 and capture DMA.
+ * Endpoint IDs on the capture controller's serial input port are parser IDs.
+ */
+&{/soc@0} {
+
+	csi_dphy_common: syscon@5810000 {
+		compatible = "allwinner,sun60i-a733-csi-dphy-common", "syscon";
+		reg = <0x05810000 0x100>;
+	};
+
+	csi_dphy1: phy@5810200 {
+		compatible = "allwinner,sun60i-a733-csi-dphy";
+		reg = <0x05810200 0x100>;
+		reg-names = "phy";
+		allwinner,phy-common = <&csi_dphy_common>;
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	mipi_csi2_1: mipi-csi2@5811400 {
+		compatible = "allwinner,sun60i-a733-mipi-csi2";
+		reg = <0x05811400 0x400>;
+		phys = <&csi_dphy1>;
+		phy-names = "dphy";
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mipi_csi2_1_in: port@0 {
+				reg = <0>;
+			};
+
+			port@1 {
+				reg = <1>;
+
+				mipi_csi2_1_out: endpoint {
+					remote-endpoint = <&csi_in1>;
+				};
+			};
+		};
+	};
+
+	csi_dphy2: phy@5810300 {
+		compatible = "allwinner,sun60i-a733-csi-dphy";
+		reg = <0x05810300 0x100>;
+		reg-names = "phy";
+		allwinner,phy-common = <&csi_dphy_common>;
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	mipi_csi2_2: mipi-csi2@5811800 {
+		compatible = "allwinner,sun60i-a733-mipi-csi2";
+		reg = <0x05811800 0x400>;
+		phys = <&csi_dphy2>;
+		phy-names = "dphy";
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mipi_csi2_2_in: port@0 {
+				reg = <0>;
+			};
+
+			port@1 {
+				reg = <1>;
+
+				mipi_csi2_2_out: endpoint {
+					remote-endpoint = <&csi_in2>;
+				};
+			};
+		};
+	};
+
+	csi: camera@5800800 {
+		compatible = "allwinner,sun60i-a733-csi";
+		reg = <0x05800800 0x200>, <0x05821000 0x1000>,
+		      <0x05822000 0x1000>, <0x05830000 0x1000>,
+		      <0x05800000 0x800>;
+		reg-names = "top", "parser1", "parser2", "dma", "ccu";
+		interrupts = <GIC_SPI 117 IRQ_TYPE_LEVEL_HIGH 0>;
+		clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI>, <&ccu CLK_MBUS_CSI>;
+		clock-names = "bus", "top", "mbus";
+		assigned-clocks = <&ccu CLK_CSI>;
+		assigned-clock-rates = <324000000>;
+		resets = <&ccu RST_BUS_CSI>;
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@1 {
+				reg = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				csi_in1: endpoint@1 {
+					reg = <1>;
+					remote-endpoint = <&mipi_csi2_1_out>;
+				};
+
+				csi_in2: endpoint@2 {
+					reg = <2>;
+					remote-endpoint = <&mipi_csi2_2_out>;
+				};
+			};
+		};
+	};
+};
