@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/allwinner,sun60i-a733-ccu.h>
+#include <dt-bindings/power/allwinner,sun60i-a733-pck-600.h>
+#include <dt-bindings/reset/allwinner,sun60i-a733-ccu.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+&{/} {
+	lcd_vcc: regulator-lcd {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-lcd-panel";
+		vin-supply = <&reg_vcc3v3_sys>;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&pio 10 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <20000>;
+	};
+
+	lcd_backlight: backlight {
+		compatible = "pwm-backlight";
+		power-supply = <&lcd_vcc>;
+		enable-gpios = <&pio 10 6 GPIO_ACTIVE_HIGH>;
+		pwms = <&pwm1 9 25000 0>;
+		brightness-levels = <0 16 32 64 96 128 160 192 224 255>;
+		default-brightness-level = <4>;
+	};
+};
+
+&pio {
+	touch_i2c_pins: i2c5-pj26-pins {
+		pins = "PJ26", "PJ27";
+		function = "i2c5";
+		allwinner,pinmux = <7>;
+		bias-pull-up;
+	};
+
+	lcd_pwm_pins: pwm1-9-pk5-pins {
+		pins = "PK5";
+		function = "pwm1_9";
+		allwinner,pinmux = <5>;
+	};
+};
+
+&{/soc@0} {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	pwm1: pwm@2528000 {
+		compatible = "allwinner,sun60i-a733-pwm";
+		reg = <0x02528000 0x400>;
+		clocks = <&ccu CLK_SYS_24M>, <&ccu CLK_BUS_PWM1>;
+		clock-names = "mod", "bus";
+		resets = <&ccu RST_BUS_PWM1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd_pwm_pins>;
+		#pwm-cells = <3>;
+	};
+};
+
+&i2c5 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&touch_i2c_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	touchscreen@14 {
+		compatible = "goodix,gt9271";
+		reg = <0x14>;
+		irq-gpios = <&pio 9 25 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&pio 6 10 GPIO_ACTIVE_HIGH>;
+		AVDD28-supply = <&lcd_vcc>;
+		VDDIO-supply = <&lcd_vcc>;
+		touchscreen-inverted-x;
+		touchscreen-swapped-x-y;
+	};
+};
+
+&dsi1_pd10_pins {
+	drive-strength = <30>;
+	bias-disable;
+};
+
+&dsi1_dphy {
+	status = "okay";
+};
+
+&dsi1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&dsi1_pd10_pins>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "xunlong,orangepi-lcd-800x1280", "ilitek,ili9881c";
+		reg = <0>;
+		reset-gpios = <&pio 10 7 GPIO_ACTIVE_LOW>;
+		power-supply = <&lcd_vcc>;
+		backlight = <&lcd_backlight>;
+	};
+};
+
+&de {
+	allwinner,pipelines = <&mixer0>, <&mixer1>;
+};
+
+&{/soc@0} {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	mixer1: mixer@52a0000 {
+		compatible = "allwinner,sun60i-a733-de35-mixer-0";
+		reg = <0x052a0000 0x20000>;
+		reg-names = "display";
+		clocks = <&ccu CLK_BUS_DE0>, <&ccu CLK_DE0>,
+			 <&ccu CLK_AHB_DE>, <&ccu CLK_MBUS_DESYS>;
+		clock-names = "bus", "mod", "ahb", "mbus";
+		resets = <&ccu RST_BUS_DE0>, <&ccu RST_BUS_DE_SYS>;
+		power-domains = <&pck600 PD_DE_SYS>;
+		iommus = <&iommu1 2>;
+		allwinner,planes = <&de35_planes>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@1 {
+				reg = <1>;
+
+				mixer1_out: endpoint {
+					remote-endpoint = <&tcon_top0_mixer1_in>;
+				};
+			};
+		};
+	};
+};
+
+&tcon_top0 {
+	status = "okay";
+};
+
+&tcon_top0_in {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	tcon_top0_mixer1_in: endpoint@1 {
+		reg = <1>;
+		remote-endpoint = <&mixer1_out>;
+	};
+};
+
+&tcon_lcd1 {
+	status = "okay";
+};
