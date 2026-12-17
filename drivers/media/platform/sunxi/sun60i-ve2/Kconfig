@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config VIDEO_SUN60I_VE2
+	tristate "Allwinner A733 VE2 encoder"
+	depends on ARM64 && (ARCH_SUNXI || COMPILE_TEST)
+	depends on COMMON_CLK && RESET_CONTROLLER && OF && PM
+	depends on VIDEO_DEV
+	select V4L2_MEM2MEM_DEV
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_NAL
+	select V4L2_JPEG_HELPER
+	help
+	  Enable the E213 video encoder on Allwinner A733 SoCs. It
+	  provides stateful V4L2 memory-to-memory H.264, HEVC, JPEG and
+	  Motion JPEG encoding.
+
+	  To compile this driver as a module, choose M here. The module
+	  will be called sun60i-ve2.

@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/allwinner,sun60i-a733-video-encoder.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner A733 Video Encoder
+
+maintainers:
+  - baiywt <baiywt_gj@163.com>
+
+description:
+  The A733 has a dedicated E213 encoder for H.264, H.265 and JPEG. It has an
+  independent register region, interrupt and power domain.
+
+properties:
+  compatible:
+    const: allwinner,sun60i-a733-video-encoder
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: Encoder register bus clock
+      - description: Encoder module clock
+      - description: Memory bus clock
+      - description: Memory bus gate
+      - description: High-speed bus bridge clock
+
+  clock-names:
+    items:
+      - const: ahb
+      - const: mod
+      - const: ram
+      - const: mbus
+      - const: bridge
+
+  resets:
+    maxItems: 1
+
+  power-domains:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - power-domains
+
+additionalProperties: false
