@@ -109,13 +109,13 @@ allOf:
       properties:
         allwinner,sram-control: false
 
-allOf:
   - if:
       properties:
         compatible:
           contains:
             enum:
               - allwinner,sun50i-h6-video-engine
+              - allwinner,sun60i-a733-video-engine
     then:
       properties:
         iommus:
