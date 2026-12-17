@@ -29,6 +29,7 @@
 #include <linux/regulator/consumer.h>
 
 #define AXP20X_OFF	BIT(7)
+#define AXP8191_RESTART	BIT(6)
 
 #define AXP806_REG_ADDR_EXT_ADDR_MASTER_MODE	0
 #define AXP806_REG_ADDR_EXT_ADDR_SLAVE_MODE	BIT(4)
@@ -1240,11 +1241,11 @@ static const struct mfd_cell axp_regulator_only_cells[] = {
 };
 
 static const struct regmap_range axp8191_writeable_ranges[] = {
-	regmap_reg_range(AXP8191_DCDC_ENABLE1, AXP8191_DCDC1_V_OUT),
-	regmap_reg_range(AXP8191_DCDC4_V_OUT, AXP8191_DCDC4_V_OUT),
+	regmap_reg_range(AXP8191_DCDC_ENABLE1, AXP8191_DCDC5_V_OUT),
 	regmap_reg_range(AXP8191_LDO_ENABLE1, AXP8191_LDO_ENABLE2),
 	regmap_reg_range(AXP8191_BLDO2_V_OUT, AXP8191_BLDO2_V_OUT),
-	regmap_reg_range(AXP8191_BLDO4_V_OUT, AXP8191_BLDO4_V_OUT),
+	regmap_reg_range(AXP8191_BLDO4_V_OUT, AXP8191_CLDO1_V_OUT),
+	regmap_reg_range(AXP8191_PWR_CTRL, AXP8191_PWR_CTRL),
 };
 
 static const struct regmap_access_table axp8191_writeable_table = {
@@ -1252,12 +1253,38 @@ static const struct regmap_access_table axp8191_writeable_table = {
 	.n_yes_ranges = ARRAY_SIZE(axp8191_writeable_ranges),
 };
 
+static const struct regmap_range axp8191_readable_ranges[] = {
+	regmap_reg_range(0, AXP8191_CLDO1_V_OUT),
+	regmap_reg_range(AXP8191_PWR_CTRL, AXP8191_PWR_CTRL),
+};
+
+static const struct regmap_access_table axp8191_readable_table = {
+	.yes_ranges = axp8191_readable_ranges,
+	.n_yes_ranges = ARRAY_SIZE(axp8191_readable_ranges),
+};
+
 static const struct regmap_config axp8191_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
-	.max_register = AXP8191_BLDO4_V_OUT,
+	.max_register = AXP8191_PWR_CTRL,
+	.rd_table = &axp8191_readable_table,
 	.wr_table = &axp8191_writeable_table,
 };
+
+static int axp8191_restart(struct sys_off_data *data)
+{
+	struct axp20x_dev *axp20x = data->cb_data;
+	int ret;
+
+	/* AXP8191 datasheet 6.10.2.52, self-clearing software restart. */
+	ret = regmap_set_bits(axp20x->regmap, AXP8191_PWR_CTRL, AXP8191_RESTART);
+	if (!ret)
+		mdelay(500);
+
+	/* Let lower priority restart handlers run if the PMIC did not reset. */
+	dev_err(axp20x->dev, "PMIC restart failed: %d\n", ret ?: -ETIMEDOUT);
+	return NOTIFY_DONE;
+}
 
 static int axp20x_power_off(struct sys_off_data *data)
 {
@@ -1442,6 +1469,16 @@ int axp20x_device_probe(struct axp20x_dev *axp20x)
 		if (id != AXP8191_CHIP_ID_VALUE)
 			return dev_err_probe(axp20x->dev, -ENODEV, "unexpected PMIC ID %#x\n",
 					     id);
+
+		/* Power-cycle the board before the SoC-only firmware reset. */
+		if (device_property_read_bool(axp20x->dev, "system-power-controller")) {
+			ret = devm_register_sys_off_handler(axp20x->dev, SYS_OFF_MODE_RESTART,
+							    SYS_OFF_PRIO_HIGH, axp8191_restart,
+							    axp20x);
+			if (ret)
+				dev_warn(axp20x->dev, "failed to register restart: %d\n",
+					 ret);
+		}
 	}
 
 	/*

@@ -16,16 +16,22 @@ properties:
   reg:
     maxItems: 1
 
+  system-power-controller: true
+
   vin1-supply: true
+  vin2-supply: true
+  vin3-supply: true
   vin4-supply: true
+  vin5-supply: true
   bldoin-supply: true
+  cldoin-supply: true
 
   regulators:
     type: object
     additionalProperties: false
 
     patternProperties:
-      "^(dcdc[14]|bldo[24])$":
+      "^(dcdc[1-5]|bldo[245]|cldo1)$":
         $ref: /schemas/regulator/regulator.yaml#
         unevaluatedProperties: false
 

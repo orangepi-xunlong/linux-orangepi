@@ -1309,13 +1309,18 @@ static const struct regulator_desc axp15060_regulators[] = {
 
 enum {
 	AXP8191_DCDC1,
+	AXP8191_DCDC2,
+	AXP8191_DCDC3,
 	AXP8191_DCDC4,
+	AXP8191_DCDC5,
 	AXP8191_BLDO2,
 	AXP8191_BLDO4,
+	AXP8191_BLDO5,
+	AXP8191_CLDO1,
 	AXP8191_DC1SW1,
 };
 
-static const struct linear_range axp8191_dcdc4_ranges[] = {
+static const struct linear_range axp8191_buck_ranges[] = {
 	REGULATOR_LINEAR_RANGE(500000, 0x00, 0x46, 10000),
 	REGULATOR_LINEAR_RANGE(1220000, 0x47, 0x57, 20000),
 };
@@ -1323,13 +1328,26 @@ static const struct linear_range axp8191_dcdc4_ranges[] = {
 static const struct regulator_desc axp8191_regulators[] = {
 	AXP_DESC(AXP8191, DCDC1, "dcdc1", "vin1", 1000, 3800, 100,
 		 AXP8191_DCDC1_V_OUT, GENMASK(4, 0), AXP8191_DCDC_ENABLE1, BIT(0)),
-	AXP_DESC_RANGES_DELAY(AXP8191, DCDC4, "dcdc4", "vin4", axp8191_dcdc4_ranges,
+	AXP_DESC_RANGES_DELAY(AXP8191, DCDC2, "dcdc2", "vin2", axp8191_buck_ranges,
+			      0x58, AXP8191_DCDC2_V_OUT, GENMASK(6, 0),
+			      AXP8191_DCDC_ENABLE1, BIT(1), 250),
+	AXP_DESC_RANGES_DELAY(AXP8191, DCDC3, "dcdc3", "vin3", axp8191_buck_ranges,
+			      0x58, AXP8191_DCDC3_V_OUT, GENMASK(6, 0),
+			      AXP8191_DCDC_ENABLE1, BIT(2), 250),
+	AXP_DESC_RANGES_DELAY(AXP8191, DCDC4, "dcdc4", "vin4", axp8191_buck_ranges,
 			      0x58, AXP8191_DCDC4_V_OUT, GENMASK(6, 0),
 			      AXP8191_DCDC_ENABLE1, BIT(3), 250),
+	AXP_DESC_RANGES_DELAY(AXP8191, DCDC5, "dcdc5", "vin5", axp8191_buck_ranges,
+			      0x58, AXP8191_DCDC5_V_OUT, GENMASK(6, 0),
+			      AXP8191_DCDC_ENABLE1, BIT(4), 250),
 	AXP_DESC(AXP8191, BLDO2, "bldo2", "bldoin", 500, 3400, 100,
 		 AXP8191_BLDO2_V_OUT, GENMASK(4, 0), AXP8191_LDO_ENABLE1, BIT(7)),
 	AXP_DESC(AXP8191, BLDO4, "bldo4", "bldoin", 500, 3400, 100,
 		 AXP8191_BLDO4_V_OUT, GENMASK(4, 0), AXP8191_LDO_ENABLE2, BIT(1)),
+	AXP_DESC(AXP8191, BLDO5, "bldo5", "bldoin", 500, 3400, 100,
+		 AXP8191_BLDO5_V_OUT, GENMASK(4, 0), AXP8191_LDO_ENABLE2, BIT(2)),
+	AXP_DESC(AXP8191, CLDO1, "cldo1", "cldoin", 500, 3400, 100,
+		 AXP8191_CLDO1_V_OUT, GENMASK(4, 0), AXP8191_LDO_ENABLE2, BIT(3)),
 	AXP_DESC_SW(AXP8191, DC1SW1, "dc1sw1", "swin",
 		    AXP8191_DCDC_ENABLE2, BIT(3)),
 };
