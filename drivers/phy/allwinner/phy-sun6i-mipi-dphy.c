@@ -182,10 +182,12 @@ struct sun6i_dphy;
 struct sun6i_dphy_variant {
 	void	(*tx_power_on)(struct sun6i_dphy *dphy);
 	bool	rx_supported;
+	bool	has_ref_clk;
 };
 
 struct sun6i_dphy {
 	struct clk				*bus_clk;
+	unsigned long				ref_rate;
 	struct clk				*mod_clk;
 	struct regmap				*regs;
 	struct reset_control			*reset;
@@ -298,7 +300,11 @@ static void sun50i_a100_mipi_dphy_tx_power_on(struct sun6i_dphy *dphy)
 
 	/* Choose a divider to limit the VCO frequency to around 2 GHz. */
 	div = 16 >> order_base_2(DIV_ROUND_UP(mipi_symbol_rate, 264000000));
-	n = mipi_symbol_rate * div / 24000000;
+	if (dphy->variant->has_ref_clk)
+		n = DIV_ROUND_CLOSEST_ULL((u64)mipi_symbol_rate * div,
+					  dphy->ref_rate);
+	else
+		n = mipi_symbol_rate * div / 24000000;
 
 	regmap_write(dphy->regs, SUN50I_DPHY_PLL_REG0,
 		     SUN50I_DPHY_PLL_REG0_CP36_EN |
@@ -586,6 +592,19 @@ static int sun6i_dphy_probe(struct platform_device *pdev)
 		return PTR_ERR(dphy->mod_clk);
 	}
 
+	if (dphy->variant->has_ref_clk) {
+		struct clk *ref;
+
+		ref = devm_clk_get_enabled(&pdev->dev, "ref");
+		if (IS_ERR(ref))
+			return dev_err_probe(&pdev->dev, PTR_ERR(ref),
+					     "Cannot enable PLL reference\n");
+		dphy->ref_rate = clk_get_rate(ref);
+		if (dphy->ref_rate != 24000000 && dphy->ref_rate != 26000000)
+			return dev_err_probe(&pdev->dev, -EINVAL,
+					     "Unsupported PLL reference\n");
+	}
+
 	dphy->phy = devm_phy_create(&pdev->dev, NULL, &sun6i_dphy_ops);
 	if (IS_ERR(dphy->phy)) {
 		dev_err(&pdev->dev, "failed to create PHY\n");
@@ -621,6 +640,11 @@ static const struct sun6i_dphy_variant sun50i_a100_mipi_dphy_variant = {
 	.tx_power_on	= sun50i_a100_mipi_dphy_tx_power_on,
 };
 
+static const struct sun6i_dphy_variant sun60i_a733_mipi_dphy_variant = {
+	.tx_power_on	= sun50i_a100_mipi_dphy_tx_power_on,
+	.has_ref_clk	= true,
+};
+
 static const struct of_device_id sun6i_dphy_of_table[] = {
 	{
 		.compatible	= "allwinner,sun6i-a31-mipi-dphy",
@@ -629,6 +653,9 @@ static const struct of_device_id sun6i_dphy_of_table[] = {
 	{
 		.compatible	= "allwinner,sun50i-a100-mipi-dphy",
 		.data		= &sun50i_a100_mipi_dphy_variant,
+	}, {
+		.compatible	= "allwinner,sun60i-a733-mipi-dphy",
+		.data		= &sun60i_a733_mipi_dphy_variant,
 	},
 	{ }
 };
