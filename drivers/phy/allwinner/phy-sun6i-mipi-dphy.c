@@ -126,6 +126,28 @@
 #define SUN50I_DPHY_TX_SLEW_REG1	0xfc
 #define SUN50I_DPHY_TX_SLEW_REG2	0x100
 
+/* A733 uses different drive-strength and impedance trim fields. */
+#define SUN60I_DPHY_ANA0_LPTX_R(n)		((n) & 7)
+#define SUN60I_DPHY_ANA0_LPTX_C(n)		(((n) & 7) << 4)
+#define SUN60I_DPHY_ANA0_PREEMPH(n)		(((n) & 0xf) * 0x111100)
+#define SUN60I_DPHY_ANA4_RCAL(n)		((n) & 0x1f)
+#define SUN60I_DPHY_ANA4_SOFT_RCAL		BIT(5)
+#define SUN60I_DPHY_ANA4_ON_RESCAL		BIT(6)
+#define SUN60I_DPHY_ANA4_VLV(n)			(((n) & 7) << 8)
+#define SUN60I_DPHY_ANA4_VLPTX(n)		(((n) & 7) << 12)
+#define SUN60I_DPHY_ANA4_VTT(n)			(((n) & 7) << 16)
+#define SUN60I_DPHY_ANA4_VRES(n)		(((n) & 7) << 20)
+#define SUN60I_DPHY_ANA4_VREF_SEL		BIT(23)
+#define SUN60I_DPHY_ANA4_IB(n)			(((n) & 7) << 24)
+
+#define SUN60I_DPHY_DBG0		0x0e0
+#define SUN60I_DPHY_DBG0_LOCK			BIT(26)
+#define SUN60I_DPHY_PLL_UPDATE			BIT(31)
+#define SUN60I_DPHY_PLL_M2(n)			(((n) & 3) << 28)
+#define SUN60I_DPHY_PLL_M3(n)			(((n) & 0xf) << 24)
+#define SUN60I_DPHY_PLL_HS_GATE			BIT(22)
+#define SUN60I_DPHY_PLL_LS_GATE			BIT(21)
+
 #define SUN50I_DPHY_PLL_REG0		0x104
 #define SUN50I_DPHY_PLL_REG0_CP36_EN		BIT(23)
 #define SUN50I_DPHY_PLL_REG0_LDO_EN		BIT(22)
@@ -261,22 +283,75 @@ static void sun6i_a31_mipi_dphy_tx_power_on(struct sun6i_dphy *dphy)
 	udelay(1);
 }
 
+/*
+ * A733 generates the lane bit clock and LCD pixel clock from one VCO.
+ * For the four-lane RGB888 link HS:LS is 6:1. Split the pixel divider
+ * into 3 and 2 * div, keeping both divider fields within range.
+ */
+static int sun60i_a733_dphy_set_pll(struct sun6i_dphy *dphy)
+{
+	unsigned long rate = dphy->config.hs_clk_rate;
+	unsigned int n, div;
+	u32 val;
+
+	if (dphy->config.lanes != 4 || !rate)
+		return -EINVAL;
+
+	div = DIV_ROUND_UP(1300000000UL, rate);
+	if (div > 8 || rate * div > 2500000000UL)
+		return -ERANGE;
+
+	n = DIV_ROUND_CLOSEST_ULL((u64)rate * div, dphy->ref_rate);
+	val = SUN60I_DPHY_PLL_HS_GATE | SUN60I_DPHY_PLL_LS_GATE |
+	      SUN50I_DPHY_PLL_REG1_LOCKDET_EN;
+	regmap_set_bits(dphy->regs, SUN50I_DPHY_PLL_REG1, val);
+	regmap_write(dphy->regs, SUN50I_DPHY_PLL_REG0,
+		     SUN60I_DPHY_PLL_UPDATE |
+		     SUN50I_DPHY_PLL_REG0_CP36_EN |
+		     SUN50I_DPHY_PLL_REG0_LDO_EN |
+		     SUN50I_DPHY_PLL_REG0_EN_LVS |
+		     SUN50I_DPHY_PLL_REG0_PLL_EN |
+		     SUN50I_DPHY_PLL_REG0_NDET |
+		     SUN50I_DPHY_PLL_REG0_N(n) |
+		     SUN50I_DPHY_PLL_REG0_M1(div - 1) |
+		     SUN60I_DPHY_PLL_M2(2) |
+		     SUN60I_DPHY_PLL_M3(2 * div - 1));
+
+	return regmap_read_poll_timeout(dphy->regs, SUN60I_DPHY_DBG0, val,
+					val & SUN60I_DPHY_DBG0_LOCK, 5, 10000);
+}
+
 static void sun50i_a100_mipi_dphy_tx_power_on(struct sun6i_dphy *dphy)
 {
 	unsigned long mipi_symbol_rate = dphy->config.hs_clk_rate;
 	unsigned int div, n;
 
-	regmap_write(dphy->regs, SUN6I_DPHY_ANA4_REG,
-		     SUN6I_DPHY_ANA4_REG_IB(2) |
-		     SUN6I_DPHY_ANA4_REG_DMPLVD(4) |
-		     SUN6I_DPHY_ANA4_REG_VTT_SET(3) |
-		     SUN6I_DPHY_ANA4_REG_CKDV(3) |
-		     SUN6I_DPHY_ANA4_REG_TMSD(1) |
-		     SUN6I_DPHY_ANA4_REG_TMSC(1) |
-		     SUN6I_DPHY_ANA4_REG_TXPUSD(2) |
-		     SUN6I_DPHY_ANA4_REG_TXPUSC(3) |
-		     SUN6I_DPHY_ANA4_REG_TXDNSD(2) |
-		     SUN6I_DPHY_ANA4_REG_TXDNSC(3));
+	if (dphy->variant->has_ref_clk) {
+		regmap_write(dphy->regs, SUN6I_DPHY_ANA4_REG,
+			     SUN60I_DPHY_ANA4_RCAL(31) |
+			     SUN60I_DPHY_ANA4_SOFT_RCAL |
+			     SUN60I_DPHY_ANA4_ON_RESCAL |
+			     SUN60I_DPHY_ANA4_VLV(2) |
+			     SUN60I_DPHY_ANA4_VLPTX(3) |
+			     SUN60I_DPHY_ANA4_VTT(4) |
+			     SUN60I_DPHY_ANA4_VRES(3) |
+			     SUN60I_DPHY_ANA4_VREF_SEL |
+			     SUN60I_DPHY_ANA4_IB(4) |
+			     SUN6I_DPHY_ANA4_REG_COMTEST(2) |
+			     SUN6I_DPHY_ANA4_REG_EN_COMTEST);
+	} else {
+		regmap_write(dphy->regs, SUN6I_DPHY_ANA4_REG,
+			     SUN6I_DPHY_ANA4_REG_IB(2) |
+			     SUN6I_DPHY_ANA4_REG_DMPLVD(4) |
+			     SUN6I_DPHY_ANA4_REG_VTT_SET(3) |
+			     SUN6I_DPHY_ANA4_REG_CKDV(3) |
+			     SUN6I_DPHY_ANA4_REG_TMSD(1) |
+			     SUN6I_DPHY_ANA4_REG_TMSC(1) |
+			     SUN6I_DPHY_ANA4_REG_TXPUSD(2) |
+			     SUN6I_DPHY_ANA4_REG_TXPUSC(3) |
+			     SUN6I_DPHY_ANA4_REG_TXDNSD(2) |
+			     SUN6I_DPHY_ANA4_REG_TXDNSC(3));
+	}
 
 	regmap_update_bits(dphy->regs, SUN6I_DPHY_ANA2_REG,
 			   SUN6I_DPHY_ANA2_EN_CK_CPU,
@@ -291,31 +366,35 @@ static void sun50i_a100_mipi_dphy_tx_power_on(struct sun6i_dphy *dphy)
 		     SUN6I_DPHY_ANA3_EN_LDOC |
 		     SUN6I_DPHY_ANA3_EN_LDOD);
 
-	regmap_write(dphy->regs, SUN6I_DPHY_ANA0_REG,
-		     SUN6I_DPHY_ANA0_REG_PLR(4) |
-		     SUN6I_DPHY_ANA0_REG_SFB(1));
+	if (dphy->variant->has_ref_clk)
+		regmap_write(dphy->regs, SUN6I_DPHY_ANA0_REG,
+			     SUN60I_DPHY_ANA0_LPTX_R(7) |
+			     SUN60I_DPHY_ANA0_LPTX_C(7) |
+			     SUN60I_DPHY_ANA0_PREEMPH(7));
+	else
+		regmap_write(dphy->regs, SUN6I_DPHY_ANA0_REG,
+			     SUN6I_DPHY_ANA0_REG_PLR(4) |
+			     SUN6I_DPHY_ANA0_REG_SFB(1));
 
 	regmap_write(dphy->regs, SUN50I_COMBO_PHY_REG0,
 		     SUN50I_COMBO_PHY_REG0_EN_CP);
 
-	/* Choose a divider to limit the VCO frequency to around 2 GHz. */
-	div = 16 >> order_base_2(DIV_ROUND_UP(mipi_symbol_rate, 264000000));
-	if (dphy->variant->has_ref_clk)
-		n = DIV_ROUND_CLOSEST_ULL((u64)mipi_symbol_rate * div,
-					  dphy->ref_rate);
-	else
+	if (!dphy->variant->has_ref_clk) {
+		/* Choose a divider to limit the VCO frequency to around 2 GHz. */
+		div = 16 >> order_base_2(DIV_ROUND_UP(mipi_symbol_rate, 264000000));
 		n = mipi_symbol_rate * div / 24000000;
 
-	regmap_write(dphy->regs, SUN50I_DPHY_PLL_REG0,
-		     SUN50I_DPHY_PLL_REG0_CP36_EN |
-		     SUN50I_DPHY_PLL_REG0_LDO_EN |
-		     SUN50I_DPHY_PLL_REG0_EN_LVS |
-		     SUN50I_DPHY_PLL_REG0_PLL_EN |
-		     SUN50I_DPHY_PLL_REG0_NDET |
-		     SUN50I_DPHY_PLL_REG0_P((div - 1) % 8) |
-		     SUN50I_DPHY_PLL_REG0_N(n) |
-		     SUN50I_DPHY_PLL_REG0_M0((div - 1) / 8) |
-		     SUN50I_DPHY_PLL_REG0_M1(2));
+		regmap_write(dphy->regs, SUN50I_DPHY_PLL_REG0,
+			     SUN50I_DPHY_PLL_REG0_CP36_EN |
+			     SUN50I_DPHY_PLL_REG0_LDO_EN |
+			     SUN50I_DPHY_PLL_REG0_EN_LVS |
+			     SUN50I_DPHY_PLL_REG0_PLL_EN |
+			     SUN50I_DPHY_PLL_REG0_NDET |
+			     SUN50I_DPHY_PLL_REG0_P((div - 1) % 8) |
+			     SUN50I_DPHY_PLL_REG0_N(n) |
+			     SUN50I_DPHY_PLL_REG0_M0((div - 1) / 8) |
+			     SUN50I_DPHY_PLL_REG0_M1(2));
+	}
 
 	/* Disable sigma-delta modulation. */
 	regmap_write(dphy->regs, SUN50I_DPHY_PLL_REG2, 0);
@@ -345,7 +424,7 @@ static int sun6i_dphy_tx_power_on(struct sun6i_dphy *dphy)
 	regmap_write(dphy->regs, SUN6I_DPHY_TX_TIME0_REG,
 		     SUN6I_DPHY_TX_TIME0_LP_CLK_DIV(14) |
 		     SUN6I_DPHY_TX_TIME0_HS_PREPARE(6) |
-		     SUN6I_DPHY_TX_TIME0_HS_TRAIL(10));
+		     SUN6I_DPHY_TX_TIME0_HS_TRAIL(dphy->variant->has_ref_clk ? 9 : 10));
 
 	regmap_write(dphy->regs, SUN6I_DPHY_TX_TIME1_REG,
 		     SUN6I_DPHY_TX_TIME1_CLK_PREPARE(7) |
@@ -361,6 +440,13 @@ static int sun6i_dphy_tx_power_on(struct sun6i_dphy *dphy)
 	regmap_write(dphy->regs, SUN6I_DPHY_TX_TIME4_REG,
 		     SUN6I_DPHY_TX_TIME4_HS_TX_ANA0(3) |
 		     SUN6I_DPHY_TX_TIME4_HS_TX_ANA1(3));
+
+	if (dphy->variant->has_ref_clk) {
+		int ret = sun60i_a733_dphy_set_pll(dphy);
+
+		if (ret)
+			return ret;
+	}
 
 	dphy->variant->tx_power_on(dphy);
 
