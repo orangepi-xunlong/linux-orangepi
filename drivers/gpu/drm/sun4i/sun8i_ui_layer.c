@@ -133,6 +133,15 @@ static void sun8i_ui_layer_update_buffer(struct sun8i_layer *layer,
 
 	/* Get the start of the displayed memory */
 	dma_addr = drm_fb_dma_get_gem_addr(fb, state, 0);
+	if (plane->type == DRM_PLANE_TYPE_CURSOR) {
+		/*
+		 * The DMA helper uses src_x/y. A pointer with a nonzero
+		 * hotspot may be clipped at the top or left edge. Fetch
+		 * the first visible pixel without modifying the UAPI state.
+		 */
+		dma_addr += ((state->src.y1 - state->src_y) >> 16) * fb->pitches[0];
+		dma_addr += ((state->src.x1 - state->src_x) >> 16) * fb->format->cpp[0];
+	}
 
 	/* Set the line width */
 	DRM_DEBUG_DRIVER("Layer line width: %d bytes\n", fb->pitches[0]);
@@ -182,7 +191,11 @@ static int sun8i_ui_layer_atomic_check(struct drm_plane *plane,
 	min_scale = DRM_PLANE_NO_SCALING;
 	max_scale = DRM_PLANE_NO_SCALING;
 
-	if (layer->cfg->scaler_mask & BIT(layer->channel)) {
+	if (plane->type == DRM_PLANE_TYPE_CURSOR) {
+		if ((new_plane_state->src_x | new_plane_state->src_y |
+		     new_plane_state->src_w | new_plane_state->src_h) & 0xffff)
+			return -EINVAL;
+	} else if (layer->cfg->scaler_mask & BIT(layer->channel)) {
 		min_scale = SUN8I_UI_SCALER_SCALE_MIN;
 		max_scale = SUN8I_UI_SCALER_SCALE_MAX;
 	}
@@ -193,6 +206,10 @@ static int sun8i_ui_layer_atomic_check(struct drm_plane *plane,
 						  true, true);
 	if (ret)
 		return ret;
+
+	/* Cursor buffers are linear RGB with integer, unscaled source coordinates. */
+	if (plane->type == DRM_PLANE_TYPE_CURSOR)
+		return 0;
 
 	if (new_plane_state->visible && layer->cfg->de_type == SUN8I_MIXER_DE35)
 		return sun60i_de35_scaler_check(layer, new_plane_state);
@@ -310,8 +327,11 @@ struct sun8i_layer *sun8i_ui_layer_init_one(struct drm_device *drm,
 		return ERR_PTR(ret);
 	}
 
-	ret = drm_plane_create_zpos_property(&layer->plane, index,
-					     0, plane_cnt - 1);
+	if (type == DRM_PLANE_TYPE_CURSOR)
+		ret = drm_plane_create_zpos_immutable_property(&layer->plane, index);
+	else
+		ret = drm_plane_create_zpos_property(&layer->plane, index, 0,
+						     plane_cnt - 1);
 	if (ret) {
 		dev_err(drm->dev, "Couldn't add zpos property\n");
 		return ERR_PTR(ret);

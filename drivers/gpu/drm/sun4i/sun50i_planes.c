@@ -156,6 +156,9 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 		/* DE35's VCH0 can scan out both desktop RGB and 4K YUV. */
 		if (i == primary)
 			type = DRM_PLANE_TYPE_PRIMARY;
+		else if (quirks->is_de35 && phy_ch == UI_PLANE_OFFSET + 2)
+			/* UCH2 is the last port in the A733 blender map. */
+			type = DRM_PLANE_TYPE_CURSOR;
 		else
 			type = DRM_PLANE_TYPE_OVERLAY;
 
