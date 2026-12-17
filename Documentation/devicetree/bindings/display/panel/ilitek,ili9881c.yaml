@@ -27,6 +27,7 @@ properties:
           - waveshare,7.0-dsi-touch-a
           - wanchanglong,w552946aaa
           - wanchanglong,w552946aba
+          - xunlong,orangepi-lcd-800x1280
       - const: ilitek,ili9881c
 
   reg:
