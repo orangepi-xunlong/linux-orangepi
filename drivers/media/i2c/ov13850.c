@@ -10,6 +10,7 @@
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
 #include <linux/property.h>
+#include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <media/v4l2-cci.h>
 #include <media/v4l2-ctrls.h>
@@ -333,7 +334,7 @@ static int ov13850_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct ov13850 *ov;
-	u64 id;
+	__be16 id;
 	int ret;
 
 	ret = ov13850_endpoint(dev);
@@ -380,13 +381,20 @@ static int ov13850_probe(struct i2c_client *client)
 	ret = ov13850_power_on(dev);
 	if (ret)
 		return ret;
-	ret = cci_read(ov->map, OV13850_ID, &id, NULL);
+	/*
+	 * An optional module can be unplugged when booting with an overlay.
+	 * Use the same regmap transaction as cci_read(), but distinguish
+	 * address NACK from a controller error before reporting it.
+	 */
+	ret = regmap_bulk_read(ov->map, CCI_REG_ADDR(OV13850_ID), &id, sizeof(id));
 	ov13850_power_off(dev);
-	if (ret == -ENXIO || ret == -EREMOTEIO)
+	if (ret == -ENXIO) {
+		dev_info(dev, "No response at sensor address\n");
 		return -ENODEV;
+	}
 	if (ret)
 		return dev_err_probe(dev, ret, "Sensor ID read failed\n");
-	if (id != OV13850_CHIP_ID)
+	if (be16_to_cpu(id) != OV13850_CHIP_ID)
 		return -ENODEV;
 
 	ret = ov13850_init_controls(ov);
