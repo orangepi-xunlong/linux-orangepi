@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menuconfig AIC8800_WLAN_SUPPORT
+	tristate "AIC8800D80 U02 / AIC8800D80N SDIO station support"
+	depends on MMC
+	depends on CFG80211
+	select CRYPTO_LIB_MD5
+	help
+	  Enable the AIC8800D80 U02 and AIC8800D80N (D80N, D80LN, D40N,
+	  D40LN) FullMAC Wi-Fi driver for the first upstreaming baseline.
+	  This build is restricted to the SDIO station path and uses
+	  cfg80211/nl80211 for normal Wi-Fi operation. The driver also
+	  downloads and starts the chip firmware.
+
+	  Firmware files are loaded from the aic/aic8800d80/ and
+	  aic/aic8800d80n/ subdirectories of the kernel firmware search
+	  path for AIC8800D80 and AIC8800D80N, respectively.
+
+	  If unsure, say N.
+
+if AIC8800_WLAN_SUPPORT
+
+config AIC8800_SDIO_SUPPORT
+	def_bool y
+	help
+	  Build the shared SDIO transport for AIC8800D80 and AIC8800D80N.
+
+endif # AIC8800_WLAN_SUPPORT

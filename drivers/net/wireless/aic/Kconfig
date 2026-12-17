@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config WLAN_VENDOR_AIC
+	bool "AIC devices"
+	default y
+	help
+	  Say Y to expose the AIC8800D80 U02 / AIC8800D80N SDIO Wi-Fi driver.
+	  The first upstreaming target is a narrow D80/D80N SDIO station
+	  configuration; legacy transport, Bluetooth, Android, test and
+	  manufacturing build switches are intentionally not exposed.
+
+if WLAN_VENDOR_AIC
+
+source "drivers/net/wireless/aic/aic8800_fdrv/Kconfig"
+
+endif # WLAN_VENDOR_AIC
