@@ -93,3 +93,17 @@ config PHY_SUN60I_COMBOPHY0
 	select MFD_SYSCON
 	help
 	  Enable the USB3 PHY and lane orientation switch on Allwinner A733.
+
+config PHY_SUN55I_A523_MIPI_DPHY
+	tristate "Allwinner A523 MIPI D-PHY Support"
+	depends on ARCH_SUNXI || COMPILE_TEST
+	depends on HAS_IOMEM
+	select GENERIC_PHY
+	select GENERIC_PHY_MIPI_DPHY
+	select MFD_SYSCON
+	select REGMAP_MMIO
+	help
+	  Enable this to support the MIPI CSI-2 receiver D-PHY
+	  found in Allwinner A523 family SoCs. The PHY receives
+	  MIPI CSI-2 traffic from camera sensors and provides it
+	  to the SoC CSI-2 receiver controller.

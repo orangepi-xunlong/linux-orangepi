@@ -74,7 +74,9 @@ allOf:
           const: allwinner,sun60i-a733-combophy1
     then:
       properties:
-      
+        orientation-switch: false
+        port: false
+
 required:
   - compatible
   - reg
