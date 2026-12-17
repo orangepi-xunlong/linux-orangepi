@@ -17,6 +17,7 @@
 #include <linux/err.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/mmc/card.h>
 #include <linux/mmc/core.h>
@@ -220,6 +221,9 @@
 #define SDXC_CLK_50M_DDR_8BIT	4
 
 #define SDXC_2X_TIMING_MODE	BIT(31)
+#define SDXC_CMD_DRIVE_180	BIT(16)
+#define SDXC_DAT_DRIVE_180	BIT(17)
+#define SDXC_SWITCH_DONE	(SDXC_VOLTAGE_CHANGE_DONE | SDXC_COMMAND_DONE)
 
 #define SDXC_CAL_START		BIT(15)
 #define SDXC_CAL_DONE		BIT(14)
@@ -300,6 +304,10 @@ struct sunxi_mmc_host {
 
 	/* timings */
 	bool		use_new_timings;
+	bool		a733_sd;
+	bool		switching;
+	bool		scanning;
+	u8		sample_tap;
 };
 
 static int sunxi_mmc_reset_host(struct sunxi_mmc_host *host)
@@ -554,7 +562,9 @@ static irqreturn_t sunxi_mmc_finalize_request(struct sunxi_mmc_host *host)
 				  SDXC_HARD_WARE_LOCKED))
 				data->error = -ETIMEDOUT;
 
-			host->manual_stop_mrq = mrq;
+			/* CMD19 is a single block. Failed taps are expected. */
+			if (!host->scanning)
+				host->manual_stop_mrq = mrq;
 		}
 
 		if (!mrq->cmd->error && (!data || !data->error))
@@ -711,15 +721,18 @@ static int sunxi_mmc_oclk_onoff(struct sunxi_mmc_host *host, u32 oclk_en)
 	mmc_writel(host, REG_CLKCR, rval);
 
 	rval = SDXC_START | SDXC_UPCLK_ONLY | SDXC_WAIT_PRE_OVER;
+	if (host->switching)
+		rval |= SDXC_VOLTAGE_SWITCH;
 	mmc_writel(host, REG_CMDR, rval);
 
 	do {
 		rval = mmc_readl(host, REG_CMDR);
 	} while (time_before(jiffies, expire) && (rval & SDXC_START));
 
-	/* clear irq status bits set by the command */
-	mmc_writel(host, REG_RINTR,
-		   mmc_readl(host, REG_RINTR) & ~SDXC_SDIO_INTERRUPT);
+	/* Keep the voltage-switch completion bits for the DAT check. */
+	if (!host->switching || !oclk_en)
+		mmc_writel(host, REG_RINTR,
+			   mmc_readl(host, REG_RINTR) & ~SDXC_SDIO_INTERRUPT);
 
 	if (rval & SDXC_START) {
 		dev_err(mmc_dev(host->mmc), "fatal err update clk timeout\n");
@@ -789,6 +802,22 @@ static int sunxi_mmc_clk_set_phase(struct sunxi_mmc_host *host,
 	clk_set_phase(host->clk_output, host->cfg->clk_delays[index].output);
 
 	return 0;
+}
+
+static bool sunxi_mmc_delay_mode(struct sunxi_mmc_host *host)
+{
+	unsigned int timing = host->mmc->ios.timing;
+
+	return host->a733_sd && (timing == MMC_TIMING_UHS_SDR104 ||
+				 timing == MMC_TIMING_UHS_SDR50);
+}
+
+static void sunxi_mmc_tap(struct sunxi_mmc_host *host, unsigned int tap)
+{
+	u32 val = mmc_readl(host, REG_SAMP_DL_REG);
+
+	val &= ~SDXC_CAL_DL_MASK;
+	mmc_writel(host, REG_SAMP_DL_REG, val | SDXC_CAL_DL_SW_EN | tap);
 }
 
 static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
@@ -869,7 +898,11 @@ static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
 	if (host->use_new_timings) {
 		/* Don't touch the delay bits */
 		rval = mmc_readl(host, REG_SD_NTSR);
-		rval |= SDXC_2X_TIMING_MODE;
+		/* Use the 1x sampling delay chain for A733 SD tuning. */
+		if (sunxi_mmc_delay_mode(host))
+			rval &= ~SDXC_2X_TIMING_MODE;
+		else
+			rval |= SDXC_2X_TIMING_MODE;
 		mmc_writel(host, REG_SD_NTSR, rval);
 	}
 
@@ -878,9 +911,22 @@ static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
 	if (ret)
 		return ret;
 
-	ret = sunxi_mmc_calibrate(host, SDXC_REG_SAMP_DL_REG);
-	if (ret)
-		return ret;
+	if (sunxi_mmc_delay_mode(host)) {
+		rval = mmc_readl(host, REG_DRV_DL);
+		rval |= SDXC_CMD_DRIVE_180 | SDXC_DAT_DRIVE_180;
+		/* Change the drive phase with the module clock gated. */
+		clk_disable_unprepare(host->clk_mmc);
+		mmc_writel(host, REG_DRV_DL, rval);
+		ret = clk_prepare_enable(host->clk_mmc);
+		if (ret)
+			return ret;
+		/* Runtime PM resets the controller between block requests. */
+		sunxi_mmc_tap(host, host->sample_tap);
+	} else {
+		ret = sunxi_mmc_calibrate(host, SDXC_REG_SAMP_DL_REG);
+		if (ret)
+			return ret;
+	}
 
 	/*
 	 * FIXME:
@@ -962,6 +1008,8 @@ static void sunxi_mmc_card_power(struct sunxi_mmc_host *host,
 		break;
 
 	case MMC_POWER_OFF:
+		host->switching = false;
+		host->sample_tap = 0;
 		dev_dbg(mmc_dev(mmc), "Powering card off\n");
 
 		if (!IS_ERR(mmc->supply.vmmc))
@@ -1040,6 +1088,47 @@ static void sunxi_mmc_hw_reset(struct mmc_host *mmc)
 	udelay(300);
 }
 
+/*
+ * CMD11 has no DMA phase. As in the BSP, enter continuous-clock mode
+ * first and bound the wait to one second, even if the IRQ is lost.
+ * The MMC core owns the host exclusively during card initialisation.
+ */
+static int sunxi_mmc_a733_cmd11(struct sunxi_mmc_host *host,
+				struct mmc_command *cmd)
+{
+	u32 status;
+	int ret;
+
+	host->switching = true;
+	ret = sunxi_mmc_oclk_onoff(host, 1);
+	if (ret)
+		goto fail;
+
+	mmc_writel(host, REG_RINTR, 0xffff);
+	mmc_writel(host, REG_CARG, cmd->arg);
+	mmc_writel(host, REG_CMDR, SDXC_START | SDXC_VOLTAGE_SWITCH |
+		   SDXC_CHECK_RESPONSE_CRC | SDXC_RESP_EXPIRE | SD_SWITCH_VOLTAGE);
+	ret = readl_poll_timeout(host->reg_base + SDXC_REG_RINTR, status,
+				 status & (SDXC_INTERRUPT_ERROR_BIT | SDXC_SWITCH_DONE),
+				 10, USEC_PER_SEC);
+	mmc_writel(host, REG_RINTR, status & 0xffff);
+	if (!ret && !(status & SDXC_INTERRUPT_ERROR_BIT)) {
+		cmd->resp[0] = mmc_readl(host, REG_RESP0);
+		if (cmd->resp[0] & R1_ERROR)
+			host->switching = false;
+		return 0;
+	}
+
+	dev_err(host->dev, "CMD11 failed, IRQ %#x, status %#x\n",
+		status, mmc_readl(host, REG_STAS));
+	if (!ret)
+		ret = (status & SDXC_RESP_TIMEOUT) ? -ETIMEDOUT : -EIO;
+
+fail:
+	host->switching = false;
+	return ret;
+}
+
 static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 {
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
@@ -1054,6 +1143,12 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	/* Check for set_ios errors (should never happen) */
 	if (host->ferror) {
 		mrq->cmd->error = host->ferror;
+		mmc_request_done(mmc, mrq);
+		return;
+	}
+
+	if (host->a733_sd && cmd->opcode == SD_SWITCH_VOLTAGE && !data) {
+		cmd->error = sunxi_mmc_a733_cmd11(host, cmd);
 		mmc_request_done(mmc, mrq);
 		return;
 	}
@@ -1139,8 +1234,106 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 static int sunxi_mmc_card_busy(struct mmc_host *mmc)
 {
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
+	u32 val;
+	int ret;
 
-	return !!(mmc_readl(host, REG_STAS) & SDXC_CARD_DATA_BUSY);
+	if (!host->switching)
+		return !!(mmc_readl(host, REG_STAS) & SDXC_CARD_DATA_BUSY);
+
+	/* DAT3 is low after CMD11, then high once the clock restarts. */
+	if (mmc->ios.signal_voltage != MMC_SIGNAL_VOLTAGE_180)
+		return !(mmc_readl(host, REG_STAS) & SDXC_CARD_PRESENT);
+
+	ret = readl_poll_timeout(host->reg_base + SDXC_REG_RINTR, val,
+				 (val & SDXC_SWITCH_DONE) == SDXC_SWITCH_DONE,
+				 10, 10000);
+	host->switching = false;
+	mmc_writel(host, REG_RINTR, SDXC_SWITCH_DONE);
+	if (ret || !(mmc_readl(host, REG_STAS) & SDXC_CARD_PRESENT)) {
+		dev_warn(host->dev, "CMD11 failed: IRQ %#x, status %#x\n",
+			 val, mmc_readl(host, REG_STAS));
+		return 1;
+	}
+
+	dev_info(host->dev, "SD signal switched to 1.8 V\n");
+	return 0;
+}
+
+/* Clear the data state left by a failed sample before the next CMD19. */
+static int sunxi_mmc_a733_reset_tap(struct sunxi_mmc_host *host, u32 tap)
+{
+	struct mmc_ios *ios = &host->mmc->ios;
+	int ret;
+
+	ret = sunxi_mmc_init_host(host);
+	if (ret)
+		return ret;
+
+	sunxi_mmc_set_bus_width(host, ios->bus_width);
+	ret = sunxi_mmc_clk_set_rate(host, ios);
+	if (ret)
+		return ret;
+
+	sunxi_mmc_tap(host, tap);
+	return 0;
+}
+
+/*
+ * The BSP uses 64 linear delay taps and a minimum window of 12.
+ * Check the tuning pattern through the MMC core, then verify the centre
+ * independently. A failed scan must not be reported as tuned.
+ */
+static int sunxi_mmc_a733_tune(struct mmc_host *mmc, u32 opcode)
+{
+	struct sunxi_mmc_host *host = mmc_priv(mmc);
+	unsigned int i, start = 0, len = 0, best = 0;
+	unsigned int mid, trial;
+	int ret = -EIO;
+
+	if (opcode != MMC_SEND_TUNING_BLOCK || !sunxi_mmc_delay_mode(host))
+		return -EINVAL;
+
+	dev_info(host->dev, "CMD19 scan at %u Hz\n", mmc->actual_clock);
+	host->scanning = true;
+	for (i = 0; i <= SDXC_CAL_DL_MASK; i++) {
+		if (sunxi_mmc_a733_reset_tap(host, i))
+			goto done;
+		for (trial = 0; trial < 20; trial++)
+			if (mmc_send_tuning(mmc, opcode, NULL))
+				break;
+		if (trial < 20) {
+			len = 0;
+			continue;
+		}
+		if (++len > best) {
+			best = len;
+			start = i + 1 - len;
+		}
+	}
+
+	if (best < 12)
+		goto done;
+
+	mid = start + (best - 1) / 2;
+	if (sunxi_mmc_a733_reset_tap(host, mid))
+		goto done;
+	for (i = 0; i < 3; i++)
+		if (mmc_send_tuning(mmc, opcode, NULL))
+			goto done;
+
+	host->sample_tap = mid;
+	dev_info(host->dev, "CMD19 at %u Hz: taps %u-%u, selected %u\n",
+		 mmc->actual_clock, start, start + best - 1, mid);
+	ret = 0;
+done:
+	host->scanning = false;
+	if (ret) {
+		sunxi_mmc_a733_reset_tap(host, host->sample_tap);
+		dev_err(host->dev, "CMD19 failed at %u Hz, best window %u\n",
+			mmc->actual_clock, best);
+	}
+
+	return ret;
 }
 
 static const struct mmc_host_ops sunxi_mmc_ops = {
@@ -1498,6 +1691,30 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 		mmc->caps &= ~(MMC_CAP_3_3V_DDR | MMC_CAP_1_8V_DDR |
 			       MMC_CAP_1_2V_DDR | MMC_CAP_UHS);
 		mmc->caps2 &= ~MMC_CAP2_HS200;
+	}
+
+	/* Leave SDIO, eMMC and older device trees on the original path. */
+	if (of_device_is_compatible(pdev->dev.of_node, "allwinner,sun60i-a733-mmc") &&
+	    (mmc->caps2 & MMC_CAP2_NO_SDIO) && (mmc->caps2 & MMC_CAP2_NO_MMC) &&
+	    (mmc->caps & (MMC_CAP_UHS_SDR104 | MMC_CAP_UHS_SDR50))) {
+		struct mmc_host_ops *ops;
+
+		if (IS_ERR(mmc->supply.vqmmc) ||
+		    !regulator_is_supported_voltage(mmc->supply.vqmmc, 1800000, 1800000) ||
+		    !regulator_is_supported_voltage(mmc->supply.vqmmc, 3300000, 3300000)) {
+			mmc->caps &= ~MMC_CAP_UHS;
+		} else {
+			ops = devm_kmemdup(&pdev->dev, &sunxi_mmc_ops,
+					    sizeof(*ops), GFP_KERNEL);
+			if (!ops) {
+				ret = -ENOMEM;
+				goto error_free_dma;
+			}
+			ops->execute_tuning = sunxi_mmc_a733_tune;
+			mmc->ops = ops;
+			host->a733_sd = true;
+			mmc->caps &= ~MMC_CAP_UHS_DDR50;
+		}
 	}
 
 	/* TODO: This driver doesn't support HS400 mode yet */

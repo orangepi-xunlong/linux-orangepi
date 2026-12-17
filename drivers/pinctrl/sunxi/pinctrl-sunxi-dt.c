@@ -263,6 +263,9 @@ static void fill_pin_function(struct device *dev, struct device_node *node,
 	int pin, i, index;
 	u8 muxval;
 
+	if (of_node_name_eq(node, "regulator-pf"))
+		return;
+
 	if (of_property_read_string(node, "function", &funcname)) {
 		dev_warn(dev, "missing \"function\" property\n");
 		return;
