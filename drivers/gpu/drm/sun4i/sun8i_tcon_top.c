@@ -24,6 +24,7 @@ struct sun8i_tcon_top_quirks {
 	 * to HDMI and clear TVE mode in TCON_TOP_TCON_TV_SETUP_REG.
 	 */
 	bool no_de_mux;
+	bool lcd_only;
 };
 
 static bool sun8i_tcon_top_node_is_tcon_top(struct device_node *node)
@@ -251,6 +252,15 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
 		goto err_disable_ahb;
 	}
 
+	/*
+	 * A733 VO0 has no TV or HDMI output. The LCD and DSI module
+	 * clocks come from the CCU, independently of the VO1 gates.
+	 */
+	if (quirks->lcd_only) {
+		dev_set_drvdata(dev, tcon_top);
+		return 0;
+	}
+
 	if (quirks->no_de_mux) {
 		writel(readl(regs + TCON_TOP_TCON_TV_SETUP_REG) &
 		       ~TCON_TOP_TV_SETUP_TVE_MODE,
@@ -325,10 +335,12 @@ static void sun8i_tcon_top_unbind(struct device *dev, struct device *master,
 				  void *data)
 {
 	struct sun8i_tcon_top *tcon_top = dev_get_drvdata(dev);
+	const struct sun8i_tcon_top_quirks *quirks = device_get_match_data(dev);
 	struct clk_hw_onecell_data *clk_data = tcon_top->clk_data;
 	int i;
 
-	of_clk_del_provider(dev->of_node);
+	if (!quirks->lcd_only)
+		of_clk_del_provider(dev->of_node);
 	for (i = 0; i < CLK_NUM; i++)
 		if (clk_data->hws[i])
 			clk_hw_unregister_gate(clk_data->hws[i]);
@@ -368,6 +380,11 @@ static const struct sun8i_tcon_top_quirks sun50i_h6_tcon_top_quirks = {
 	/* Nothing special */
 };
 
+static const struct sun8i_tcon_top_quirks sun60i_a733_lcd_top_quirks = {
+	.no_de_mux	= true,
+	.lcd_only	= true,
+};
+
 static const struct sun8i_tcon_top_quirks sun60i_a733_tcon_top_quirks = {
 	.no_de_mux	= true,
 };
@@ -385,6 +402,10 @@ const struct of_device_id sun8i_tcon_top_of_table[] = {
 	{
 		.compatible = "allwinner,sun50i-h6-tcon-top",
 		.data = &sun50i_h6_tcon_top_quirks
+	},
+	{
+		.compatible = "allwinner,sun60i-a733-tcon-lcd-top",
+		.data = &sun60i_a733_lcd_top_quirks
 	},
 	{
 		.compatible = "allwinner,sun60i-a733-tcon-top",

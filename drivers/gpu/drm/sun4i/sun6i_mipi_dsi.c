@@ -1178,8 +1178,8 @@ static int sun6i_dsi_probe(struct platform_device *pdev)
 
 	dsi->dphy = devm_phy_get(dev, "dphy");
 	if (IS_ERR(dsi->dphy)) {
-		dev_err(dev, "Couldn't get the MIPI D-PHY\n");
-		ret = PTR_ERR(dsi->dphy);
+		ret = dev_err_probe(dev, PTR_ERR(dsi->dphy),
+				    "Couldn't get the MIPI D-PHY\n");
 		goto err_unprotect_clk;
 	}
 
@@ -1244,6 +1244,10 @@ static const struct of_device_id sun6i_dsi_of_table[] = {
 	},
 	{
 		.compatible	= "allwinner,sun50i-a100-mipi-dsi",
+		.data		= &sun50i_a100_mipi_dsi_variant,
+	},
+	{
+		.compatible	= "allwinner,sun60i-a733-mipi-dsi",
 		.data		= &sun50i_a100_mipi_dsi_variant,
 	},
 	{ }
