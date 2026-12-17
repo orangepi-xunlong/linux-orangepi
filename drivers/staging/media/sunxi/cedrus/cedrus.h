@@ -138,6 +138,7 @@ struct cedrus_ctx {
 
 	struct v4l2_pix_format		src_fmt;
 	struct v4l2_pix_format		dst_fmt;
+	bool				compose_half;
 	struct cedrus_dec_ops		*current_codec;
 	unsigned int			bit_depth;
 	unsigned int			vp9_depth;

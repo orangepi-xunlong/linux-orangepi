@@ -361,6 +361,12 @@ static int cedrus_g_selection(struct file *file, void *priv, struct v4l2_selecti
 	case V4L2_SEL_TGT_COMPOSE_PADDED:
 		return 0;
 	case V4L2_SEL_TGT_COMPOSE:
+		if (ctx->compose_half) {
+			s->r.width = ctx->src_fmt.width / 2;
+			s->r.height = ctx->src_fmt.height / 2;
+			return 0;
+		}
+		fallthrough;
 	case V4L2_SEL_TGT_COMPOSE_DEFAULT:
 		if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
 		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
@@ -371,6 +377,39 @@ static int cedrus_g_selection(struct file *file, void *priv, struct v4l2_selecti
 	default:
 		return -EINVAL;
 	}
+}
+
+/*
+ * Keep the coded picture and DPB at full resolution. Only the linear
+ * second output goes through the VE scaler. CAPTURE retains its negotiated
+ * stride and plane offsets, as required by the V4L2 selection API.
+ */
+static int cedrus_s_selection(struct file *file, void *priv, struct v4l2_selection *s)
+{
+	struct cedrus_ctx *ctx = cedrus_file2ctx(file);
+	struct vb2_queue *vq;
+	bool half;
+
+	if (s->type != V4L2_BUF_TYPE_VIDEO_CAPTURE ||
+	    s->target != V4L2_SEL_TGT_COMPOSE || s->r.left || s->r.top ||
+	    !cedrus_is_capable(ctx, CEDRUS_CAPABILITY_P010) ||
+	    ctx->dst_fmt.pixelformat != V4L2_PIX_FMT_P010 ||
+	    ctx->src_fmt.width != 3840 || ctx->src_fmt.height != 2160 ||
+	    (ctx->src_fmt.pixelformat != V4L2_PIX_FMT_HEVC_SLICE &&
+	     ctx->src_fmt.pixelformat != V4L2_PIX_FMT_VP9_FRAME))
+		return -EINVAL;
+
+	vq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, s->type);
+	if (vb2_is_busy(vq))
+		return -EBUSY;
+
+	half = s->r.width == 1920 && s->r.height == 1080;
+	if (!half && (s->r.width != ctx->src_fmt.width ||
+		      s->r.height != ctx->src_fmt.height))
+		return -ERANGE;
+
+	ctx->compose_half = half;
+	return 0;
 }
 
 static int cedrus_try_fmt_vid_cap(struct file *file, void *priv,
@@ -417,12 +456,14 @@ static int cedrus_s_fmt_vid_cap(struct file *file, void *priv,
 		return ret;
 
 	ctx->dst_fmt = f->fmt.pix;
+	ctx->compose_half = false;
 
 	return 0;
 }
 
 void cedrus_reset_cap_format(struct cedrus_ctx *ctx)
 {
+	ctx->compose_half = false;
 	/* Preserve native precision unless userspace selects NV12. */
 	ctx->dst_fmt.pixelformat = 0;
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
@@ -528,6 +569,7 @@ const struct v4l2_ioctl_ops cedrus_ioctl_ops = {
 
 	.vidioc_enum_fmt_vid_cap	= cedrus_enum_fmt_vid_cap,
 	.vidioc_g_selection		= cedrus_g_selection,
+	.vidioc_s_selection		= cedrus_s_selection,
 	.vidioc_g_fmt_vid_cap		= cedrus_g_fmt_vid_cap,
 	.vidioc_try_fmt_vid_cap		= cedrus_try_fmt_vid_cap,
 	.vidioc_s_fmt_vid_cap		= cedrus_s_fmt_vid_cap,

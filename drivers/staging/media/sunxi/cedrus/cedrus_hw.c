@@ -293,6 +293,8 @@ void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
 	struct cedrus_dev *dev = ctx->dev;
 	u32 dimensions = width << 16 | height;
+	u32 out = dimensions, step = VE_SCALER_STEP_UNITY;
+	u32 inverse = VE_SCALER_STEP_UNITY, coef = VE_SCALER_COEF_PASSTHROUGH;
 	unsigned int stride = fmt->bytesperline;
 	struct v4l2_pix_format recon = *fmt;
 	unsigned int i;
@@ -320,15 +322,22 @@ void cedrus_p010_output(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 		     cedrus_2bit_stride(fmt->width));
 
 	/* A733 routes the secondary output through the scaler even at 1:1. */
+	if (ctx->compose_half) {
+		/* Q12 ratios minus one, two-tap Q7 box filter in both axes. */
+		out = (width / 2) << 16 | (height / 2);
+		step = VE_SCALER_STEP_DOUBLE;
+		inverse = VE_SCALER_STEP_HALF;
+		coef = VE_SCALER_COEF_BOX;
+	}
 	cedrus_write(dev, VE_SCALER_INPUT_SIZE, dimensions);
-	cedrus_write(dev, VE_SCALER_OUTPUT_SIZE, dimensions);
-	cedrus_write(dev, VE_SCALER_STEP, VE_SCALER_STEP_UNITY);
-	cedrus_write(dev, VE_SCALER_INV_STEP, VE_SCALER_STEP_UNITY);
+	cedrus_write(dev, VE_SCALER_OUTPUT_SIZE, out);
+	cedrus_write(dev, VE_SCALER_STEP, step);
+	cedrus_write(dev, VE_SCALER_INV_STEP, inverse);
 	cedrus_write(dev, VE_SCALER_LINE_BUFFER, scaler_dma >> 8);
 	cedrus_write(dev, VE_SCALER_COEF_IDX, VE_SCALER_COEF_IDX_INIT);
-	/* 32 passthrough coefficients for each of the two scaler axes. */
+	/* 32 phase coefficients for each of the two scaler axes. */
 	for (i = 0; i < 64; i++)
-		cedrus_write(dev, VE_SCALER_COEF_DATA, VE_SCALER_COEF_PASSTHROUGH);
+		cedrus_write(dev, VE_SCALER_COEF_DATA, coef);
 }
 
 int cedrus_hw_suspend(struct device *device)
