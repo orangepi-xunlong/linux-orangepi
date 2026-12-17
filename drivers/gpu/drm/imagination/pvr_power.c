@@ -20,6 +20,7 @@
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/pwrseq/consumer.h>
+#include <linux/regulator/consumer.h>
 #include <linux/reset.h>
 #include <linux/timer.h>
 #include <linux/types.h>
@@ -335,6 +336,11 @@ const struct pvr_power_sequence_ops pvr_power_sequence_ops_manual = {
 static int pvr_power_init_pwrseq(struct pvr_device *pvr_dev)
 {
 	struct device *dev = from_pvr_device(pvr_dev)->dev;
+	int err;
+
+	err = devm_regulator_get_enable_optional(dev, "gpu");
+	if (err && err != -ENODEV)
+		return dev_err_probe(dev, err, "Failed to enable GPU supply\n");
 
 	pvr_dev->pwrseq = devm_pwrseq_get(dev, "gpu-power");
 	if (IS_ERR(pvr_dev->pwrseq)) {
