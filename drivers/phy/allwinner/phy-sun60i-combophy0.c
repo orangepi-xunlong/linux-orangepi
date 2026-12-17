@@ -633,7 +633,7 @@ static const struct phy_ops sun60i_combophy_ops = {
 };
 
 static struct phy *sun60i_combophy_xlate(struct device *dev,
-					struct of_phandle_args *args)
+					const struct of_phandle_args *args)
 {
 	struct sun60i_combophy *cphy = dev_get_drvdata(dev);
 

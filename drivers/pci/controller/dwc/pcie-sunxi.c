@@ -67,7 +67,7 @@
 #define SMLH_LINK_UP			BIT(0)
 #define RDLH_LINK_UP			BIT(1)
 
-/* Synopsys DWC port logic bit in PCIE_TIMER_CTRL_MAX_FUNC_NUM (0x718) */
+/* Synopsys DWC port logic bit in PCIE_PCIE_TIMER_CTRL_MAX_FUNC_NUM (0x718) */
 #define PCIE_AXI_CTO_RESP_EN		BIT(19)
 
 #define PCIE_SLV_CLK_RATE		400000000UL
@@ -249,11 +249,11 @@ static int sunxi_pcie_host_init(struct dw_pcie_rp *pp)
 
 	/* Enable AXI completion timeout response and clear coherency regs */
 	dw_pcie_dbi_ro_wr_en(pci);
-	val = dw_pcie_readl_dbi(pci, TIMER_CTRL_MAX_FUNC_NUM);
+	val = dw_pcie_readl_dbi(pci, PCIE_TIMER_CTRL_MAX_FUNC_NUM);
 	val |= PCIE_AXI_CTO_RESP_EN;
-	dw_pcie_writel_dbi(pci, TIMER_CTRL_MAX_FUNC_NUM, val);
-	dw_pcie_writel_dbi(pci, COHERENCY_CTRL1, 0);
-	dw_pcie_writel_dbi(pci, COHERENCY_CTRL3, 0);
+	dw_pcie_writel_dbi(pci, PCIE_TIMER_CTRL_MAX_FUNC_NUM, val);
+	dw_pcie_writel_dbi(pci, COHERENCY_CONTROL_1_OFF, 0);
+	dw_pcie_writel_dbi(pci, COHERENCY_CONTROL_3_OFF, 0);
 	dw_pcie_dbi_ro_wr_dis(pci);
 
 	return 0;
