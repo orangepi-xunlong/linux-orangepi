@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/i2c/ovti,ov13850.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: OmniVision OV13850 CMOS image sensor
+
+maintainers:
+  - Linux Media Mailing List <linux-media@vger.kernel.org>
+
+description:
+  The OV13850 is a 13 megapixel Bayer sensor with a CSI-2 output.
+  This binding describes the four-lane wiring with a 24 MHz input clock.
+  Modules with local fixed supplies may omit the supply phandles.
+
+properties:
+  compatible:
+    const: ovti,ov13850
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+    description: Active-low reset input.
+
+  powerdown-gpios:
+    maxItems: 1
+    description: Active-low power-down input.
+
+  avdd-supply:
+    description: Analog supply.
+  dovdd-supply:
+    description: I/O supply.
+  dvdd-supply:
+    description: Digital core supply.
+
+  port:
+    $ref: /schemas/graph.yaml#/$defs/port-base
+    unevaluatedProperties: false
+    properties:
+      endpoint:
+        $ref: /schemas/media/video-interfaces.yaml#
+        unevaluatedProperties: false
+        properties:
+          data-lanes:
+            items:
+              - const: 1
+              - const: 2
+              - const: 3
+              - const: 4
+          link-frequencies:
+            contains:
+              const: 300000000
+        required:
+          - data-lanes
+          - link-frequencies
+    required:
+      - endpoint
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - port
+
+additionalProperties: false
+...
