@@ -320,6 +320,13 @@
 				bias-pull-up;
 			};
 
+			dsi1_pd10_pins: dsi1-pd10-pins {
+				pins = "PD10", "PD11", "PD12", "PD13", "PD14",
+				       "PD15", "PD16", "PD17", "PD18", "PD19";
+				function = "dsi1";
+				allwinner,pinmux = <4>;
+			};
+
 			i2s4_pk0_pins: i2s4-pk0-pins {
 				pins = "PK0", "PK1", "PK2", "PK3", "PK4";
 				function = "i2s4";
@@ -1009,6 +1016,106 @@
 					};
 				};
 			};
+		};
+
+		tcon_top0: tcon-top@5500000 {
+			compatible = "allwinner,sun60i-a733-tcon-lcd-top";
+			reg = <0x05500000 0x1000>;
+			clocks = <&ccu CLK_BUS_DPSS_TOP0>,
+				 <&ccu CLK_AHB_VID_COUT0>;
+			clock-names = "bus", "ahb";
+			resets = <&ccu RST_BUS_DPSS_TOP0>,
+				 <&ccu RST_BUS_VIDEO_OUT0>;
+			power-domains = <&pck600 PD_VO>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				/* Select the DE mixer only when wiring a panel. */
+				tcon_top0_in: port@0 {
+					reg = <0>;
+				};
+
+				tcon_top0_out: port@1 {
+					reg = <1>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					tcon_top0_out_lcd1: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&tcon_lcd1_in_top>;
+					};
+				};
+			};
+		};
+
+		tcon_lcd1: lcd-controller@5502000 {
+			compatible = "allwinner,sun60i-a733-tcon-lcd";
+			reg = <0x05502000 0x1000>;
+			interrupts = <GIC_SPI 55 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_TCON_LCD1>, <&ccu CLK_TCON_LCD1>;
+			clock-names = "ahb", "tcon-ch0";
+			clock-output-names = "tcon-lcd1-pixel";
+			#clock-cells = <0>;
+			resets = <&ccu RST_BUS_TCON_LCD1>;
+			reset-names = "lcd";
+			power-domains = <&pck600 PD_VO>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					tcon_lcd1_in_top: endpoint {
+						remote-endpoint = <&tcon_top0_out_lcd1>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+
+					tcon_lcd1_out_dsi1: endpoint {
+						remote-endpoint = <&dsi1_in_lcd1>;
+					};
+				};
+			};
+		};
+
+		dsi1: dsi@5508000 {
+			compatible = "allwinner,sun60i-a733-mipi-dsi";
+			reg = <0x05508000 0x1000>;
+			interrupts = <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_DSI1>, <&ccu CLK_DSI1>;
+			clock-names = "bus", "mod";
+			resets = <&ccu RST_BUS_DSI1>;
+			power-domains = <&pck600 PD_VO>;
+			phys = <&dsi1_dphy>;
+			phy-names = "dphy";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			port {
+				dsi1_in_lcd1: endpoint {
+					remote-endpoint = <&tcon_lcd1_out_dsi1>;
+				};
+			};
+		};
+
+		dsi1_dphy: phy@5509000 {
+			compatible = "allwinner,sun60i-a733-mipi-dphy";
+			reg = <0x05509000 0x200>;
+			clocks = <&ccu CLK_BUS_DSI1>, <&ccu CLK_DSI1>, <&hosc>;
+			clock-names = "bus", "mod", "ref";
+			resets = <&ccu RST_BUS_DSI1>;
+			power-domains = <&pck600 PD_VO>;
+			#phy-cells = <0>;
+			status = "disabled";
 		};
 
 		tcon_top1: tcon-top@5510000 {

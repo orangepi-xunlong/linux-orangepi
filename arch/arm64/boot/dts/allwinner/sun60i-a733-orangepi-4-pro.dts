@@ -137,6 +137,13 @@
 	};
 };
 
+/* DSI1 on the display connector. Panel power and timing are module-specific. */
+&dsi1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&dsi1_pd10_pins>;
+	vcc-dsi-supply = <&reg_vcc1v8>;
+};
+
 &hosc {
 	/* Y1 is 26 MHz; CK-SEL1/CK-SEL0 straps select 1/0. */
 	clock-frequency = <26000000>;
