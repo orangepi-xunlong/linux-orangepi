@@ -860,6 +860,7 @@ static int es8389_mute(struct snd_soc_dai *dai, int mute, int direction)
 	struct snd_soc_component *component = dai->component;
 	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
 	unsigned int regv;
+	int ret;
 
 	if (mute) {
 		if (direction == SNDRV_PCM_STREAM_PLAYBACK) {
@@ -870,7 +871,9 @@ static int es8389_mute(struct snd_soc_dai *dai, int mute, int direction)
 						0x03, 0x03);
 		}
 	} else {
-		regmap_read(es8389->regmap, ES8389_CSM_STATE1, &regv);
+		ret = regmap_read(es8389->regmap, ES8389_CSM_STATE1, &regv);
+		if (ret)
+			return ret;
 		if ((regv & ES8389_CSM_STATE1_STATE_MASK) != ES8389_STATE_ON) {
 			regmap_write(es8389->regmap, ES8389_DAC_RESET, 0X02);
 			regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0xE4);
@@ -889,6 +892,10 @@ static int es8389_mute(struct snd_soc_dai *dai, int mute, int direction)
 		} else {
 			regmap_update_bits(es8389->regmap, ES8389_ADC_HPF1, 0x0f, es8389->hpfl);
 			regmap_update_bits(es8389->regmap, ES8389_ADC_HPF2, 0x0f, es8389->hpfr);
+			/* Allow the analog input and DC blocking filter to settle. */
+			if (!es8389->mclk &&
+			    (regv & ES8389_CSM_STATE1_STATE_MASK) != ES8389_STATE_ON)
+				msleep(160);
 			regmap_update_bits(es8389->regmap, ES8389_ADC_FORMAT_MUTE,
 						0x03, 0x00);
 		}
@@ -936,8 +943,13 @@ static void es8389_init(struct snd_soc_component *component)
 	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
 	unsigned int reg;
 
-	regmap_read(es8389->regmap, ES8389_MAX_REGISTER, &reg);
-	es8389->version = reg;
+	/*
+	 * With a stream-supplied MCLK the revision register is inaccessible
+	 * during probe. Keep the conservative DAC startup delay in that case.
+	 */
+	if (es8389->mclk &&
+	    !regmap_read(es8389->regmap, ES8389_MAX_REGISTER, &reg))
+		es8389->version = reg;
 	regmap_write(es8389->regmap, ES8389_ISO_CTL, 0x56);
 	regmap_write(es8389->regmap, ES8389_RESET, 0x7E);
 	regmap_write(es8389->regmap, ES8389_ISO_CTL, 0x38);
@@ -1002,7 +1014,9 @@ static void es8389_init(struct snd_soc_component *component)
 	regmap_write(es8389->regmap, ES8389_SYSTEM4C, 0xC0);
 	regmap_write(es8389->regmap, ES8389_RESET, 0x00);
 	regmap_write(es8389->regmap, ES8389_CLK_OFF1, 0xC1);
-	regmap_write(es8389->regmap, ES8389_RESET, 0x01);
+	/* Leave the digital core in reset until the stream clocks are set. */
+	if (es8389->mclk)
+		regmap_write(es8389->regmap, ES8389_RESET, 0x01);
 	regmap_write(es8389->regmap, ES8389_DAC_RESET, 0x02);
 
 	regmap_update_bits(es8389->regmap, ES8389_ADC_FORMAT_MUTE, 0x03, 0x03);
@@ -1050,6 +1064,7 @@ disable_bypass:
 
 static int es8389_probe(struct snd_soc_component *component)
 {
+	unsigned int id;
 	int ret;
 	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
 
@@ -1072,28 +1087,48 @@ static int es8389_probe(struct snd_soc_component *component)
 		return ret;
 	}
 
+	/* Do not publish a silent PCM device when the control bus is down. */
+	usleep_range(5000, 6000);
+	ret = regmap_read(es8389->regmap, ES8389_CHIP_ID0, &id);
+	if (ret)
+		goto err_power;
+	if (id != 0x83) {
+		ret = -ENODEV;
+		goto err_power;
+	}
+	ret = regmap_read(es8389->regmap, ES8389_CHIP_ID1, &id);
+	if (ret)
+		goto err_power;
+	if (id != 0x89) {
+		ret = -ENODEV;
+		goto err_power;
+	}
+
 	es8389->hpf_freq = ES8389_HPF_DEFAULT;
 	es8389_init(component);
 	es8389_standby(component);
 
 	return 0;
+
+err_power:
+	regulator_bulk_disable(ARRAY_SIZE(es8389_core_supplies), es8389->core_supply);
+	clk_disable_unprepare(es8389->mclk);
+	return dev_err_probe(component->dev, ret, "ES8389 identification failed\n");
+}
+
+static void es8389_quiesce(struct es8389_private *es8389)
+{
+	/* Deep isolation makes the control port inaccessible on warm reset. */
+	regmap_update_bits(es8389->regmap, ES8389_DAC_FORMAT_MUTE, 0x03, 0x03);
+	regmap_write(es8389->regmap, ES8389_HPSW, 0);
 }
 
 static void es8389_remove(struct snd_soc_component *component)
 {
 	struct es8389_private *es8389 = snd_soc_component_get_drvdata(component);
 
-	regmap_write(es8389->regmap, ES8389_MASTER_MODE, 0x28);
-	regmap_write(es8389->regmap, ES8389_HPSW, 0x00);
-	regmap_write(es8389->regmap, ES8389_VMID, 0x00);
-	regmap_write(es8389->regmap, ES8389_RESET, 0x00);
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0xCC);
-	usleep_range(500000, 550000);//500MS
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0x00);
-	regmap_write(es8389->regmap, ES8389_ANA_CTL1, 0x08);
-	regmap_write(es8389->regmap, ES8389_ISO_CTL, 0xC1);
-	regmap_write(es8389->regmap, ES8389_PULL_DOWN, 0x00);
-
+	es8389_quiesce(es8389);
+	regulator_bulk_disable(ARRAY_SIZE(es8389_core_supplies), es8389->core_supply);
 }
 
 static const struct snd_soc_component_driver soc_codec_dev_es8389 = {
@@ -1125,22 +1160,7 @@ static const struct regmap_config es8389_regmap = {
 
 static void es8389_i2c_shutdown(struct i2c_client *i2c)
 {
-	struct es8389_private *es8389;
-
-	es8389 = i2c_get_clientdata(i2c);
-
-	regmap_write(es8389->regmap, ES8389_MASTER_MODE, 0x28);
-	regmap_write(es8389->regmap, ES8389_HPSW, 0x00);
-	regmap_write(es8389->regmap, ES8389_VMID, 0x00);
-	regmap_write(es8389->regmap, ES8389_RESET, 0x00);
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0xCC);
-	usleep_range(500000, 550000);//500MS
-	regmap_write(es8389->regmap, ES8389_CSM_JUMP, 0x00);
-	regmap_write(es8389->regmap, ES8389_ANA_CTL1, 0x08);
-	regmap_write(es8389->regmap, ES8389_ISO_CTL, 0xC1);
-	regmap_write(es8389->regmap, ES8389_PULL_DOWN, 0x00);
-
-	regulator_bulk_disable(ARRAY_SIZE(es8389_core_supplies), es8389->core_supply);
+	es8389_quiesce(i2c_get_clientdata(i2c));
 }
 
 static int es8389_i2c_probe(struct i2c_client *i2c_client)
@@ -1172,7 +1192,7 @@ static int es8389_i2c_probe(struct i2c_client *i2c_client)
 				     "ES8389 is unable to get mclk\n");
 
 	if (!es8389->mclk)
-		dev_err(&i2c_client->dev, "%s, assuming static mclk\n", __func__);
+		dev_dbg(&i2c_client->dev, "MCLK supplied externally\n");
 
 	ret =  devm_snd_soc_register_component(&i2c_client->dev,
 			&soc_codec_dev_es8389,
