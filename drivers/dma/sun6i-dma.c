@@ -599,7 +599,8 @@ static irqreturn_t sun6i_dma_interrupt(int irq, void *dev_id)
 	int i, j, ret = IRQ_NONE;
 	u32 status;
 
-	for (i = 0; i < sdev->num_pchans / sdev->cfg->num_channels_per_reg; i++) {
+	for (i = 0; i < DIV_ROUND_UP(sdev->num_pchans,
+				   sdev->cfg->num_channels_per_reg); i++) {
 		status = sun6i_read_irq_stat(sdev, i);
 		if (!status)
 			continue;
@@ -609,8 +610,12 @@ static irqreturn_t sun6i_dma_interrupt(int irq, void *dev_id)
 
 		sun6i_write_irq_stat(sdev, i, status);
 
-		for (j = 0; (j < sdev->cfg->num_channels_per_reg) && status; j++) {
-			pchan = sdev->pchans + j;
+		for (j = 0; j < sdev->cfg->num_channels_per_reg && status; j++) {
+			unsigned int chan = i * sdev->cfg->num_channels_per_reg + j;
+
+			if (chan >= sdev->num_pchans)
+				break;
+			pchan = sdev->pchans + chan;
 			vchan = pchan->vchan;
 			if (vchan && (status & vchan->irq_type)) {
 				if (vchan->cyclic) {
@@ -1120,7 +1125,8 @@ static inline void sun6i_kill_tasklet(struct sun6i_dma_dev *sdev)
 	int i;
 
 	/* Disable all interrupts from DMA */
-	for (i = 0; i < DMA_MAX_CHANNELS / sdev->cfg->num_channels_per_reg; i++)
+	for (i = 0; i < DIV_ROUND_UP(sdev->num_pchans,
+				   sdev->cfg->num_channels_per_reg); i++)
 		sun6i_write_irq_en(sdev, i, 0);
 
 	/* Prevent spurious interrupts from scheduling the tasklet */
@@ -1479,6 +1485,9 @@ static int sun6i_dma_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "Can't get dma-channels.\n");
 		return ret;
 	}
+	if (!sdc->num_pchans || sdc->num_pchans > DMA_MAX_CHANNELS)
+		return dev_err_probe(&pdev->dev, -EINVAL,
+				     "Invalid DMA channel count %u\n", sdc->num_pchans);
 
 	ret = of_property_read_u32(np, "dma-requests", &sdc->max_request);
 	if (ret && !sdc->max_request) {
