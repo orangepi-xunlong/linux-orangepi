@@ -1693,15 +1693,18 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 		mmc->caps2 &= ~MMC_CAP2_HS200;
 	}
 
-	/* Leave SDIO, eMMC and older device trees on the original path. */
+	/* A733 SD and SDIO share the sampling delay chain. */
 	if (of_device_is_compatible(pdev->dev.of_node, "allwinner,sun60i-a733-mmc") &&
-	    (mmc->caps2 & MMC_CAP2_NO_SDIO) && (mmc->caps2 & MMC_CAP2_NO_MMC) &&
+	    (mmc->caps2 & MMC_CAP2_NO_MMC) &&
+	    (mmc->caps2 & (MMC_CAP2_NO_SD | MMC_CAP2_NO_SDIO)) &&
 	    (mmc->caps & (MMC_CAP_UHS_SDR104 | MMC_CAP_UHS_SDR50))) {
 		struct mmc_host_ops *ops;
 
+		/* A soldered SDIO device may already signal at 1.8 V. */
 		if (IS_ERR(mmc->supply.vqmmc) ||
 		    !regulator_is_supported_voltage(mmc->supply.vqmmc, 1800000, 1800000) ||
-		    !regulator_is_supported_voltage(mmc->supply.vqmmc, 3300000, 3300000)) {
+		    (!(mmc->caps2 & MMC_CAP2_NO_SD) &&
+		     !regulator_is_supported_voltage(mmc->supply.vqmmc, 3300000, 3300000))) {
 			mmc->caps &= ~MMC_CAP_UHS;
 		} else {
 			ops = devm_kmemdup(&pdev->dev, &sunxi_mmc_ops,
