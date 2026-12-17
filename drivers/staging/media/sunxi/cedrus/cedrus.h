@@ -37,6 +37,7 @@
 #define CEDRUS_CAPABILITY_VP9_DEC	BIT(6)
 #define CEDRUS_CAPABILITY_P010		BIT(7)
 #define CEDRUS_CAPABILITY_H264_AFBC	BIT(8)
+#define CEDRUS_CAPABILITY_VP9_AFBC	BIT(9)
 
 enum cedrus_irq_status {
 	CEDRUS_IRQ_NONE,
@@ -107,7 +108,7 @@ struct cedrus_run {
 struct cedrus_buffer {
 	struct v4l2_m2m_buffer          m2m_buf;
 
-	/* Private P010 reference picture, indexed by the CAPTURE buffer. */
+	/* Private reconstruction surface, indexed by the CAPTURE buffer. */
 	void				*recon;
 	dma_addr_t			recon_dma;
 	size_t				recon_size;
@@ -129,6 +130,7 @@ struct cedrus_buffer {
 			/* the decoded size, for scaled prediction from it */
 			u16		width;
 			u16		height;
+			bool		afbc;
 		} vp9;
 	} codec;
 };
@@ -181,6 +183,7 @@ struct cedrus_ctx {
 		} vp8;
 		struct {
 			struct cedrus_vp9_ctx	*priv;
+			bool			afbc;
 		} vp9;
 	} codec;
 };

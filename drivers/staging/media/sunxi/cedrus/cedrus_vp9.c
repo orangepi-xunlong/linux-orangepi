@@ -807,6 +807,23 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 		       height != vp9->last.height))
 		return -EINVAL;
 
+	/*
+	 * The 8-bit DPB is private. The secondary output is the original
+	 * full-size NV12 CAPTURE buffer. Do not apply this layout to the
+	 * high-bit-depth NV12 path or pictures with a different coded size.
+	 */
+	ctx->codec.vp9.afbc = cedrus_is_capable(ctx, CEDRUS_CAPABILITY_VP9_AFBC) &&
+			      !ten_bit && width == 3840 && height == 2160 &&
+			      ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_NV12 &&
+			      ctx->dst_fmt.width == width && ctx->dst_fmt.height == height &&
+			      ctx->src_fmt.width == width && ctx->src_fmt.height == height;
+	if (ctx->codec.vp9.afbc) {
+		int ret = cedrus_alloc_afbc8(ctx, dst_cbuf, 0);
+
+		if (ret)
+			return ret;
+	}
+
 	cap_q = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE);
 
 	/* 6.1 frame(): the parts of uncompressed_header() userspace left us */
@@ -876,6 +893,7 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	};
 	dst_cbuf->codec.vp9.width = width;
 	dst_cbuf->codec.vp9.height = height;
+	dst_cbuf->codec.vp9.afbc = ctx->codec.vp9.afbc;
 
 	cedrus_engine_enable(ctx);
 
@@ -933,6 +951,10 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 			if (ref) {
 				struct cedrus_buffer *rb = vb2_to_cedrus_buffer(ref);
 
+				/* Never feed a linear picture to the AFBC reader or vice versa. */
+				if (rb->codec.vp9.afbc != ctx->codec.vp9.afbc ||
+				    (ctx->codec.vp9.afbc && !rb->recon))
+					return -EINVAL;
 				rw = rb->codec.vp9.width ?: width;
 				rh = rb->codec.vp9.height ?: height;
 			} else {
@@ -1006,6 +1028,8 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	if (p010) {
 		cedrus_p010_output(ctx, &run->dst->vb2_buf, width, height,
 				   vp9->scaler_dma);
+	} else if (ctx->codec.vp9.afbc) {
+		cedrus_nv12_output(ctx, &run->dst->vb2_buf, vp9->scaler_dma);
 	} else if (afbc) {
 		cedrus_afbc_output(ctx);
 	} else if (ten_bit) {
@@ -1047,7 +1071,7 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 
 	/* the vendor sets DDR consistency for one narrow width band only */
 	reg = VE_DEC_H265_CTRL_IRQ_MASK;
-	if (p010)
+	if (p010 || ctx->codec.vp9.afbc)
 		reg |= VE_DEC_H265_CTRL_SECOND_OUT;
 	if (width > 128 && width <= 192 && height > 64)
 		reg |= VE_DEC_H265_CTRL_DDR_CONSISTENCY_EN;
@@ -1088,6 +1112,7 @@ static void cedrus_vp9_free(struct cedrus_ctx *ctx)
 	kfree(vp9->seg_map);
 	kfree(vp9);
 	ctx->codec.vp9.priv = NULL;
+	ctx->codec.vp9.afbc = false;
 }
 
 static int cedrus_vp9_start(struct cedrus_ctx *ctx)
