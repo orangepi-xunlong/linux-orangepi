@@ -337,7 +337,7 @@ static const struct sunxi_pck600_desc sun60i_a733_pck600_desc = {
 	.pd_descs = sun60i_a733_pck600_pds,
 	.num_domains = ARRAY_SIZE(sun60i_a733_pck600_pds),
 	/* Keep unused domains under firmware ownership during bring-up. */
-	.managed_domains = BIT(PD_DE_SYS) | BIT(PD_VO1) |
+	.managed_domains = BIT(PD_DE_SYS) | BIT(PD_VO) | BIT(PD_VO1) |
 			   BIT(PD_VE_DEC) | BIT(PD_VE_ENC) |
 			   BIT(PD_GPU_TOP) | BIT(PD_GPU_CORE) |
 			   BIT(PD_PCIE) | BIT(PD_USB2) | BIT(PD_NPU),
