@@ -144,7 +144,7 @@ sun60i_de35_rcq_regmap_init(struct device *dev, void __iomem *mmio,
 static unsigned int
 sun60i_de35_rcq_collect(struct sun60i_de35_rcq *rcq,
 			struct sun60i_de35_rcq_head *heads,
-			unsigned int count, unsigned int max_heads)
+			unsigned int count, unsigned int max_heads, u32 mask)
 {
 	unsigned int i;
 
@@ -155,6 +155,9 @@ sun60i_de35_rcq_collect(struct sun60i_de35_rcq *rcq,
 		struct sun60i_de35_rcq_block *blk = &rcq->blocks[i];
 		dma_addr_t addr;
 
+		/* Each physical plane occupies a 128 KiB bank. */
+		if (!(mask & BIT(blk->offset >> 17)))
+			continue;
 		if (!blk->dirty)
 			continue;
 
@@ -180,19 +183,21 @@ sun60i_de35_rcq_collect(struct sun60i_de35_rcq *rcq,
 }
 
 /*
- * Serialized by DRM atomic commit locking (single CRTC/mixer on A733).
+ * Each CRTC owns a separate queue and a disjoint set of plane banks.
  */
-void sun60i_de35_rcq_commit(struct regmap *top_regs,
+void sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
+			    u32 channel_mask,
 			    struct sun60i_de35_rcq *rcq_a,
 			    struct sun60i_de35_rcq *rcq_b,
 			    struct sun60i_de35_rcq_head *heads,
 			    dma_addr_t heads_dma, unsigned int max_heads)
 {
+	u32 base = id * SUN60I_DE35_DISPLAY_STRIDE;
 	unsigned int count = 0;
 	u32 val;
 	int ret;
 
-	ret = regmap_read_poll_timeout(top_regs, SUN60I_DE35_TOP_RCQ_CTL, val,
+	ret = regmap_read_poll_timeout(top_regs, base + SUN60I_DE35_TOP_RCQ_CTL, val,
 				       !(val & SUN60I_DE35_TOP_RCQ_CTL_UPDATE),
 				       100, 50000);
 	if (ret) {
@@ -201,20 +206,20 @@ void sun60i_de35_rcq_commit(struct regmap *top_regs,
 		return;
 	}
 
-	count = sun60i_de35_rcq_collect(rcq_a, heads, count, max_heads);
-	count = sun60i_de35_rcq_collect(rcq_b, heads, count, max_heads);
+	count = sun60i_de35_rcq_collect(rcq_a, heads, count, max_heads, ~0U);
+	count = sun60i_de35_rcq_collect(rcq_b, heads, count, max_heads, channel_mask);
 	if (!count)
 		return;
 
 	/* Ensure descriptor and shadow register writes reach memory before DMA */
 	dma_wmb();
 
-	regmap_write(top_regs, SUN60I_DE35_TOP_RCQ_HADDR_L,
+	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_HADDR_L,
 		     lower_32_bits(heads_dma));
-	regmap_write(top_regs, SUN60I_DE35_TOP_RCQ_HADDR_H,
+	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_HADDR_H,
 		     upper_32_bits(heads_dma));
-	regmap_write(top_regs, SUN60I_DE35_TOP_RCQ_LEN,
+	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_LEN,
 		     count * sizeof(*heads));
-	regmap_write(top_regs, SUN60I_DE35_TOP_RCQ_CTL,
+	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_CTL,
 		     SUN60I_DE35_TOP_RCQ_CTL_UPDATE);
 }

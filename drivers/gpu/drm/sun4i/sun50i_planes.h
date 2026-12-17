@@ -40,7 +40,7 @@ struct sun50i_planes {
 
 struct drm_plane **
 sun50i_planes_setup(struct device *dev, struct drm_device *drm,
-		    unsigned int mixer);
+		    unsigned int mixer, bool dual, u32 *channel_mask);
 unsigned int sun50i_planes_rcq_num_blocks(void);
 struct sun60i_de35_rcq *sun50i_planes_get_rcq(struct device *dev);
 

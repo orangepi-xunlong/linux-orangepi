@@ -35,7 +35,8 @@ sun60i_de35_rcq_regmap_init(struct device *dev, void __iomem *mmio,
 			    const struct regmap_config *config,
 			    struct sun60i_de35_rcq **rcq_out);
 
-void sun60i_de35_rcq_commit(struct regmap *top_regs,
+void sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
+			    u32 channel_mask,
 			    struct sun60i_de35_rcq *rcq_a,
 			    struct sun60i_de35_rcq *rcq_b,
 			    struct sun60i_de35_rcq_head *heads,

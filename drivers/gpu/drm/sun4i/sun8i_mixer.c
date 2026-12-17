@@ -313,7 +313,8 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 		struct sun60i_de35_rcq *planes_rcq;
 
 		planes_rcq = sun50i_planes_get_rcq(mixer->planes_dev);
-		sun60i_de35_rcq_commit(mixer->top_regs,
+		sun60i_de35_rcq_commit(mixer->top_regs, engine->id,
+				       mixer->channel_mask,
 				       mixer->rcq, planes_rcq,
 				       mixer->rcq_heads,
 				       mixer->rcq_heads_dma,
@@ -389,7 +390,8 @@ static struct drm_plane **sun50i_layers_init(struct drm_device *drm,
 	struct drm_plane **planes;
 	int i;
 
-	planes = sun50i_planes_setup(mixer->planes_dev, drm, engine->id);
+	planes = sun50i_planes_setup(mixer->planes_dev, drm, engine->id,
+				     mixer->dual, &mixer->channel_mask);
 	if (IS_ERR(planes))
 		return planes;
 
@@ -416,7 +418,8 @@ static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
 			 mode->hdisplay, mode->vdisplay);
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
-		regmap_write(mixer->top_regs, SUN60I_DE35_TOP_OUT_SIZE, size);
+		regmap_write(mixer->top_regs, SUN60I_DE35_TOP_OUT_SIZE +
+			     engine->id * SUN60I_DE35_DISPLAY_STRIDE, size);
 	else if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
 		regmap_write(mixer->top_regs, SUN50I_MIXER_GLOBAL_SIZE, size);
 	else
@@ -518,25 +521,31 @@ static void sun8i_mixer_init(struct sun8i_mixer *mixer)
 		top_regs = mixer->engine.regs;
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
-		regmap_set_bits(top_regs, SUN60I_DE35_TOP_RESET,
-				BIT(0) | BIT(16));
-		regmap_set_bits(top_regs, SUN60I_DE35_TOP_CLK,
-				BIT(0) | BIT(16));
-		regmap_set_bits(top_regs, SUN60I_DE35_TOP_MBUS_CLK,
-				BIT(0) | BIT(4));
-		/* Route mixer0 to TCON_TV0 (index 4); leave disp1-3 unrouted */
-		regmap_write(top_regs, SUN60I_DE35_TOP_DE2TCON_MUX, 0x0000fff4);
-		/* Route all VCH/UCH channels to mixer0 */
-		regmap_write(top_regs, SUN60I_DE35_TOP_VCH2CORE_MUX, 0);
-		regmap_write(top_regs, SUN60I_DE35_TOP_UCH2CORE_MUX, 0);
-		/*
-		 * Map blender ports 0..5 to match sun60i_a733_planes_quirks
-		 * def_map {0, 6, 7, 1, 2, 8}: vch0, uch0, uch1, vch1, vch2, uch2.
-		 */
-		regmap_write(top_regs, SUN60I_DE35_TOP_PORT2CHN_MUX, 0x00a21980);
-		regmap_write(top_regs, SUN60I_DE35_TOP_BUF_DEPTH, 0x3000);
-		regmap_write(top_regs, SUN60I_DE35_TOP_GLB_CTL, 0x1);
-		regmap_write(top_regs, SUN60I_DE35_TOP_AUTO_CLK, 0x1);
+		unsigned int id = mixer->engine.id;
+		u32 offset = id * SUN60I_DE35_DISPLAY_STRIDE;
+		/* A733 allocates one nibble per display in RESET and CLK. */
+		u32 enable = BIT(4 * id) | BIT(16);
+
+		regmap_set_bits(top_regs, SUN60I_DE35_TOP_RESET, enable);
+		regmap_set_bits(top_regs, SUN60I_DE35_TOP_CLK, enable);
+		regmap_set_bits(top_regs, SUN60I_DE35_TOP_MBUS_CLK, BIT(0) | BIT(4));
+		if (!id) {
+			/* TV0 is output 4. LCD1 is output 1. */
+			regmap_write(top_regs, SUN60I_DE35_TOP_DE2TCON_MUX,
+				     mixer->dual ? 0xff14 : 0xfff4);
+			/* In dual mode VCH2 and UCH1 feed the LCD blender. */
+			regmap_write(top_regs, SUN60I_DE35_TOP_VCH2CORE_MUX,
+				     mixer->dual ? BIT(8) : 0);
+			regmap_write(top_regs, SUN60I_DE35_TOP_UCH2CORE_MUX,
+				     mixer->dual ? BIT(4) : 0);
+		}
+		regmap_write(top_regs, SUN60I_DE35_TOP_PORT2CHN_MUX + 4 * id,
+			     id ? 0x92 : (mixer->dual ? 0xa180 : 0xa21980));
+		/* DE3.5 has 0x3000 line buffer entries, at most 0x2000 per output. */
+		regmap_write(top_regs, SUN60I_DE35_TOP_BUF_DEPTH + 4 * id,
+			     id ? 0x1000 : 0x2000);
+		regmap_write(top_regs, SUN60I_DE35_TOP_GLB_CTL + offset, 1);
+		regmap_write(top_regs, SUN60I_DE35_TOP_AUTO_CLK + offset, 1);
 	} else {
 		/* Enable the mixer */
 		regmap_write(top_regs, SUN8I_MIXER_GLOBAL_CTL,
@@ -630,6 +639,12 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	 * id is needed, it will fail during id matching anyway.
 	 */
 	mixer->engine.id = sun8i_mixer_of_get_id(dev->of_node);
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		mixer->dual = of_property_count_u32_elems(master->of_node,
+							  "allwinner,pipelines") == 2;
+		if (mixer->engine.id > mixer->dual || mixer->engine.id < 0)
+			return -EINVAL;
+	}
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
 	    mixer->cfg->de_type == SUN8I_MIXER_DE35) {
@@ -655,7 +670,8 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
 		mixer->engine.regs =
-			sun60i_de35_rcq_regmap_init(dev, regs, 0x280000,
+			sun60i_de35_rcq_regmap_init(dev, regs,
+						    0x280000 + 0x20000 * mixer->engine.id,
 						    sun60i_de35_mixer_rcq_blocks,
 						    ARRAY_SIZE(sun60i_de35_mixer_rcq_blocks),
 						    &sun50i_mixer33_regmap_config,
@@ -671,7 +687,12 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 		return PTR_ERR(mixer->engine.regs);
 	}
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35 && mixer->engine.id) {
+		/* The component master binds pipeline 0 before pipeline 1. */
+		if (!drv->de35_top)
+			return -EINVAL;
+		mixer->top_regs = drv->de35_top;
+	} else if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
 	    mixer->cfg->de_type == SUN8I_MIXER_DE35) {
 		const struct regmap_config *top_cfg;
 
@@ -831,6 +852,8 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	}
 
 	sun8i_mixer_init(mixer);
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35 && !mixer->engine.id)
+		drv->de35_top = mixer->top_regs;
 
 	return 0;
 

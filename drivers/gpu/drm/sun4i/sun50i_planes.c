@@ -54,6 +54,12 @@ static const struct sun50i_planes_quirks sun60i_a733_planes_quirks = {
 	},
 };
 
+/* Physical channels belong to exactly one CRTC, including during modesets. */
+static const struct default_map sun60i_dual_map[MAX_DISP] = {
+	{ .map = { 0, 6, 1, 8 }, .num_ch = 4 },
+	{ .map = { 2, 7 }, .num_ch = 2 },
+};
+
 /* Submit only the documented control, size, phase and FIR register banks. */
 static const struct sun60i_de35_rcq_block_desc sun60i_a733_plane_blocks[] = {
 	/* The channel CSC precedes the overlay, at channel offset 0x800. */
@@ -119,7 +125,7 @@ MODULE_DEVICE_TABLE(of, sun50i_planes_of_table);
 
 struct drm_plane **
 sun50i_planes_setup(struct device *dev, struct drm_device *drm,
-		    unsigned int mixer)
+		    unsigned int mixer, bool dual, u32 *channel_mask)
 {
 	struct sun50i_planes *planes = dev_get_drvdata(dev);
 	const struct sun50i_planes_quirks *quirks;
@@ -140,7 +146,10 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 					     "Mixer index is too high!\n"));
 
 	quirks = planes->quirks;
-	map = &quirks->def_map[mixer];
+	if (quirks->is_de35 && dual)
+		map = &sun60i_dual_map[mixer];
+	else
+		map = &quirks->def_map[mixer];
 	primary = quirks->is_de35 || map->num_ch == 1 ? 0 : 1;
 
 	drm_planes = devm_kcalloc(drm->dev, map->num_ch + 1,
@@ -175,6 +184,7 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 			return ERR_PTR(dev_err_probe(drm->dev, PTR_ERR(layer),
 						     "Couldn't initialize DRM plane\n"));
 
+		*channel_mask |= BIT(phy_ch);
 		drm_planes[i] = &layer->plane;
 	}
 

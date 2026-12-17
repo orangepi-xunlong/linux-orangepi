@@ -149,6 +149,7 @@
 #define SUN50I_MIXER_CDC1_EN			0xd8000
 
 /* DE3.5 TOP registers (relative to 0x05008000) */
+#define SUN60I_DE35_DISPLAY_STRIDE		0x40
 #define SUN60I_DE35_TOP_RESET			0x000
 #define SUN60I_DE35_TOP_CLK			0x004
 #define SUN60I_DE35_TOP_MBUS_CLK		0x008
@@ -225,6 +226,8 @@ struct sun60i_de35_rcq;
 struct sun60i_de35_rcq_head;
 
 struct sun8i_mixer {
+	bool				dual;
+	u32				channel_mask;
 	struct sunxi_engine		engine;
 
 	const struct sun8i_mixer_cfg	*cfg;
