@@ -186,6 +186,8 @@
 	vcc-pf-supply = <&reg_vcc3v3>;
 	vcc-pg-supply = <&reg_bldo5>;
 	vcc-ph-supply = <&reg_vcc1v8>;
+	vcc-pj-supply = <&reg_vcc1v8>;
+	vcc-pk-supply = <&reg_vcc1v8>;
 
 	/* PF switches between SWOUT2 and CLDO5 independently of card VDD. */
 	reg_pf_io: regulator-pf {
@@ -272,7 +274,7 @@
 				regulator-min-microvolt = <1800000>;
 				regulator-max-microvolt = <1800000>;
 				regulator-enable-ramp-delay = <1000>;
-				regulator-always-on;
+				regulator-boot-on;
 			};
 
 			reg_bldo5: bldo5 {
@@ -502,6 +504,30 @@
 	};
 };
 
+&i2c7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7_pj22_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	codec: audio-codec@10 {
+		compatible = "everest,es8389";
+		reg = <0x10>;
+		#sound-dai-cells = <0>;
+		vdda-supply = <&reg_vcc3v3_sys>;
+		vddd-supply = <&reg_audio>;
+	};
+};
+
+&i2s4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2s4_pk0_pins>;
+	assigned-clocks = <&ccu CLK_I2SPCM4>;
+	assigned-clock-parents = <&ccu CLK_PLL_AUDIO0_4X>;
+	assigned-clock-rates = <22579200>;
+	status = "okay";
+};
+
 &i2s3 {
 	assigned-clocks = <&ccu CLK_I2SPCM3>;
 	assigned-clock-parents = <&ccu CLK_PLL_AUDIO0_4X>;
@@ -534,6 +560,24 @@
 			hdmi_con_in: endpoint {
 				remote-endpoint = <&hdmi_out_con>;
 			};
+		};
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		/* Keep the board's existing ALSA identifier for desktop profiles. */
+		simple-audio-card,name = "opi4pro-es8390";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s4>;
+			dai-tdm-slot-num = <2>;
+			dai-tdm-slot-width = <32>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&codec>;
 		};
 	};
 

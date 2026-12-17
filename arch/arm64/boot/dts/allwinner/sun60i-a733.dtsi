@@ -313,6 +313,19 @@
 				allwinner,pinmux = <8>;
 			};
 
+			i2c7_pj22_pins: i2c7-pj22-pins {
+				pins = "PJ22", "PJ23";
+				function = "i2c7";
+				allwinner,pinmux = <6>;
+				bias-pull-up;
+			};
+
+			i2s4_pk0_pins: i2s4-pk0-pins {
+				pins = "PK0", "PK1", "PK2", "PK3", "PK4";
+				function = "i2s4";
+				allwinner,pinmux = <4>;
+			};
+
 			spi0_pins: spi0-pins {
 				pins = "PC2", "PC3", "PC4", "PC12";
 				function = "spi0";
