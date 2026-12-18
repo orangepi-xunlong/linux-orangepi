@@ -8,6 +8,11 @@
 #include "rk3588-orangepi-5-compact-camera-ports.dtsi"
 
 / {
+	/* GPIO0_C4 is the hym8563 IRQ on compact boards. */
+	rfkill {
+		status = "disabled";
+	};
+
 	aliases {
 		mmc2 = &sdio;
 	};
@@ -190,6 +195,7 @@
 		interrupt-parent = <&gpio0>;
 		interrupts = <RK_PA0 IRQ_TYPE_EDGE_FALLING>;
 		interrupt-names = "host-wakeup";
+		max-speed = <1500000>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&bt_reg_on>, <&host_wake_bt>, <&bt_wake_host>;
 		shutdown-gpios = <&gpio4 RK_PC4 GPIO_ACTIVE_HIGH>;
