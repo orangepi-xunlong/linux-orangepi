@@ -15,6 +15,12 @@ description:
   Modules with local fixed supplies may omit the supply phandles.
 
 properties:
+  orientation:
+    const: 2
+
+  rotation:
+    enum: [0, 90, 180, 270]
+
   compatible:
     const: ovti,ov13850
 

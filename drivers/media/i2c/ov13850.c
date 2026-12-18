@@ -26,15 +26,24 @@
 #define OV13850_GAIN		CCI_REG16(0x350a)
 #define OV13850_PATTERN		CCI_REG8(0x5e00)
 #define OV13850_CODE		MEDIA_BUS_FMT_SBGGR10_1X10
-#define OV13850_WIDTH		2112
-#define OV13850_HEIGHT		1568
-#define OV13850_HTS		2400
-#define OV13850_VTS		1667
+/* OV13850 datasheet, sections 3.1 and 4.2. */
+#define OV13850_NATIVE_WIDTH	4256
+#define OV13850_NATIVE_HEIGHT	3152
+#define OV13850_ACTIVE_LEFT	16
+#define OV13850_ACTIVE_TOP	8
+#define OV13850_ACTIVE_WIDTH	4224
+#define OV13850_ACTIVE_HEIGHT	3136
+#define OV13850_WIDTH		(OV13850_ACTIVE_WIDTH / 2)
+#define OV13850_HEIGHT		(OV13850_ACTIVE_HEIGHT / 2)
+#define OV13850_WINDOW_OFFSET	2
+#define OV13850_MARGIN		(2 * OV13850_WINDOW_OFFSET)
+#define OV13850_HTS		4800
+#define OV13850_VTS		3334
 #define OV13850_XCLK		24000000
 #define OV13850_LINK_FREQ	300000000
 #define OV13850_LANES		4
 #define OV13850_RATE		(OV13850_LINK_FREQ * 2ULL * OV13850_LANES / 10)
-#define OV13850_LINE_LEN	(2 * OV13850_HTS)
+#define OV13850_LINE_LEN	(OV13850_HTS / 2)
 
 static const s64 ov13850_freqs[] = { OV13850_LINK_FREQ };
 static const char * const ov13850_patterns[] = { "Disabled", "Color Bars" };
@@ -122,6 +131,7 @@ static const struct v4l2_ctrl_ops ov13850_ctrl_ops = {
 
 static int ov13850_init_controls(struct ov13850 *ov)
 {
+	struct v4l2_fwnode_device_properties props;
 	struct v4l2_ctrl_handler *h = &ov->ctrls;
 	const struct v4l2_ctrl_ops *ops = &ov13850_ctrl_ops;
 	const int hblank = OV13850_LINE_LEN - OV13850_WIDTH;
@@ -148,6 +158,9 @@ static int ov13850_init_controls(struct ov13850 *ov)
 				     ov13850_patterns);
 	ov->sd.ctrl_handler = h;
 	ov->sd.state_lock = h->lock;
+	if (v4l2_fwnode_device_parse(ov->dev, &props))
+		return -EINVAL;
+	v4l2_ctrl_new_fwnode_properties(h, ops, &props);
 	return h->error;
 }
 
@@ -179,13 +192,23 @@ static int ov13850_setup_mode(struct ov13850 *ov)
 	cci_write(map, CCI_REG8(0x4837),
 		  DIV_ROUND_CLOSEST(4000000000U, OV13850_LINK_FREQ), &ret);
 
-	/* Bin the native array by two, retaining the default optical margins. */
+	/*
+	 * The reset window can be smaller than the requested binned image.
+	 * End positions are inclusive. Keep two binned pixels on each side
+	 * for the output window offset.
+	 */
+	cci_write(map, CCI_REG16(0x3800), OV13850_ACTIVE_LEFT - OV13850_MARGIN, &ret);
+	cci_write(map, CCI_REG16(0x3802), OV13850_ACTIVE_TOP - OV13850_MARGIN, &ret);
+	cci_write(map, CCI_REG16(0x3804),
+		  OV13850_ACTIVE_LEFT + OV13850_ACTIVE_WIDTH + OV13850_MARGIN - 1, &ret);
+	cci_write(map, CCI_REG16(0x3806),
+		  OV13850_ACTIVE_TOP + OV13850_ACTIVE_HEIGHT + OV13850_MARGIN - 1, &ret);
 	cci_write(map, CCI_REG16(0x3808), OV13850_WIDTH, &ret);
 	cci_write(map, CCI_REG16(0x380a), OV13850_HEIGHT, &ret);
 	cci_write(map, CCI_REG16(0x380c), OV13850_HTS, &ret);
 	cci_write(map, CCI_REG16(0x380e), OV13850_VTS, &ret);
-	cci_write(map, CCI_REG16(0x3810), 2, &ret);
-	cci_write(map, CCI_REG16(0x3812), 2, &ret);
+	cci_write(map, CCI_REG16(0x3810), OV13850_WINDOW_OFFSET, &ret);
+	cci_write(map, CCI_REG16(0x3812), OV13850_WINDOW_OFFSET, &ret);
 	cci_write(map, CCI_REG8(0x3814), 0x31, &ret);
 	cci_write(map, CCI_REG8(0x3815), 0x31, &ret);
 	cci_update_bits(map, CCI_REG8(0x3820), GENMASK(1, 0), 3, &ret);
@@ -278,7 +301,34 @@ static int ov13850_enum_interval(struct v4l2_subdev *sd,
 	return 0;
 }
 
+static int ov13850_get_selection(struct v4l2_subdev *sd,
+				 struct v4l2_subdev_state *state,
+				 struct v4l2_subdev_selection *sel)
+{
+	switch (sel->target) {
+	case V4L2_SEL_TGT_NATIVE_SIZE:
+		sel->r = (struct v4l2_rect) {
+			.width = OV13850_NATIVE_WIDTH,
+			.height = OV13850_NATIVE_HEIGHT,
+		};
+		return 0;
+	case V4L2_SEL_TGT_CROP:
+	case V4L2_SEL_TGT_CROP_BOUNDS:
+	case V4L2_SEL_TGT_CROP_DEFAULT:
+		sel->r = (struct v4l2_rect) {
+			.left = OV13850_ACTIVE_LEFT,
+			.top = OV13850_ACTIVE_TOP,
+			.width = OV13850_ACTIVE_WIDTH,
+			.height = OV13850_ACTIVE_HEIGHT,
+		};
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
 static const struct v4l2_subdev_pad_ops ov13850_pad_ops = {
+	.get_selection = ov13850_get_selection,
 	.enum_mbus_code = ov13850_enum_code,
 	.enum_frame_size = ov13850_enum_size,
 	.enum_frame_interval = ov13850_enum_interval,
@@ -293,7 +343,32 @@ static const struct v4l2_subdev_video_ops ov13850_video_ops = {
 	.s_stream = v4l2_subdev_s_stream_helper,
 };
 
+static int ov13850_log_status(struct v4l2_subdev *sd)
+{
+	struct ov13850 *ov = to_ov13850(sd);
+	u64 counters;
+	int ret;
+
+	v4l2_ctrl_subdev_log_status(sd);
+	if (pm_runtime_get_if_in_use(ov->dev) <= 0)
+		return 0;
+
+	/* Read the MIPI transmitter frame and line counters in one transfer. */
+	ret = cci_read(ov->map, CCI_REG32(0x4850), &counters, NULL);
+	pm_runtime_put(ov->dev);
+	if (!ret)
+		v4l2_info(sd, "CSI-2 TX frames %u lines %u\n",
+			  (u16)(counters >> 16), (u16)counters);
+
+	return ret;
+}
+
+static const struct v4l2_subdev_core_ops ov13850_core_ops = {
+	.log_status = ov13850_log_status,
+};
+
 static const struct v4l2_subdev_ops ov13850_ops = {
+	.core = &ov13850_core_ops,
 	.video = &ov13850_video_ops,
 	.pad = &ov13850_pad_ops,
 };

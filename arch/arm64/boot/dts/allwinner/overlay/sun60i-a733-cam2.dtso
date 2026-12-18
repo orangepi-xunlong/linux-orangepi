@@ -13,6 +13,8 @@
 	sensor@10 {
 		compatible = "ovti,ov13850";
 		reg = <0x10>;
+		orientation = <2>;
+		rotation = <0>;
 		clocks = <&ccu CLK_CSI_MASTER0>;
 		assigned-clocks = <&ccu CLK_CSI_MASTER0>;
 		assigned-clock-parents = <&ccu CLK_SYS_24M>;
