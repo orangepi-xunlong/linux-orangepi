@@ -86,10 +86,13 @@
 		      <0x05800000 0x800>;
 		reg-names = "top", "parser1", "parser2", "dma", "ccu";
 		interrupts = <GIC_SPI 117 IRQ_TYPE_LEVEL_HIGH 0>;
-		clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI>, <&ccu CLK_MBUS_CSI>;
-		clock-names = "bus", "top", "mbus";
-		assigned-clocks = <&ccu CLK_CSI>;
-		assigned-clock-rates = <324000000>;
+		clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI>, <&ccu CLK_MBUS_CSI>,
+			 <&ccu CLK_ISP>, <&ccu CLK_MBUS_ISP>;
+		clock-names = "bus", "top", "mbus", "isp", "mbus-isp";
+		assigned-clocks = <&ccu CLK_CSI>, <&ccu CLK_ISP>;
+		assigned-clock-parents = <&ccu CLK_PLL_PERIPH0_480M>,
+					 <&ccu CLK_PLL_VIDEO0_4X>;
+		assigned-clock-rates = <324000000>, <594000000>;
 		resets = <&ccu RST_BUS_CSI>;
 		status = "disabled";
 

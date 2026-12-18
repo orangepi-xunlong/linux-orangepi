@@ -64,6 +64,8 @@ struct sun55i_a523_csi {
 	struct clk		*clock_bus;
 	struct clk		*clock_top;
 	struct clk		*clock_mbus;
+	struct clk		*clock_isp;
+	struct clk		*clock_mbus_isp;
 	struct reset_control	*reset;
 	bool			is_a733;
 };
@@ -197,6 +199,20 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 		return dev_err_probe(dev, PTR_ERR(a523->clock_mbus),
 				     "failed to acquire MBUS clock\n");
 
+	/*
+	 * The ISP core clock gates the parser/post and RAW bridge path on A733.
+	 * It is optional for variants that do not route capture through ISP1.
+	 */
+	a523->clock_isp = devm_clk_get_optional(dev, "isp");
+	if (IS_ERR(a523->clock_isp))
+		return dev_err_probe(dev, PTR_ERR(a523->clock_isp),
+				     "failed to acquire ISP clock\n");
+
+	a523->clock_mbus_isp = devm_clk_get_optional(dev, "mbus-isp");
+	if (IS_ERR(a523->clock_mbus_isp))
+		return dev_err_probe(dev, PTR_ERR(a523->clock_mbus_isp),
+				     "failed to acquire ISP MBUS clock\n");
+
 	a523->reset = devm_reset_control_get_shared(dev, NULL);
 	if (IS_ERR(a523->reset))
 		return dev_err_probe(dev, PTR_ERR(a523->reset),
@@ -253,6 +269,18 @@ sun55i_a523_csi_runtime_resume(struct sun6i_csi_device *csi_dev)
 		goto error_clock_mbus;
 	}
 
+	ret = clk_prepare_enable(a523->clock_isp);
+	if (ret) {
+		dev_err(dev, "failed to enable ISP clock\n");
+		goto error_clock_top;
+	}
+
+	ret = clk_prepare_enable(a523->clock_mbus_isp);
+	if (ret) {
+		dev_err(dev, "failed to enable ISP MBUS clock\n");
+		goto error_clock_isp;
+	}
+
 	/*
 	 * Match the SUN55IW3 vendor VIN CCU bring-up:
 	 * clocks -> 100 us delay -> CCU mode/gates -> combo clocks.
@@ -303,6 +331,12 @@ sun55i_a523_csi_runtime_resume(struct sun6i_csi_device *csi_dev)
 	readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 
 	return 0;
+
+error_clock_isp:
+	clk_disable_unprepare(a523->clock_isp);
+
+error_clock_top:
+	clk_disable_unprepare(a523->clock_top);
 
 error_clock_mbus:
 	clk_disable_unprepare(a523->clock_mbus);
@@ -360,6 +394,8 @@ sun55i_a523_csi_runtime_suspend(struct sun6i_csi_device *csi_dev)
 	writel(value, a523->ccu_base + SUN55I_A523_CSI_CCU_MODE);
 	readl(a523->ccu_base + SUN55I_A523_CSI_CCU_MODE);
 
+	clk_disable_unprepare(a523->clock_mbus_isp);
+	clk_disable_unprepare(a523->clock_isp);
 	clk_disable_unprepare(a523->clock_top);
 	clk_disable_unprepare(a523->clock_mbus);
 	clk_disable_unprepare(a523->clock_bus);
