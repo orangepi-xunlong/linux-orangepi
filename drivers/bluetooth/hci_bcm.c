@@ -360,11 +360,25 @@ static int bcm_request_irq(struct bcm_data *bcm)
 
 	device_init_wakeup(bdev->dev, true);
 
-	pm_runtime_set_autosuspend_delay(bdev->dev,
-					 BCM_AUTOSUSPEND_DELAY);
-	pm_runtime_use_autosuspend(bdev->dev);
-	pm_runtime_set_active(bdev->dev);
-	pm_runtime_enable(bdev->dev);
+	/*
+	 * Some controllers (e.g. the AMPAK AP6611 / SYN43711 used on the
+	 * Orange Pi 5 Max and Ultra) fail to reliably wake from their UART
+	 * sleep mode after repeated runtime suspend/resume cycles, leaving
+	 * the controller unresponsive.  Disable runtime suspend for these
+	 * devices so the BT_WAKE line stays asserted and the controller
+	 * never enters sleep.
+	 */
+	if (device_property_read_bool(bdev->dev, "brcm,no-runtime-suspend")) {
+		pm_runtime_set_active(bdev->dev);
+		pm_runtime_enable(bdev->dev);
+		pm_runtime_forbid(bdev->dev);
+	} else {
+		pm_runtime_set_autosuspend_delay(bdev->dev,
+						 BCM_AUTOSUSPEND_DELAY);
+		pm_runtime_use_autosuspend(bdev->dev);
+		pm_runtime_set_active(bdev->dev);
+		pm_runtime_enable(bdev->dev);
+	}
 
 unlock:
 	mutex_unlock(&bcm_device_lock);

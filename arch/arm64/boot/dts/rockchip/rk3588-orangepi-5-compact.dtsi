@@ -196,6 +196,7 @@
 		interrupts = <RK_PA0 IRQ_TYPE_EDGE_FALLING>;
 		interrupt-names = "host-wakeup";
 		max-speed = <1500000>;
+		brcm,no-runtime-suspend;
 		pinctrl-names = "default";
 		pinctrl-0 = <&bt_reg_on>, <&host_wake_bt>, <&bt_wake_host>;
 		shutdown-gpios = <&gpio4 RK_PC4 GPIO_ACTIVE_HIGH>;
