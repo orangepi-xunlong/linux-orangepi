@@ -7,6 +7,7 @@
 #include <media/v4l2-event.h>
 #include <media/v4l2-ioctl.h>
 #include <media/videobuf2-dma-contig.h>
+#include <media/videobuf2-vmalloc.h>
 
 #include "sun60i-ve2.h"
 
@@ -306,7 +307,18 @@ static int ve2_queue_setup(struct vb2_queue *q, unsigned int *num_buffers,
 			   unsigned int *num_planes, unsigned int sizes[],
 			   struct device *alloc_devs[])
 {
+	struct ve2_ctx *ctx = vb2_get_drv_priv(q);
 	unsigned int size = ve2_queue_format(q)->plane_fmt[0].sizeimage;
+
+	/*
+	 * Keep room for the UHD reference frames and motion buffers.
+	 * REQBUFS may ask for more raw buffers than the entire CMA pool.
+	 * One in flight, one queued and one being filled are sufficient.
+	 * Imported DMA-BUFs do not allocate any of this memory here.
+	 */
+	if (V4L2_TYPE_IS_OUTPUT(q->type) && q->memory == VB2_MEMORY_MMAP &&
+	    !ctx->is_jpeg && ve2_is_uhd(ctx) && !*num_planes)
+		*num_buffers = min(*num_buffers, 3U);
 
 	if (*num_planes)
 		return *num_planes == 1 && sizes[0] >= size ? 0 : -EINVAL;
@@ -465,7 +477,11 @@ static int ve2_queue_init(void *priv, struct vb2_queue *src, struct vb2_queue *d
 	dst->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
 	dst->ops = &ve2_queue_ops;
 	dst->min_queued_buffers = 1;
-	dst->mem_ops = &vb2_dma_contig_memops;
+	/*
+	 * H.264 and HEVC assemble CAPTURE in software from an internal
+	 * DMA bitstream. JPEG DMA writes directly to the CAPTURE plane.
+	 */
+	dst->mem_ops = ctx->is_jpeg ? &vb2_dma_contig_memops : &vb2_vmalloc_memops;
 	dst->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
 	dst->lock = &ctx->dev->video_lock;
 	dst->dev = ctx->dev->dev;
