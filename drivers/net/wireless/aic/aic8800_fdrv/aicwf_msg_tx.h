@@ -78,7 +78,7 @@ int aicwf_send_dbg_mem_write_req(struct aicwf_hw *aicwf_hw, u32 mem_addr,
 				 u32 mem_data);
 
 int aicwf_send_dbg_mem_block_write_req(struct aicwf_hw *aicwf_hw, u32 mem_addr,
-				       u32 mem_size, u32 *mem_data);
+				       u32 mem_size, const void *mem_data);
 
 int aicwf_send_dbg_start_app_req(struct aicwf_hw *aicwf_hw, u32 boot_addr,
 				 u32 boot_type);

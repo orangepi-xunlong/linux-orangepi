@@ -18,6 +18,7 @@ aic8800_fdrv-y := \
 	aicwf_chip_8800d80.o \
 	aicwf_chip_8800d80n.o \
 	aicwf_chip_ops.o \
+	aicwf_bt_8800d80.o \
 	aicwf_compat_8800d80.o \
 	aicwf_compat_8800d80n.o
 

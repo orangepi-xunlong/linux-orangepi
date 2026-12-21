@@ -1347,7 +1347,7 @@ int aicwf_send_dbg_mem_write_req(struct aicwf_hw *aicwf_hw, u32 mem_addr,
 }
 
 int aicwf_send_dbg_mem_block_write_req(struct aicwf_hw *aicwf_hw, u32 mem_addr,
-				       u32 mem_size, u32 *mem_data)
+				       u32 mem_size, const void *mem_data)
 {
 	struct dbg_mem_block_write_req *mem_blk_write_req;
 

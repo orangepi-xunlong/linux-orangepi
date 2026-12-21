@@ -12,6 +12,7 @@
 int aicwf_set_rf_config_8800d80(struct aicwf_hw *aicwf_hw,
 				struct mm_set_rf_calib_cfm *cfm);
 int aicwf_plat_userconfig_load_8800d80(struct aicwf_hw *aicwf_hw);
+int aicwf_bt_download_8800d80(struct aicwf_hw *aicwf_hw);
 int aicwf_fw_download_8800d80(struct aicwf_hw *aicwf_hw);
 
 #endif

@@ -41,7 +41,10 @@ static const u32 patch_tbl_8800d80[][2] = {
 	{0x0188, 0x00000001 | USER_CHAN_MAX_TXPWR_EN_FLAG}, /* user_ext_flags */
 };
 
-static int aicwf_chip_rev_check_8800d80(struct aicwf_hw *aicwf_hw)
+#define AIC_BT_CHIP_REV_U02 3
+#define AIC_BT_CHIP_REV_U03 7
+
+static int aicwf_chip_revision_8800d80(struct aicwf_hw *aicwf_hw)
 {
 	struct dbg_mem_read_cfm cfm;
 	u8 chip_rev;
@@ -61,7 +64,7 @@ static int aicwf_chip_rev_check_8800d80(struct aicwf_hw *aicwf_hw)
 	}
 	dev_dbg(aicwf_hw->dev, "chip rev: %d\n", chip_rev);
 
-	return 0;
+	return chip_rev;
 }
 
 static int aicwf_patch_config_8800d80(struct aicwf_hw *aicwf_hw)
@@ -161,9 +164,16 @@ int aicwf_fw_download_8800d80(struct aicwf_hw *aicwf_hw)
 {
 	int ret;
 
-	ret = aicwf_chip_rev_check_8800d80(aicwf_hw);
-	if (ret)
+	ret = aicwf_chip_revision_8800d80(aicwf_hw);
+	if (ret < 0)
 		return ret;
+
+	/* The optional Bluetooth patch must run before starting the WLAN FMAC. */
+	if (ret == AIC_BT_CHIP_REV_U02 || ret == AIC_BT_CHIP_REV_U03) {
+		ret = aicwf_bt_download_8800d80(aicwf_hw);
+		if (ret)
+			dev_warn(aicwf_hw->dev, "Bluetooth firmware setup failed: %d\n", ret);
+	}
 
 	dev_dbg(aicwf_hw->dev, "8800d80 u02 wifi firmware: %s\n",
 		FW_NAME_8800D80_U02);
