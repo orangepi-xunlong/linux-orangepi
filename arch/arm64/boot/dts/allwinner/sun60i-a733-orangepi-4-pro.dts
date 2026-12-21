@@ -483,8 +483,7 @@
 	/* Direct PD22 -> M.2 pin 50 PERST#; PD21 WAKE# stays an input. */
 	reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
 	vpcie3v3-supply = <&reg_pcie3v3>;
-	/* Gen1 was validated first; try Gen2 now. */
-	max-link-speed = <2>;
+	max-link-speed = <3>;
 	status = "okay";
 };
 
