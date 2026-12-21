@@ -156,6 +156,15 @@ config SCSI_UFS_ROCKCHIP
 	  Select this if you have UFS controller on Rockchip chipset.
 	  If unsure, say N.
 
+config SCSI_UFS_SUNXI
+	tristate "Allwinner sun60i UFS host controller"
+	depends on OF && NVMEM && SCSI_UFSHCD_PLATFORM
+	depends on ARCH_SUNXI || COMPILE_TEST
+	select MFD_SYSCON
+	help
+	  Enable the DesignWare UFS host and integrated M-PHY on Allwinner
+	  A733 SoCs.
+
 config SCSI_UFS_AMD_VERSAL2
 	tristate "AMD Versal Gen 2 UFS controller platform driver"
 	depends on SCSI_UFSHCD_PLATFORM && (ARCH_ZYNQMP || COMPILE_TEST)

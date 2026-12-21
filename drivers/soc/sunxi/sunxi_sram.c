@@ -380,6 +380,7 @@ static const struct sunxi_sramc_variant sun60i_a733_sramc_variant = {
 #define SUNXI_SRAM_EMAC_CLOCK_REG	0x30
 #define SUNXI_SYS_LDO_CTRL_REG		0x150
 #define SUNXI_SYS_RESCAL_CTRL_REG	0x160
+#define SUN60I_SYS_UFS_ANALOG_REG	0x168
 
 static bool sunxi_sram_regmap_accessible_reg(struct device *dev,
 					     unsigned int reg)
@@ -397,6 +398,8 @@ static bool sunxi_sram_regmap_accessible_reg(struct device *dev,
 	if (reg == SUNXI_SYS_LDO_CTRL_REG && variant->has_ldo_ctrl)
 		return true;
 	if (reg == SUNXI_SYS_RESCAL_CTRL_REG && variant->has_rescal_ctrl)
+		return true;
+	if (reg == SUN60I_SYS_UFS_ANALOG_REG && variant->has_a733_sram_mux)
 		return true;
 
 	return false;
@@ -421,7 +424,7 @@ static const struct regmap_config sunxi_sram_regmap_config = {
 	.val_bits       = 32,
 	.reg_stride     = 4,
 	/* last defined register */
-	.max_register   = SUNXI_SYS_RESCAL_CTRL_REG,
+	.max_register   = SUN60I_SYS_UFS_ANALOG_REG,
 	/* other devices have no business accessing other registers */
 	.readable_reg	= sunxi_sram_regmap_accessible_reg,
 	.writeable_reg	= sunxi_sram_regmap_accessible_reg,

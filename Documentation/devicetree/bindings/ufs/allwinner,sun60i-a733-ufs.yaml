@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/ufs/allwinner,sun60i-a733-ufs.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner sun60i A733 UFS Host Controller
+
+maintainers:
+  - Orange Pi <support@orangepi.org>
+
+allOf:
+  - $ref: ufs-common.yaml#
+
+properties:
+  compatible:
+    const: allwinner,sun60i-a733-ufs
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: Host AXI interface
+      - description: Host configuration clock
+      - description: Host AHB interface
+      - description: Storage MBUS clock
+      - description: Storage interconnect clock
+
+  clock-names:
+    items:
+      - const: axi
+      - const: cfg
+      - const: bus
+      - const: mbus
+      - const: msi
+
+  resets:
+    items:
+      - description: Host core reset
+      - description: Integrated M-PHY reset
+      - description: Host AXI reset
+      - description: Host AHB reset
+
+  reset-names:
+    items:
+      - const: core
+      - const: phy
+      - const: axi
+      - const: ahb
+
+  allwinner,syscon:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: System controller containing the analog calibration registers.
+
+  allwinner,rtc:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: RTC containing the oscillator strap and UFS reference clock controls.
+
+  nvmem-cells:
+    maxItems: 1
+
+  nvmem-cell-names:
+    const: phy-calibration
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - reset-names
+  - allwinner,syscon
+  - allwinner,rtc
+  - nvmem-cells
+  - nvmem-cell-names
+
+unevaluatedProperties: false
