@@ -76,4 +76,10 @@ required:
   - nvmem-cells
   - nvmem-cell-names
 
+anyOf:
+  - required:
+      - freq-table-hz
+  - required:
+      - operating-points-v2
+
 unevaluatedProperties: false

@@ -168,6 +168,9 @@ static int sunxi_ufs_init(struct ufs_hba *hba)
 	struct sunxi_ufs *ufs;
 	int i, ret;
 
+	if (list_empty(&hba->clk_list_head))
+		return dev_err_probe(dev, -EINVAL, "Missing UFS clock rates\n");
+
 	ufs = devm_kzalloc(dev, sizeof(*ufs), GFP_KERNEL);
 	if (!ufs)
 		return -ENOMEM;

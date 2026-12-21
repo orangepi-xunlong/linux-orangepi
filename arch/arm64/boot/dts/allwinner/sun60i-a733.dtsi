@@ -785,6 +785,7 @@
 				 <&ccu CLK_BUS_UFS>, <&ccu CLK_MBUS_STORE>,
 				 <&ccu CLK_BUS_MSI_LITE1>;
 			clock-names = "axi", "cfg", "bus", "mbus", "msi";
+			freq-table-hz = <0 0>, <0 0>, <0 0>, <0 0>, <0 0>;
 			assigned-clocks = <&ccu CLK_UFS_AXI>, <&ccu CLK_UFS_CFG>;
 			assigned-clock-parents = <&ccu CLK_PLL_PERIPH0_200M>,
 						 <&ccu CLK_PLL_PERIPH0_480M>;
