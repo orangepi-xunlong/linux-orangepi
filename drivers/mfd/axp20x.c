@@ -1242,9 +1242,10 @@ static const struct mfd_cell axp_regulator_only_cells[] = {
 
 static const struct regmap_range axp8191_writeable_ranges[] = {
 	regmap_reg_range(AXP8191_DCDC_ENABLE1, AXP8191_DCDC5_V_OUT),
-	regmap_reg_range(AXP8191_LDO_ENABLE1, AXP8191_LDO_ENABLE2),
+	regmap_reg_range(AXP8191_LDO_ENABLE1, AXP8191_LDO_ENABLE3),
 	regmap_reg_range(AXP8191_BLDO2_V_OUT, AXP8191_BLDO2_V_OUT),
 	regmap_reg_range(AXP8191_BLDO4_V_OUT, AXP8191_CLDO1_V_OUT),
+	regmap_reg_range(AXP8191_DLDO6_V_OUT, AXP8191_DLDO6_V_OUT),
 	regmap_reg_range(AXP8191_PWR_CTRL, AXP8191_PWR_CTRL),
 };
 
@@ -1255,6 +1256,7 @@ static const struct regmap_access_table axp8191_writeable_table = {
 
 static const struct regmap_range axp8191_readable_ranges[] = {
 	regmap_reg_range(0, AXP8191_CLDO1_V_OUT),
+	regmap_reg_range(AXP8191_DLDO6_V_OUT, AXP8191_DLDO6_V_OUT),
 	regmap_reg_range(AXP8191_PWR_CTRL, AXP8191_PWR_CTRL),
 };
 

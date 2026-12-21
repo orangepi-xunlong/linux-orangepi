@@ -25,13 +25,14 @@ properties:
   vin5-supply: true
   bldoin-supply: true
   cldoin-supply: true
+  dldoin-supply: true
 
   regulators:
     type: object
     additionalProperties: false
 
     patternProperties:
-      "^(dcdc[1-5]|bldo[245]|cldo1)$":
+      "^(dcdc[1-5]|bldo[245]|cldo1|dldo6)$":
         $ref: /schemas/regulator/regulator.yaml#
         unevaluatedProperties: false
 

@@ -41,10 +41,12 @@ enum axp20x_variants {
 #define AXP8191_DCDC5_V_OUT		0x16
 #define AXP8191_LDO_ENABLE1		0x20
 #define AXP8191_LDO_ENABLE2		0x21
+#define AXP8191_LDO_ENABLE3		0x22
 #define AXP8191_BLDO2_V_OUT		0x2b
 #define AXP8191_BLDO4_V_OUT		0x2d
 #define AXP8191_BLDO5_V_OUT		0x2e
 #define AXP8191_CLDO1_V_OUT		0x2f
+#define AXP8191_DLDO6_V_OUT		0x39
 #define AXP8191_PWR_CTRL		0x55
 
 #define AXP192_DATACACHE(m)		(0x06 + (m))
