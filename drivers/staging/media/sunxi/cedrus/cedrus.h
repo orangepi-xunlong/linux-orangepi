@@ -162,6 +162,10 @@ struct cedrus_ctx {
 			void		*intra_pred_buf;
 			dma_addr_t	intra_pred_buf_dma;
 			ssize_t		intra_pred_buf_size;
+			struct work_struct recon_work;
+			void		*spare;
+			dma_addr_t	spare_dma;
+			size_t		spare_size;
 			bool		layout_set;
 			bool		afbc;
 		} h264;

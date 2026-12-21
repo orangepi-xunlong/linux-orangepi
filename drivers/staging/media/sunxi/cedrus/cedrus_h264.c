@@ -525,6 +525,24 @@ static void cedrus_h264_irq_disable(struct cedrus_ctx *ctx)
 }
 
 /*
+ * Allocating and clearing a UHD reconstruction surface on the decode
+ * path costs several milliseconds. Prepare just one spare while the VE
+ * runs. Only the worker writes spare between queue_work() and flush_work().
+ * Never depend on speculative allocation for correctness.
+ */
+static void cedrus_h264_alloc_spare(struct work_struct *work)
+{
+	struct cedrus_ctx *ctx = container_of(work, struct cedrus_ctx,
+					      codec.h264.recon_work);
+	typeof(ctx->codec.h264) *h264 = &ctx->codec.h264;
+
+	h264->spare = dma_alloc_attrs(ctx->dev->dev, h264->spare_size,
+				      &h264->spare_dma,
+				      GFP_KERNEL | __GFP_NORETRY | __GFP_NOWARN,
+				      DMA_ATTR_NO_KERNEL_MAPPING);
+}
+
+/*
  * A733 reads the private AFBC reconstruction when predicting later pictures.
  * The second output writes the user's NV12 surface directly. Both outputs
  * are produced by the VE in the same decode operation. The linear buffer
@@ -535,6 +553,8 @@ static int cedrus_h264_prepare_recon(struct cedrus_ctx *ctx, struct cedrus_run *
 	const struct v4l2_ctrl_h264_sps *sps = run->h264.sps;
 	struct cedrus_buffer *buf = vb2_to_cedrus_buffer(&run->dst->vb2_buf);
 	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
+	typeof(ctx->codec.h264) *h264 = &ctx->codec.h264;
+	int ret;
 
 	if (!ctx->codec.h264.layout_set) {
 		ctx->codec.h264.afbc =
@@ -554,7 +574,24 @@ static int cedrus_h264_prepare_recon(struct cedrus_ctx *ctx, struct cedrus_run *
 	    (sps->pic_height_in_map_units_minus1 + 1) * 16 != fmt->height)
 		return -EINVAL;
 
-	return cedrus_alloc_afbc8(ctx, buf, SZ_64K);
+	if (buf->recon)
+		return cedrus_alloc_afbc8(ctx, buf, SZ_64K);
+
+	flush_work(&h264->recon_work);
+	if (h264->spare) {
+		buf->recon = h264->spare;
+		buf->recon_dma = h264->spare_dma;
+		buf->recon_size = h264->spare_size;
+		h264->spare = NULL;
+	}
+
+	ret = cedrus_alloc_afbc8(ctx, buf, SZ_64K);
+	if (ret)
+		return ret;
+
+	h264->spare_size = buf->recon_size;
+	queue_work(system_dfl_wq, &h264->recon_work);
+	return 0;
 }
 
 static void cedrus_h264_nv12_output(struct cedrus_ctx *ctx, struct vb2_buffer *dst)
@@ -605,6 +642,8 @@ static int cedrus_h264_start(struct cedrus_ctx *ctx)
 	 * can add DMA_ATTR_NO_KERNEL_MAPPING flag when allocating them.
 	 */
 
+	INIT_WORK(&ctx->codec.h264.recon_work, cedrus_h264_alloc_spare);
+	ctx->codec.h264.spare = NULL;
 	ctx->codec.h264.layout_set = false;
 	ctx->codec.h264.afbc = false;
 
@@ -711,6 +750,14 @@ static void cedrus_h264_stop(struct cedrus_ctx *ctx)
 	struct cedrus_buffer *buf;
 	struct vb2_queue *vq;
 	unsigned int i;
+
+	cancel_work_sync(&ctx->codec.h264.recon_work);
+	if (ctx->codec.h264.spare) {
+		dma_free_attrs(dev->dev, ctx->codec.h264.spare_size,
+			       ctx->codec.h264.spare, ctx->codec.h264.spare_dma,
+			       DMA_ATTR_NO_KERNEL_MAPPING);
+		ctx->codec.h264.spare = NULL;
+	}
 
 	vq = v4l2_m2m_get_vq(ctx->fh.m2m_ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE);
 
