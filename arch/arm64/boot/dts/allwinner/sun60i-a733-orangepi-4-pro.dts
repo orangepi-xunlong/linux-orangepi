@@ -486,7 +486,7 @@
 &ufs {
 	/* Boot0 configures the part-specific I/O supply and VCC voltage. */
 	vcc-supply = <&reg_dldo6>;
-	lanes-per-direction = <1>;
+	lanes-per-direction = <2>;
 	limit-hs-gear = <1>;
 	status = "okay";
 };
