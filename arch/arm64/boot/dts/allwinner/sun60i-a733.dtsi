@@ -777,6 +777,28 @@
 			};
 		};
 
+		ufs: ufs@4520000 {
+			compatible = "allwinner,sun60i-a733-ufs";
+			reg = <0x04520000 0x1000>;
+			interrupts = <GIC_SPI 165 IRQ_TYPE_EDGE_RISING 0>;
+			clocks = <&ccu CLK_UFS_AXI>, <&ccu CLK_UFS_CFG>,
+				 <&ccu CLK_BUS_UFS>, <&ccu CLK_MBUS_STORE>,
+				 <&ccu CLK_BUS_MSI_LITE1>;
+			clock-names = "axi", "cfg", "bus", "mbus", "msi";
+			assigned-clocks = <&ccu CLK_UFS_AXI>, <&ccu CLK_UFS_CFG>;
+			assigned-clock-parents = <&ccu CLK_PLL_PERIPH0_200M>,
+						 <&ccu CLK_PLL_PERIPH0_480M>;
+			assigned-clock-rates = <200000000>, <19200000>;
+			resets = <&ccu RST_BUS_UFS_CORE>, <&ccu RST_BUS_UFS_PHY>,
+				 <&ccu RST_BUS_UFS_AXI>, <&ccu RST_BUS_UFS_AHB>;
+			reset-names = "core", "phy", "axi", "ahb";
+			allwinner,syscon = <&sysctrl>;
+			allwinner,rtc = <&rtc>;
+			nvmem-cells = <&ufs_calibration>;
+			nvmem-cell-names = "phy-calibration";
+			status = "disabled";
+		};
+
 		gic: interrupt-controller@3400000 {
 			compatible = "arm,gic-v3";
 			reg = <0x03400000 0x10000>, <0x03460000 0x100000>;

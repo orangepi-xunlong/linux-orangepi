@@ -300,6 +300,10 @@
 				regulator-always-on;
 			};
 
+			reg_dldo6: dldo6 {
+				regulator-name = "vcc-ufs";
+			};
+
 			reg_vcc3v3_sys: dc1sw1 {
 				regulator-name = "vcc-3v3-sys";
 				swin-supply = <&reg_dcdc1>;
@@ -476,6 +480,14 @@
 
 &combophy1 {
 	phy-supply = <&reg_vcc1v8>;
+	status = "okay";
+};
+
+&ufs {
+	/* Boot0 configures the part-specific I/O supply and VCC voltage. */
+	vcc-supply = <&reg_dldo6>;
+	lanes-per-direction = <1>;
+	limit-hs-gear = <1>;
 	status = "okay";
 };
 
