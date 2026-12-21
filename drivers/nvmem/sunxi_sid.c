@@ -29,6 +29,8 @@ struct sunxi_sid_cfg {
 	u32	value_offset;
 	u32	size;
 	bool	need_register_readout;
+	const struct nvmem_keepout *keepout;
+	unsigned int nkeepout;
 };
 
 struct sunxi_sid {
@@ -144,7 +146,8 @@ static int sunxi_sid_probe(struct platform_device *pdev)
 	if (IS_ERR(sid->base))
 		return PTR_ERR(sid->base);
 
-	size = cfg->size;
+	/* Seed the RNG from the first contiguous range of public cells. */
+	size = cfg->nkeepout ? cfg->keepout[0].start : cfg->size;
 
 	nvmem_cfg = devm_kzalloc(dev, sizeof(*nvmem_cfg), GFP_KERNEL);
 	if (!nvmem_cfg)
@@ -156,6 +159,8 @@ static int sunxi_sid_probe(struct platform_device *pdev)
 	nvmem_cfg->add_legacy_fixed_of_cells = true;
 	nvmem_cfg->read_only = true;
 	nvmem_cfg->size = cfg->size;
+	nvmem_cfg->keepout = cfg->keepout;
+	nvmem_cfg->nkeepout = cfg->nkeepout;
 	nvmem_cfg->word_size = 1;
 	nvmem_cfg->stride = 4;
 	nvmem_cfg->priv = sid;
@@ -205,10 +210,16 @@ static const struct sunxi_sid_cfg sun50i_h6_cfg = {
 	.size = 0x200,
 };
 
-/* Only expose the public SID words through the THS and DVFS fuses. */
+/* Keep the intervening words hidden while exposing the UFS PHY trims. */
+static const struct nvmem_keepout sun60i_a733_keepout[] = {
+	{ .start = 0x50, .end = 0x60 },
+};
+
 static const struct sunxi_sid_cfg sun60i_a733_cfg = {
 	.value_offset = 0x200,
-	.size = 0x50,
+	.size = 0x68,
+	.keepout = sun60i_a733_keepout,
+	.nkeepout = ARRAY_SIZE(sun60i_a733_keepout),
 };
 
 static const struct of_device_id sunxi_sid_of_match[] = {

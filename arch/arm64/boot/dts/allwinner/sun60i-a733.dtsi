@@ -770,6 +770,10 @@
 				ths_calibration: thermal-sensor-calibration@44 {
 					reg = <0x44 0x9>;
 				};
+
+				ufs_calibration: ufs-calibration@60 {
+					reg = <0x60 0x8>;
+				};
 			};
 		};
 
