@@ -18,6 +18,17 @@ description: |
 
 allOf:
   - $ref: /schemas/pci/snps,dw-pcie.yaml#
+  - oneOf:
+      - properties:
+          interrupts:
+            maxItems: 2
+          interrupt-names:
+            maxItems: 2
+      - properties:
+          interrupts:
+            minItems: 10
+          interrupt-names:
+            minItems: 10
 
 properties:
   compatible:
@@ -66,12 +77,28 @@ properties:
     items:
       - description: Application / SII legacy interrupt
       - description: MSI interrupt (when msi-map is not used)
+      - description: eDMA write channel 0 interrupt
+      - description: eDMA write channel 1 interrupt
+      - description: eDMA write channel 2 interrupt
+      - description: eDMA write channel 3 interrupt
+      - description: eDMA read channel 0 interrupt
+      - description: eDMA read channel 1 interrupt
+      - description: eDMA read channel 2 interrupt
+      - description: eDMA read channel 3 interrupt
 
   interrupt-names:
     minItems: 1
     items:
       - const: app
       - const: msi
+      - const: dma0
+      - const: dma1
+      - const: dma2
+      - const: dma3
+      - const: dma4
+      - const: dma5
+      - const: dma6
+      - const: dma7
 
   allwinner,serdes-syscon:
     $ref: /schemas/types.yaml#/definitions/phandle
@@ -161,8 +188,17 @@ examples:
             resets = <&ccu 91>, <&ccu 90>, <&ccu 0>;
             reset-names = "core", "pwr", "mstr";
             interrupts = <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH 0>,
-                         <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH 0>;
-            interrupt-names = "app", "msi";
+                         <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 136 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 137 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 138 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 139 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 140 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 141 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 142 IRQ_TYPE_LEVEL_HIGH 0>,
+                         <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH 0>;
+            interrupt-names = "app", "msi", "dma0", "dma1", "dma2", "dma3",
+                              "dma4", "dma5", "dma6", "dma7";
             #interrupt-cells = <1>;
             interrupt-map-mask = <0 0 0 7>;
             interrupt-map = <0 0 0 1 &pcie_intc 0>,

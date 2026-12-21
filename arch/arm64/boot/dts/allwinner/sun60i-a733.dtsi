@@ -1581,8 +1581,17 @@
 			 <&ccu RST_BUS_ITS_PCIE0>;
 		reset-names = "core", "pwr", "mstr";
 		interrupts = <GIC_SPI 152 IRQ_TYPE_LEVEL_HIGH 0>,
-			     <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH 0>;
-		interrupt-names = "app", "msi";
+			     <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 136 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 137 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 138 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 139 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 140 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 141 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 142 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "app", "msi", "dma0", "dma1", "dma2", "dma3",
+				  "dma4", "dma5", "dma6", "dma7";
 		#interrupt-cells = <1>;
 		interrupt-map-mask = <0 0 0 7>;
 		interrupt-map = <0 0 0 1 &pcie_intc 0>,
