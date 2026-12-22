@@ -34,6 +34,10 @@ struct sunxi_engine_ops {
 	void (*atomic_begin)(struct sunxi_engine *engine,
 			     struct drm_crtc_state *old_state);
 
+	/* Stop reading scanout buffers before the output loses timing. */
+	void (*atomic_quiesce)(struct sunxi_engine *engine,
+			      struct drm_crtc_state *old_state);
+
 	/**
 	 * @atomic_check:
 	 *

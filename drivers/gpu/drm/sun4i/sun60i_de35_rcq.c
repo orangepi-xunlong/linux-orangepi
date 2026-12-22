@@ -182,6 +182,16 @@ sun60i_de35_rcq_collect(struct sun60i_de35_rcq *rcq,
 	return count;
 }
 
+int sun60i_de35_rcq_wait_idle(struct regmap *top_regs, unsigned int id)
+{
+	u32 base = id * SUN60I_DE35_DISPLAY_STRIDE;
+	u32 val;
+
+	return regmap_read_poll_timeout(top_regs, base + SUN60I_DE35_TOP_RCQ_CTL,
+					val, !(val & SUN60I_DE35_TOP_RCQ_CTL_UPDATE),
+					100, 50000);
+}
+
 /*
  * Each CRTC owns a separate queue and a disjoint set of plane banks.
  */
@@ -194,13 +204,8 @@ void sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
 {
 	u32 base = id * SUN60I_DE35_DISPLAY_STRIDE;
 	unsigned int count = 0;
-	u32 val;
-	int ret;
 
-	ret = regmap_read_poll_timeout(top_regs, base + SUN60I_DE35_TOP_RCQ_CTL, val,
-				       !(val & SUN60I_DE35_TOP_RCQ_CTL_UPDATE),
-				       100, 50000);
-	if (ret) {
+	if (sun60i_de35_rcq_wait_idle(top_regs, id)) {
 		dev_warn_ratelimited(rcq_a ? rcq_a->dev : rcq_b->dev,
 				     "DE3.5 RCQ busy timeout\n");
 		return;

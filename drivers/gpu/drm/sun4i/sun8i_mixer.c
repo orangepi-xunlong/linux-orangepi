@@ -25,6 +25,7 @@
 #include <drm/drm_gem_dma_helper.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
+#include <drm/drm_vblank.h>
 
 #include "sun4i_drv.h"
 #include "sun8i_mixer.h"
@@ -255,6 +256,46 @@ int sun8i_mixer_drm_format_to_hw(u32 format, u32 *hw_format)
 	return -EINVAL;
 }
 
+static void sun8i_mixer_commit_rcq(struct sun8i_mixer *mixer)
+{
+	struct sun60i_de35_rcq *planes_rcq = sun50i_planes_get_rcq(mixer->planes_dev);
+
+	sun60i_de35_rcq_commit(mixer->top_regs, mixer->engine.id,
+			       mixer->channel_mask, mixer->rcq, planes_rcq,
+			       mixer->rcq_heads, mixer->rcq_heads_dma,
+			       mixer->rcq_max_heads);
+}
+
+static void sun8i_mixer_quiesce(struct sunxi_engine *engine,
+			       struct drm_crtc_state *old_state)
+{
+	struct sun8i_mixer *mixer = engine_to_sun8i_mixer(engine);
+	u32 bld_base = sun8i_blender_base(mixer);
+
+	if (mixer->cfg->de_type != SUN8I_MIXER_DE35 || !old_state->plane_mask)
+		return;
+
+	if (sun60i_de35_rcq_wait_idle(mixer->top_regs, engine->id)) {
+		drm_warn(old_state->crtc->dev, "DE3.5 RCQ busy before CRTC disable\n");
+		return;
+	}
+
+	/*
+	 * The inactive CRTC skips the normal plane commit. Clear the live
+	 * layers while the TCON still clocks RCQ, before their buffers can be
+	 * retired and the next modeset starts fetching pixels again.
+	 */
+	drm_atomic_helper_disable_planes_on_crtc(old_state, false);
+	regmap_write(engine->regs, SUN8I_MIXER_BLEND_PIPE_CTL(bld_base),
+		     SUN8I_MIXER_BLEND_PIPE_CTL_FC_EN(0));
+	sun8i_mixer_commit_rcq(mixer);
+
+	if (sun60i_de35_rcq_wait_idle(mixer->top_regs, engine->id))
+		drm_warn(old_state->crtc->dev, "DE3.5 RCQ did not blank before CRTC disable\n");
+	else
+		drm_crtc_wait_one_vblank(old_state->crtc);
+}
+
 static void sun8i_mixer_commit(struct sunxi_engine *engine,
 			       struct drm_crtc *crtc,
 			       struct drm_atomic_commit *state)
@@ -309,20 +350,11 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 	regmap_write(engine->regs, SUN8I_MIXER_BLEND_PIPE_CTL(bld_base),
 		     pipe_en | SUN8I_MIXER_BLEND_PIPE_CTL_FC_EN(0));
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
-		struct sun60i_de35_rcq *planes_rcq;
-
-		planes_rcq = sun50i_planes_get_rcq(mixer->planes_dev);
-		sun60i_de35_rcq_commit(mixer->top_regs, engine->id,
-				       mixer->channel_mask,
-				       mixer->rcq, planes_rcq,
-				       mixer->rcq_heads,
-				       mixer->rcq_heads_dma,
-				       mixer->rcq_max_heads);
-	} else if (mixer->cfg->de_type != SUN8I_MIXER_DE33) {
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+		sun8i_mixer_commit_rcq(mixer);
+	else if (mixer->cfg->de_type != SUN8I_MIXER_DE33)
 		regmap_write(engine->regs, SUN8I_MIXER_GLOBAL_DBUFF,
 			     SUN8I_MIXER_GLOBAL_DBUFF_ENABLE);
-	}
 }
 
 static struct drm_plane **sun8i_layers_init(struct drm_device *drm,
@@ -446,6 +478,7 @@ static const struct sunxi_engine_ops sun8i_engine_ops = {
 };
 
 static const struct sunxi_engine_ops sun50i_engine_ops = {
+	.atomic_quiesce	= sun8i_mixer_quiesce,
 	.commit		= sun8i_mixer_commit,
 	.layers_init	= sun50i_layers_init,
 	.mode_set	= sun8i_mixer_mode_set,

@@ -26,8 +26,10 @@
 #include "sun8i_ui_scaler.h"
 #include "sun8i_vi_scaler.h"
 
-static void sun8i_ui_layer_disable(struct sun8i_layer *layer)
+static void sun8i_ui_layer_atomic_disable(struct drm_plane *plane,
+					  struct drm_atomic_commit *state)
 {
+	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
 	u32 ch_base = sun8i_channel_base(layer);
 
 	regmap_write(layer->regs,
@@ -238,7 +240,7 @@ static void sun8i_ui_layer_atomic_update(struct drm_plane *plane,
 	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
 
 	if (!new_state->crtc || !new_state->visible) {
-		sun8i_ui_layer_disable(layer);
+		sun8i_ui_layer_atomic_disable(plane, state);
 		return;
 	}
 
@@ -250,6 +252,7 @@ static void sun8i_ui_layer_atomic_update(struct drm_plane *plane,
 static const struct drm_plane_helper_funcs sun8i_ui_layer_helper_funcs = {
 	.atomic_check	= sun8i_ui_layer_atomic_check,
 	.atomic_update	= sun8i_ui_layer_atomic_update,
+	.atomic_disable	= sun8i_ui_layer_atomic_disable,
 };
 
 static const struct drm_plane_funcs sun8i_ui_layer_funcs = {

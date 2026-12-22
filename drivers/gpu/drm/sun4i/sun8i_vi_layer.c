@@ -109,8 +109,10 @@ static void sun60i_afbd_update(struct sun8i_layer *layer, struct drm_plane_state
 		     ((u32)(state->alpha >> 8) << 24) | BIT(4) | BIT(2) | BIT(0));
 }
 
-static void sun8i_vi_layer_disable(struct sun8i_layer *layer)
+static void sun8i_vi_layer_atomic_disable(struct drm_plane *plane,
+					  struct drm_atomic_commit *state)
 {
+	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
 	u32 ch_base = sun8i_channel_base(layer);
 
 	if (sun60i_has_afbd(layer))
@@ -418,7 +420,7 @@ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
 	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
 
 	if (!new_state->crtc || !new_state->visible) {
-		sun8i_vi_layer_disable(layer);
+		sun8i_vi_layer_atomic_disable(plane, state);
 		return;
 	}
 
@@ -440,6 +442,7 @@ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
 static const struct drm_plane_helper_funcs sun8i_vi_layer_helper_funcs = {
 	.atomic_check	= sun8i_vi_layer_atomic_check,
 	.atomic_update	= sun8i_vi_layer_atomic_update,
+	.atomic_disable	= sun8i_vi_layer_atomic_disable,
 };
 
 static const struct drm_plane_funcs sun8i_vi_layer_funcs = {
