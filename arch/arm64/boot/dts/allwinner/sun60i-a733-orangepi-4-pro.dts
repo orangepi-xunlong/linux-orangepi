@@ -526,6 +526,14 @@
 	};
 };
 
+&gpadc {
+	status = "okay";
+
+	channel@4 {
+		reg = <4>;
+	};
+};
+
 &i2c7 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c7_pj22_pins>;
@@ -585,24 +593,35 @@
 		};
 	};
 
+	headset_jack: headset-jack {
+		compatible = "xunlong,orangepi-4-pro-headset";
+		detect-gpios = <&pio 9 24 GPIO_ACTIVE_HIGH>;
+		io-channels = <&gpadc 4>;
+		io-channel-names = "mic";
+	};
+
 	sound {
 		compatible = "simple-audio-card";
 		/* Keep the board's existing ALSA identifier for desktop profiles. */
 		simple-audio-card,name = "opi4pro-es8390";
 		simple-audio-card,format = "i2s";
 		simple-audio-card,mclk-fs = <256>;
-		simple-audio-card,hp-det-gpios = <&pio 9 24 GPIO_ACTIVE_LOW>;
+		simple-audio-card,aux-devs = <&headset_jack>;
 
 		simple-audio-card,widgets =
 			"Headphone", "Headphones",
-			"Speaker", "Speaker";
+			"Speaker", "Speaker",
+			"Microphone", "Headset Mic",
+			"Microphone", "Internal Mic";
 
 		/* The codec exposes a common stereo DAC path for both output pairs. */
 		simple-audio-card,routing =
 			"Headphones", "HPOL",
 			"Headphones", "HPOR",
 			"Speaker", "HPOL",
-			"Speaker", "HPOR";
+			"Speaker", "HPOR",
+			"INPUT1", "Headset Mic",
+			"INPUT2", "Internal Mic";
 
 		simple-audio-card,cpu {
 			sound-dai = <&i2s4>;

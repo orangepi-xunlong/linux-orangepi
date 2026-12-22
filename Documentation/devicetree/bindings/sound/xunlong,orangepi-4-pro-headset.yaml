@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/sound/xunlong,orangepi-4-pro-headset.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Orange Pi 4 Pro headset jack
+
+maintainers:
+  - baiywt <baiywt_gj@163.com>
+
+description:
+  The CTIA jack has a mechanical insertion switch and an ADC connected to
+  the biased microphone contact. The jack detector is an auxiliary device
+  of the sound card.
+
+properties:
+  compatible:
+    const: xunlong,orangepi-4-pro-headset
+
+  detect-gpios:
+    maxItems: 1
+    description: GPIO indicating that a plug is present.
+
+  io-channels:
+    maxItems: 1
+    description: ADC channel measuring the voltage on the microphone contact.
+
+  io-channel-names:
+    const: mic
+
+required:
+  - compatible
+  - detect-gpios
+  - io-channels
+  - io-channel-names
+
+additionalProperties: false
