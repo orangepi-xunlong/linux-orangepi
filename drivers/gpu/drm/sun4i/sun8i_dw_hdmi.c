@@ -243,6 +243,7 @@ static int sun8i_dw_hdmi_bind(struct device *dev, struct device *master,
 
 	plat_data->mode_valid = hdmi->quirks->mode_valid;
 	plat_data->use_drm_infoframe = hdmi->quirks->use_drm_infoframe;
+	plat_data->phy_power_follows_bridge = hdmi->quirks->phy_power_follows_bridge;
 	sun8i_hdmi_phy_set_ops(hdmi->phy, plat_data);
 
 	platform_set_drvdata(pdev, hdmi);
@@ -330,6 +331,8 @@ static const struct sun8i_dw_hdmi_quirks sun60i_a733_quirks = {
 	.mode_valid = sun8i_dw_hdmi_mode_valid_h6,
 	.use_drm_infoframe = true,
 	.optional_hvcc = true,
+	/* The PHY PLL clocks the TCON while DRM is still retiring flips. */
+	.phy_power_follows_bridge = true,
 };
 
 static const struct of_device_id sun8i_dw_hdmi_dt_ids[] = {

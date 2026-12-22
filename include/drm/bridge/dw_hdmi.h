@@ -174,6 +174,9 @@ struct dw_hdmi_plat_data {
 			     unsigned long mpixelclock);
 
 	unsigned int disable_cec : 1;
+
+	/* Keep the PHY powered while the bridge is enabled by DRM. */
+	unsigned int phy_power_follows_bridge : 1;
 };
 
 struct dw_hdmi *dw_hdmi_probe(struct platform_device *pdev,

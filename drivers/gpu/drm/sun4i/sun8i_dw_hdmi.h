@@ -179,6 +179,7 @@ struct sun8i_dw_hdmi_quirks {
 					   const struct drm_display_mode *mode);
 	unsigned int use_drm_infoframe : 1;
 	unsigned int optional_hvcc : 1;
+	unsigned int phy_power_follows_bridge : 1;
 };
 
 struct sun8i_dw_hdmi {

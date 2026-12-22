@@ -2422,6 +2422,8 @@ static void dw_hdmi_update_power(struct dw_hdmi *hdmi)
 
 	if (hdmi->disabled) {
 		force = DRM_FORCE_OFF;
+	} else if (hdmi->plat_data->phy_power_follows_bridge) {
+		force = DRM_FORCE_ON;
 	} else if (force == DRM_FORCE_UNSPECIFIED) {
 		if (hdmi->rxsense)
 			force = DRM_FORCE_ON;
