@@ -16,6 +16,9 @@ properties:
           - allwinner,sun20i-d1-gpadc
           - allwinner,sun55i-a523-gpadc
       - items:
+          - const: allwinner,sun60i-a733-gpadc
+          - const: allwinner,sun55i-a523-gpadc
+      - items:
           - enum:
               - allwinner,sun50i-h616-gpadc
           - const: allwinner,sun20i-d1-gpadc
@@ -50,8 +53,8 @@ allOf:
   - if:
       properties:
         compatible:
-          enum:
-            - allwinner,sun55i-a523-gpadc
+          contains:
+            const: allwinner,sun55i-a523-gpadc
     then:
       properties:
         clocks:

@@ -676,6 +676,20 @@
 			status = "disabled";
 		};
 
+		gpadc: adc@2521000 {
+			compatible = "allwinner,sun60i-a733-gpadc",
+				     "allwinner,sun55i-a523-gpadc";
+			reg = <0x02521000 0x400>;
+			interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_GPADC0>, <&ccu CLK_GPADC0_24M>;
+			clock-names = "bus", "mod";
+			resets = <&ccu RST_BUS_GPADC0>;
+			#io-channel-cells = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		i2s3: i2s@2535000 {
 			compatible = "allwinner,sun60i-a733-i2s",
 				     "allwinner,sun50i-r329-i2s";
