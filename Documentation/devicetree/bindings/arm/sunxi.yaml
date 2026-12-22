@@ -1118,6 +1118,13 @@ properties:
           - const: xunlong,orangepi-zero3
           - const: allwinner,sun50i-h618
 
+      - description: Xunlong Orange Pi Zero 3W and Zero 4
+        items:
+          - enum:
+              - xunlong,orangepi-zero3w
+              - xunlong,orangepi-zero4
+          - const: allwinner,sun60i-a733
+
       - description: YuzukiHD Avaota A1
         items:
           - const: yuzukihd,avaota-a1

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/dts-v1/;
+
+#include "sun60i-a733-orangepi-zero.dtsi"
+
+/ {
+	model = "Orange Pi Zero 3W";
+	compatible = "xunlong,orangepi-zero3w", "allwinner,sun60i-a733";
+
+	reg_pcie3v3: regulator-pcie3v3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3-pcie";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&pio 3 23 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <100000>;
+	};
+};
+
+&pcie {
+	reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
+	vpcie3v3-supply = <&reg_pcie3v3>;
+	max-link-speed = <2>;
+	status = "okay";
+};
