@@ -14,7 +14,6 @@ struct a733_headset {
 	struct iio_channel *mic;
 	struct snd_soc_jack_gpio gpio;
 	struct snd_soc_jack_zone mic_zone;
-	struct snd_soc_jack_pin pins[2];
 };
 
 static int a733_headset_status(void *data)
@@ -81,8 +80,15 @@ static int a733_headset_set_jack(struct snd_soc_component *component,
 		return dev_err_probe(detector->dev, ret, "cannot request jack detect GPIO\n");
 	}
 
-	ret = snd_soc_jack_add_pins(jack, ARRAY_SIZE(detector->pins),
-				    detector->pins);
+	/*
+	 * Report availability without powering down the codec when a plug
+	 * is removed while a capture stream is open.
+	 */
+	ret = snd_jack_add_new_kctl(jack->jack, "Headphones", SND_JACK_HEADPHONE);
+	if (ret)
+		goto put_gpio;
+
+	ret = snd_jack_add_new_kctl(jack->jack, "Headset Mic", SND_JACK_MICROPHONE);
 	if (ret)
 		goto put_gpio;
 
@@ -131,11 +137,6 @@ static int a733_headset_probe(struct platform_device *pdev)
 	detector->mic_zone.min_mv = 100;
 	detector->mic_zone.max_mv = 1500;
 	detector->mic_zone.jack_type = SND_JACK_HEADSET;
-
-	detector->pins[0].pin = "Headphones";
-	detector->pins[0].mask = SND_JACK_HEADPHONE;
-	detector->pins[1].pin = "Headset Mic";
-	detector->pins[1].mask = SND_JACK_MICROPHONE;
 
 	detector->gpio.name = "Headset detection";
 	detector->gpio.report = SND_JACK_HEADSET;
