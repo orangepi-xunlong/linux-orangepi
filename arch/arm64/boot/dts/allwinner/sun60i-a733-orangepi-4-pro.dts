@@ -591,6 +591,18 @@
 		simple-audio-card,name = "opi4pro-es8390";
 		simple-audio-card,format = "i2s";
 		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,hp-det-gpios = <&pio 9 24 GPIO_ACTIVE_LOW>;
+
+		simple-audio-card,widgets =
+			"Headphone", "Headphones",
+			"Speaker", "Speaker";
+
+		/* The codec exposes a common stereo DAC path for both output pairs. */
+		simple-audio-card,routing =
+			"Headphones", "HPOL",
+			"Headphones", "HPOR",
+			"Speaker", "HPOL",
+			"Speaker", "HPOR";
 
 		simple-audio-card,cpu {
 			sound-dai = <&i2s4>;
