@@ -482,13 +482,26 @@ static int sun60i_combophy0_usb3_apply_orientation(struct sun60i_combophy *cphy)
 
 static int sun60i_combophy0_usb3_init(struct sun60i_combophy *cphy)
 {
-	int i;
+	int i, ret;
+	u32 mask;
 
 	/* Keep CCU PIPE and UTMI clocks selected until controller resets finish. */
-	regmap_set_bits(cphy->syscon, SERDES_USB3P1_BGR,
-			USB3P1_ONLY_UTMI_CLK_SEL | USB3P1_ONLY_PIPE_CLK_SEL |
-			USB3P1_ACLK_EN | USB3P1_HCLK_EN |
-			USB3P1_USB2P0_PHY_RSTN | USB3P1_BGR_RST_MASK);
+	mask = USB3P1_ONLY_UTMI_CLK_SEL | USB3P1_ONLY_PIPE_CLK_SEL |
+	       USB3P1_ACLK_EN | USB3P1_HCLK_EN | USB3P1_BGR_RST_MASK;
+	ret = regmap_update_bits(cphy->syscon, SERDES_USB3P1_BGR,
+				 mask | USB3P1_USB2P0_PHY_RSTN, mask);
+	if (ret)
+		return ret;
+
+	/*
+	 * DWC3 initializes its USB2 PHY first. Pulse its SerDes reset
+	 * now that the USB2 PHY is out of SIDDQ and before the core reset.
+	 */
+	fsleep(100);
+	ret = regmap_set_bits(cphy->syscon, SERDES_USB3P1_BGR, USB3P1_USB2P0_PHY_RSTN);
+	if (ret)
+		return ret;
+
 	regmap_clear_bits(cphy->syscon, SERDES_DBG_CTL,
 			  SERDES_DISABLE_COMBO0_AUTOGATING);
 	regmap_set_bits(cphy->syscon, SERDES_TOP_ISOLATION_CTRL,
