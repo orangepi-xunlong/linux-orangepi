@@ -3,6 +3,9 @@
 
 /dts-v1/;
 
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/net/motorcomm-yt8xxx.h>
+
 #include "sun60i-a733.dtsi"
 #include "sun60i-a733-orangepi-4-pro-header.dtsi"
 #include "sun60i-a733-orangepi-4-pro-camera.dtsi"
@@ -443,7 +446,29 @@
 	reset-post-delay-us = <100000>;
 
 	ethernet_phy: ethernet-phy@1 {
+		compatible = "ethernet-phy-id4f51.e91b";
 		reg = <1>;
+		motorcomm,led-modes = <0>, <(MOTORCOMM_LED_RX | MOTORCOMM_LED_TX)>,
+				      <MOTORCOMM_LED_LINK>;
+
+		leds {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led@1 {
+				reg = <1>;
+				color = <LED_COLOR_ID_AMBER>;
+				function = LED_FUNCTION_ACTIVITY;
+				default-state = "keep";
+			};
+
+			led@2 {
+				reg = <2>;
+				color = <LED_COLOR_ID_GREEN>;
+				function = LED_FUNCTION_LAN;
+				default-state = "keep";
+			};
+		};
 	};
 };
 
