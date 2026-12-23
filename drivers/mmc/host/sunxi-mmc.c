@@ -36,6 +36,7 @@
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/unaligned.h>
 
 /* register offset definitions */
 #define SDXC_REG_GCTRL	(0x00) /* SMC Global Control Register */
@@ -59,6 +60,7 @@
 #define SDXC_REG_CBCR	(0x48) /* SMC CIU Byte Count Register */
 #define SDXC_REG_BBCR	(0x4C) /* SMC BIU Byte Count Register */
 #define SDXC_REG_DBGC	(0x50) /* SMC Debug Enable Register */
+#define SDXC_REG_CSDC	(0x54) /* SMC CRC status detect control */
 #define SDXC_REG_HWRST	(0x78) /* SMC Card Hardware Reset for Register */
 #define SDXC_REG_DMAC	(0x80) /* SMC IDMAC Control Register */
 #define SDXC_REG_DLBA	(0x84) /* SMC IDMAC Descriptor List Base Addre */
@@ -70,6 +72,7 @@
 /* New registers introduced in A64 */
 #define SDXC_REG_A12A		0x058 /* SMC Auto Command 12 Register */
 #define SDXC_REG_SD_NTSR	0x05C /* SMC New Timing Set Register */
+#define SDXC_REG_EMMC_DDR_SBIT_DET 0x10C /* eMMC DDR start bit detection */
 #define SDXC_REG_DRV_DL		0x140 /* Drive Delay Control Register */
 #define SDXC_REG_SAMP_DL_REG	0x144 /* SMC sample delay control */
 #define SDXC_REG_DS_DL_REG	0x148 /* SMC data strobe delay control */
@@ -232,6 +235,11 @@
 #define SDXC_CAL_DL_SW_SHIFT	0
 #define SDXC_CAL_DL_MASK	0x3f
 
+#define SDXC_CSDC_CRC_MASK	GENMASK(3, 0)
+#define SDXC_CSDC_CRC_SDR	3
+#define SDXC_CSDC_CRC_HS400	6
+#define SDXC_EMMC_HS400_ENABLE	BIT(31)
+
 #define SDXC_CAL_TIMEOUT	3	/* in seconds, 3s is enough*/
 
 struct sunxi_mmc_clk_delay {
@@ -305,9 +313,11 @@ struct sunxi_mmc_host {
 	/* timings */
 	bool		use_new_timings;
 	bool		a733_sd;
+	bool		a733_emmc;
 	bool		switching;
 	bool		scanning;
 	u8		sample_tap;
+	u8		strobe_tap;
 };
 
 static int sunxi_mmc_reset_host(struct sunxi_mmc_host *host)
@@ -562,7 +572,7 @@ static irqreturn_t sunxi_mmc_finalize_request(struct sunxi_mmc_host *host)
 				  SDXC_HARD_WARE_LOCKED))
 				data->error = -ETIMEDOUT;
 
-			/* CMD19 is a single block. Failed taps are expected. */
+			/* Tuning transfers are single blocks. Failed taps are expected. */
 			if (!host->scanning)
 				host->manual_stop_mrq = mrq;
 		}
@@ -758,8 +768,7 @@ static int sunxi_mmc_calibrate(struct sunxi_mmc_host *host, int reg_off)
 	 * yet. The best rate have been obtained by simply setting the
 	 * delay to 0, as Allwinner does in its BSP.
 	 *
-	 * The only mode that doesn't have such a delay is HS400, that
-	 * is in itself a TODO.
+	 * A733 HS400 programs its sample and strobe delays separately.
 	 */
 	writel(SDXC_CAL_DL_SW_EN, host->reg_base + reg_off);
 
@@ -808,16 +817,37 @@ static bool sunxi_mmc_delay_mode(struct sunxi_mmc_host *host)
 {
 	unsigned int timing = host->mmc->ios.timing;
 
+	if (host->a733_emmc)
+		return timing == MMC_TIMING_MMC_HS200 || timing == MMC_TIMING_MMC_HS400;
 	return host->a733_sd && (timing == MMC_TIMING_UHS_SDR104 ||
 				 timing == MMC_TIMING_UHS_SDR50);
 }
 
-static void sunxi_mmc_tap(struct sunxi_mmc_host *host, unsigned int tap)
+static void sunxi_mmc_tap(struct sunxi_mmc_host *host, unsigned int reg,
+			  unsigned int tap)
 {
-	u32 val = mmc_readl(host, REG_SAMP_DL_REG);
+	u32 val = readl(host->reg_base + reg);
 
 	val &= ~SDXC_CAL_DL_MASK;
-	mmc_writel(host, REG_SAMP_DL_REG, val | SDXC_CAL_DL_SW_EN | tap);
+	writel(val | SDXC_CAL_DL_SW_EN | tap, host->reg_base + reg);
+}
+
+static void sunxi_mmc_a733_strobe(struct sunxi_mmc_host *host, bool hs400)
+{
+	u32 val;
+
+	/* HS400 uses the dedicated strobe path instead of GCTRL DDR. */
+	val = mmc_readl(host, REG_EMMC_DDR_SBIT_DET);
+	val &= ~SDXC_EMMC_HS400_ENABLE;
+	if (hs400)
+		val |= SDXC_EMMC_HS400_ENABLE;
+	mmc_writel(host, REG_EMMC_DDR_SBIT_DET, val);
+
+	val = mmc_readl(host, REG_CSDC) & ~SDXC_CSDC_CRC_MASK;
+	val |= hs400 ? SDXC_CSDC_CRC_HS400 : SDXC_CSDC_CRC_SDR;
+	mmc_writel(host, REG_CSDC, val);
+	if (hs400)
+		sunxi_mmc_tap(host, SDXC_REG_DS_DL_REG, host->strobe_tap);
 }
 
 static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
@@ -843,9 +873,7 @@ static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
 	 * clock to be double the card clock. Under the new timing
 	 * mode, all DDR modes require a doubled module clock.
 	 *
-	 * We currently only support the standard MMC DDR52 mode.
-	 * This block should be updated once support for other DDR
-	 * modes is added.
+	 * A733 HS400 uses the strobe path without this internal divider.
 	 */
 	if (ios->timing == MMC_TIMING_MMC_DDR52 &&
 	    (host->use_new_timings ||
@@ -898,7 +926,7 @@ static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
 	if (host->use_new_timings) {
 		/* Don't touch the delay bits */
 		rval = mmc_readl(host, REG_SD_NTSR);
-		/* Use the 1x sampling delay chain for A733 SD tuning. */
+		/* Use the 1x sampling delay chain for A733 tuning. */
 		if (sunxi_mmc_delay_mode(host))
 			rval &= ~SDXC_2X_TIMING_MODE;
 		else
@@ -913,7 +941,10 @@ static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
 
 	if (sunxi_mmc_delay_mode(host)) {
 		rval = mmc_readl(host, REG_DRV_DL);
-		rval |= SDXC_CMD_DRIVE_180 | SDXC_DAT_DRIVE_180;
+		if (host->a733_emmc)
+			rval &= ~(SDXC_CMD_DRIVE_180 | SDXC_DAT_DRIVE_180);
+		else
+			rval |= SDXC_CMD_DRIVE_180 | SDXC_DAT_DRIVE_180;
 		/* Change the drive phase with the module clock gated. */
 		clk_disable_unprepare(host->clk_mmc);
 		mmc_writel(host, REG_DRV_DL, rval);
@@ -921,20 +952,15 @@ static int sunxi_mmc_clk_set_rate(struct sunxi_mmc_host *host,
 		if (ret)
 			return ret;
 		/* Runtime PM resets the controller between block requests. */
-		sunxi_mmc_tap(host, host->sample_tap);
+		sunxi_mmc_tap(host, SDXC_REG_SAMP_DL_REG, host->sample_tap);
 	} else {
 		ret = sunxi_mmc_calibrate(host, SDXC_REG_SAMP_DL_REG);
 		if (ret)
 			return ret;
 	}
 
-	/*
-	 * FIXME:
-	 *
-	 * In HS400 we'll also need to calibrate the data strobe
-	 * signal. This should only happen on the MMC2 controller (at
-	 * least on the A64).
-	 */
+	if (host->a733_emmc)
+		sunxi_mmc_a733_strobe(host, ios->timing == MMC_TIMING_MMC_HS400);
 
 	ret = sunxi_mmc_oclk_onoff(host, 1);
 	if (ret)
@@ -1259,8 +1285,9 @@ static int sunxi_mmc_card_busy(struct mmc_host *mmc)
 	return 0;
 }
 
-/* Clear the data state left by a failed sample before the next CMD19. */
-static int sunxi_mmc_a733_reset_tap(struct sunxi_mmc_host *host, u32 tap)
+/* Clear any data state left behind by a failed tap before testing the next. */
+static int sunxi_mmc_a733_reset_tap(struct sunxi_mmc_host *host,
+				   unsigned int reg, unsigned int tap)
 {
 	struct mmc_ios *ios = &host->mmc->ios;
 	int ret;
@@ -1274,34 +1301,55 @@ static int sunxi_mmc_a733_reset_tap(struct sunxi_mmc_host *host, u32 tap)
 	if (ret)
 		return ret;
 
-	sunxi_mmc_tap(host, tap);
+	sunxi_mmc_tap(host, reg, tap);
 	return 0;
 }
 
-/*
- * The BSP uses 64 linear delay taps and a minimum window of 12.
- * Check the tuning pattern through the MMC core, then verify the centre
- * independently. A failed scan must not be reported as tuned.
- */
-static int sunxi_mmc_a733_tune(struct mmc_host *mmc, u32 opcode)
+static bool sunxi_mmc_a733_tap_valid(struct mmc_host *mmc, u32 opcode,
+				    struct mmc_card *card)
+{
+	u8 *ext_csd;
+	bool valid;
+
+	if (!card)
+		return !mmc_send_tuning(mmc, opcode, NULL);
+
+	/* HS400 has no tuning pattern command. Check a fresh EXT_CSD read. */
+	if (mmc_get_ext_csd(card, &ext_csd))
+		return false;
+
+	valid = (ext_csd[EXT_CSD_HS_TIMING] & 0xf) == EXT_CSD_TIMING_HS400 &&
+		ext_csd[EXT_CSD_REV] == card->ext_csd.rev &&
+		ext_csd[EXT_CSD_CARD_TYPE] == card->ext_csd.raw_card_type &&
+		get_unaligned_le32(ext_csd + EXT_CSD_SEC_CNT) == card->ext_csd.sectors;
+	kfree(ext_csd);
+	return valid;
+}
+
+/* Find the widest linear window, then independently verify its centre. */
+static int sunxi_mmc_a733_scan(struct mmc_host *mmc, u32 opcode,
+			       struct mmc_card *card)
 {
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
+	unsigned int reg = card ? SDXC_REG_DS_DL_REG : SDXC_REG_SAMP_DL_REG;
+	unsigned int repeats = card ? 3 : 20;
+	unsigned int min_window = card ? 6 : 12;
+	u8 *selected = card ? &host->strobe_tap : &host->sample_tap;
+	const char *name = card ? "HS400 strobe" :
+		opcode == MMC_SEND_TUNING_BLOCK_HS200 ? "CMD21" : "CMD19";
 	unsigned int i, start = 0, len = 0, best = 0;
 	unsigned int mid, trial;
 	int ret = -EIO;
 
-	if (opcode != MMC_SEND_TUNING_BLOCK || !sunxi_mmc_delay_mode(host))
-		return -EINVAL;
-
-	dev_info(host->dev, "CMD19 scan at %u Hz\n", mmc->actual_clock);
+	dev_dbg(host->dev, "%s scan at %u Hz\n", name, mmc->actual_clock);
 	host->scanning = true;
 	for (i = 0; i <= SDXC_CAL_DL_MASK; i++) {
-		if (sunxi_mmc_a733_reset_tap(host, i))
+		if (sunxi_mmc_a733_reset_tap(host, reg, i))
 			goto done;
-		for (trial = 0; trial < 20; trial++)
-			if (mmc_send_tuning(mmc, opcode, NULL))
+		for (trial = 0; trial < repeats; trial++)
+			if (!sunxi_mmc_a733_tap_valid(mmc, opcode, card))
 				break;
-		if (trial < 20) {
+		if (trial < repeats) {
 			len = 0;
 			continue;
 		}
@@ -1311,29 +1359,57 @@ static int sunxi_mmc_a733_tune(struct mmc_host *mmc, u32 opcode)
 		}
 	}
 
-	if (best < 12)
+	if (best < min_window)
 		goto done;
 
 	mid = start + (best - 1) / 2;
-	if (sunxi_mmc_a733_reset_tap(host, mid))
+	if (sunxi_mmc_a733_reset_tap(host, reg, mid))
 		goto done;
 	for (i = 0; i < 3; i++)
-		if (mmc_send_tuning(mmc, opcode, NULL))
+		if (!sunxi_mmc_a733_tap_valid(mmc, opcode, card))
 			goto done;
 
-	host->sample_tap = mid;
-	dev_info(host->dev, "CMD19 at %u Hz: taps %u-%u, selected %u\n",
-		 mmc->actual_clock, start, start + best - 1, mid);
+	*selected = mid;
+	dev_info(host->dev, "%s at %u Hz: taps %u-%u, selected %u\n",
+		 name, mmc->actual_clock, start, start + best - 1, mid);
 	ret = 0;
 done:
 	host->scanning = false;
 	if (ret) {
-		sunxi_mmc_a733_reset_tap(host, host->sample_tap);
-		dev_err(host->dev, "CMD19 failed at %u Hz, best window %u\n",
-			mmc->actual_clock, best);
+		sunxi_mmc_a733_reset_tap(host, reg, *selected);
+		dev_err(host->dev, "%s failed at %u Hz, best window %u\n",
+			name, mmc->actual_clock, best);
+		if (host->a733_emmc && mmc->doing_init_tune) {
+			/* The MMC core retries initialization after resetting the card. */
+			mmc->caps2 &= ~MMC_CAP2_HS400;
+			if (!card)
+				mmc->caps2 &= ~MMC_CAP2_HS200;
+			dev_warn(host->dev, "retrying eMMC initialization with %s\n",
+				 card ? "HS200" : "high speed");
+		}
 	}
 
 	return ret;
+}
+
+static int sunxi_mmc_a733_tune(struct mmc_host *mmc, u32 opcode)
+{
+	struct sunxi_mmc_host *host = mmc_priv(mmc);
+
+	if (host->a733_emmc) {
+		if (opcode != MMC_SEND_TUNING_BLOCK_HS200 ||
+		    mmc->ios.timing != MMC_TIMING_MMC_HS200)
+			return -EINVAL;
+	} else if (opcode != MMC_SEND_TUNING_BLOCK || !sunxi_mmc_delay_mode(host)) {
+		return -EINVAL;
+	}
+
+	return sunxi_mmc_a733_scan(mmc, opcode, NULL);
+}
+
+static int sunxi_mmc_a733_tune_strobe(struct mmc_host *mmc, struct mmc_card *card)
+{
+	return sunxi_mmc_a733_scan(mmc, 0, card);
 }
 
 static const struct mmc_host_ops sunxi_mmc_ops = {
@@ -1693,35 +1769,51 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 		mmc->caps2 &= ~MMC_CAP2_HS200;
 	}
 
-	/* A733 SD and SDIO share the sampling delay chain. */
-	if (of_device_is_compatible(pdev->dev.of_node, "allwinner,sun60i-a733-mmc") &&
-	    (mmc->caps2 & MMC_CAP2_NO_MMC) &&
-	    (mmc->caps2 & (MMC_CAP2_NO_SD | MMC_CAP2_NO_SDIO)) &&
-	    (mmc->caps & (MMC_CAP_UHS_SDR104 | MMC_CAP_UHS_SDR50))) {
-		struct mmc_host_ops *ops;
+	if (of_device_is_compatible(pdev->dev.of_node, "allwinner,sun60i-a733-mmc")) {
+		bool vqmmc_1v8 = !IS_ERR(mmc->supply.vqmmc) &&
+			regulator_is_supported_voltage(mmc->supply.vqmmc, 1800000, 1800000) > 0;
+		u32 no_sd_sdio = MMC_CAP2_NO_SD | MMC_CAP2_NO_SDIO;
 
 		/* A soldered SDIO device may already signal at 1.8 V. */
-		if (IS_ERR(mmc->supply.vqmmc) ||
-		    !regulator_is_supported_voltage(mmc->supply.vqmmc, 1800000, 1800000) ||
-		    (!(mmc->caps2 & MMC_CAP2_NO_SD) &&
-		     !regulator_is_supported_voltage(mmc->supply.vqmmc, 3300000, 3300000))) {
-			mmc->caps &= ~MMC_CAP_UHS;
-		} else {
-			ops = devm_kmemdup(&pdev->dev, &sunxi_mmc_ops,
-					    sizeof(*ops), GFP_KERNEL);
+		if ((mmc->caps2 & MMC_CAP2_NO_MMC) && (mmc->caps2 & no_sd_sdio) &&
+		    (mmc->caps & (MMC_CAP_UHS_SDR104 | MMC_CAP_UHS_SDR50))) {
+			host->a733_sd = vqmmc_1v8 && ((mmc->caps2 & MMC_CAP2_NO_SD) ||
+				regulator_is_supported_voltage(mmc->supply.vqmmc,
+							       3300000, 3300000) > 0);
+			if (host->a733_sd)
+				mmc->caps &= ~MMC_CAP_UHS_DDR50;
+			else
+				mmc->caps &= ~MMC_CAP_UHS;
+		}
+
+		/* The eMMC socket opts in via its 8-bit, 1.8 V capabilities. */
+		host->a733_emmc = vqmmc_1v8 && host->use_new_timings &&
+			(mmc->caps & MMC_CAP_8_BIT_DATA) &&
+			(mmc->caps2 & no_sd_sdio) == no_sd_sdio &&
+			(mmc->caps2 & MMC_CAP2_HS200_1_8V_SDR) &&
+			!(mmc->caps2 & MMC_CAP2_NO_MMC);
+		if (host->a733_sd || host->a733_emmc) {
+			struct mmc_host_ops *ops;
+
+			ops = devm_kmemdup(&pdev->dev, &sunxi_mmc_ops, sizeof(*ops), GFP_KERNEL);
 			if (!ops) {
 				ret = -ENOMEM;
 				goto error_free_dma;
 			}
 			ops->execute_tuning = sunxi_mmc_a733_tune;
+			if (host->a733_emmc) {
+				/* Allow the core's 300 and 200 kHz identification retries. */
+				mmc->f_min = 200000;
+				ops->execute_hs400_tuning = sunxi_mmc_a733_tune_strobe;
+			}
 			mmc->ops = ops;
-			host->a733_sd = true;
-			mmc->caps &= ~MMC_CAP_UHS_DDR50;
 		}
 	}
 
-	/* TODO: This driver doesn't support HS400 mode yet */
-	mmc->caps2 &= ~MMC_CAP2_HS400;
+	/* The dedicated HS400 path currently supports A733 at 1.8 V. */
+	mmc->caps2 &= ~(MMC_CAP2_HS400_1_2V | MMC_CAP2_HS400_ES);
+	if (!host->a733_emmc)
+		mmc->caps2 &= ~MMC_CAP2_HS400_1_8V;
 
 	ret = sunxi_mmc_init_host(host);
 	if (ret)
