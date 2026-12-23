@@ -23,6 +23,7 @@ properties:
     maxItems: 1
 
   clocks:
+    minItems: 8
     items:
       - description: USB2 bus clock
       - description: USB2 main function reference clock
@@ -32,8 +33,10 @@ properties:
       - description: USB2 PIPE clock
       - description: USB2 system clock
       - description: USB MBUS DMA clock
+      - description: 24 MHz USB 2.0 PHY reference clock
 
   clock-names:
+    minItems: 8
     items:
       - const: bus_early
       - const: ref
@@ -43,6 +46,7 @@ properties:
       - const: pipe
       - const: sys
       - const: mbus
+      - const: usb2-ref
 
   resets:
     maxItems: 1
@@ -95,9 +99,11 @@ examples:
                  <&ccu CLK_USB2_U3_UTMI>,
                  <&ccu CLK_USB2_U2_PIPE>,
                  <&ccu CLK_USB2_SYS>,
-                 <&ccu CLK_MBUS_MSI_LITE2>;
+                 <&ccu CLK_MBUS_MSI_LITE2>,
+                 <&ccu CLK_USB2_U2_REF>;
         clock-names = "bus_early", "ref", "suspend",
-                      "ahb", "utmi", "pipe", "sys", "mbus";
+                      "ahb", "utmi", "pipe", "sys", "mbus",
+                      "usb2-ref";
         resets = <&ccu RST_BUS_USB2>;
         power-domains = <&pck600 PD_USB2>;
         phys = <&u2phy>, <&combophy0 PHY_TYPE_USB3>;
