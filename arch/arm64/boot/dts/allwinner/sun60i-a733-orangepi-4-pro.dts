@@ -622,13 +622,30 @@
 		io-channel-names = "mic";
 	};
 
+	vcc_audio_5v: regulator-vcc-audio-5v {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-audio-5v";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-always-on;
+	};
+
+	speaker_amp: audio-amplifier {
+		/* A single rising edge on SHDN selects AW8735 Class-AB mode. */
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&pio 1 8 GPIO_ACTIVE_HIGH>; /* PB8, SPK_CTL */
+		VCC-supply = <&vcc_audio_5v>;
+		sound-name-prefix = "Speaker Amp";
+	};
+
 	sound {
 		compatible = "simple-audio-card";
 		/* Keep the board's existing ALSA identifier for desktop profiles. */
 		simple-audio-card,name = "opi4pro-es8390";
 		simple-audio-card,format = "i2s";
 		simple-audio-card,mclk-fs = <256>;
-		simple-audio-card,aux-devs = <&headset_jack>;
+		simple-audio-card,aux-devs = <&headset_jack>, <&speaker_amp>;
+		simple-audio-card,pin-switches = "Speaker";
 
 		simple-audio-card,widgets =
 			"Headphone", "Headphones",
@@ -636,12 +653,14 @@
 			"Microphone", "Headset Mic",
 			"Microphone", "Internal Mic";
 
-		/* The codec exposes a common stereo DAC path for both output pairs. */
+		/* The speaker amplifier takes the difference of HPOR and HPOL. */
 		simple-audio-card,routing =
 			"Headphones", "HPOL",
 			"Headphones", "HPOR",
-			"Speaker", "HPOL",
-			"Speaker", "HPOR",
+			"Speaker Amp INL", "HPOL",
+			"Speaker Amp INR", "HPOR",
+			"Speaker", "Speaker Amp OUTL",
+			"Speaker", "Speaker Amp OUTR",
 			"INPUT1", "Headset Mic",
 			"INPUT2", "Internal Mic";
 
