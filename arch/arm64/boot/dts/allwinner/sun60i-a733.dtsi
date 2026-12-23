@@ -1311,14 +1311,18 @@
 				 <&ccu CLK_USB2_U3_UTMI>,
 				 <&ccu CLK_USB2_U2_PIPE>,
 				 <&ccu CLK_USB2_SYS>,
-				 <&ccu CLK_MBUS_MSI_LITE2>;
+				 <&ccu CLK_MBUS_MSI_LITE2>,
+				 <&ccu CLK_USB2_U2_REF>;
 			clock-names = "bus_early", "ref", "suspend",
-				      "ahb", "utmi", "pipe", "sys", "mbus";
+				      "ahb", "utmi", "pipe", "sys", "mbus",
+				      "usb2-ref";
 			assigned-clocks = <&ccu CLK_USB2_SUSPEND>,
-					  <&ccu CLK_USB2_MF>;
+					  <&ccu CLK_USB2_MF>,
+					  <&ccu CLK_USB2_U2_REF>;
 			assigned-clock-parents = <&ccu CLK_SYS_24M>,
+						 <&ccu CLK_SYS_24M>,
 						 <&ccu CLK_SYS_24M>;
-			assigned-clock-rates = <24000000>, <24000000>;
+			assigned-clock-rates = <24000000>, <24000000>, <24000000>;
 			resets = <&ccu RST_BUS_USB2>;
 			power-domains = <&pck600 PD_USB2>;
 			phys = <&u2phy>, <&combophy0 PHY_TYPE_USB3>;
