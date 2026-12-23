@@ -400,6 +400,14 @@
 				drive-strength = <20>;
 				bias-pull-up;
 			};
+
+			mmc2_strobe_pin: mmc2-strobe-pin {
+				pins = "PC0";
+				function = "mmc2";
+				allwinner,pinmux = <3>;
+				drive-strength = <20>;
+				bias-pull-down;
+			};
 		};
 
 		ccu: clock-controller@2002000 {

@@ -127,11 +127,15 @@
 	cap-sd-highspeed;
 	cd-gpios = <&pio 5 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 	disable-wp;
-	max-frequency = <50000000>;
-	no-1-8-v;
+	max-frequency = <200000000>;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
 	no-mmc;
 	no-sdio;
 	vmmc-supply = <&reg_vcc3v3>;
+	vqmmc-supply = <&reg_pf_io>;
 	status = "okay";
 };
 
@@ -139,7 +143,11 @@
 	bus-width = <4>;
 	cap-sdio-irq;
 	keep-power-in-suspend;
-	max-frequency = <50000000>;
+	max-frequency = <200000000>;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
 	mmc-pwrseq = <&wifi_pwrseq>;
 	non-removable;
 	no-mmc;
@@ -155,10 +163,13 @@
 };
 
 &mmc2 {
+	pinctrl-0 = <&mmc2_pins>, <&mmc2_strobe_pin>;
 	bus-width = <8>;
 	cap-mmc-highspeed;
 	cap-mmc-hw-reset;
-	max-frequency = <50000000>;
+	max-frequency = <200000000>;
+	mmc-hs200-1_8v;
+	mmc-hs400-1_8v;
 	non-removable;
 	no-sd;
 	no-sdio;
@@ -184,6 +195,14 @@
 	vcc-pc-supply = <&reg_vcc1v8>;
 	vcc-pf-supply = <&reg_vcc3v3>;
 	vcc-pg-supply = <&reg_bldo5>;
+
+	/* PF switches between SWOUT2 and CLDO5 independently of card VDD. */
+	reg_pf_io: regulator-pf {
+		regulator-name = "vcc-pf-sd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
 };
 
 &r_i2c0 {
@@ -219,6 +238,10 @@
 				regulator-max-microvolt = <1800000>;
 				regulator-always-on;
 			};
+
+			reg_dldo6: dldo6 {
+				regulator-name = "vcc-ufs";
+			};
 		};
 	};
 };
@@ -231,6 +254,14 @@
 &uart0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+&ufs {
+	/* Boot0 configures the part-specific I/O supply and VCC voltage. */
+	vcc-supply = <&reg_dldo6>;
+	lanes-per-direction = <2>;
+	limit-hs-gear = <4>;
 	status = "okay";
 };
 

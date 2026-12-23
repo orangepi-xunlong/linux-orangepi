@@ -387,16 +387,18 @@
 };
 
 &mmc2 {
+	pinctrl-0 = <&mmc2_pins>, <&mmc2_strobe_pin>;
 	bus-width = <8>;
-	max-frequency = <50000000>;
+	max-frequency = <200000000>;
 	vmmc-supply = <&reg_vcc3v3_sys>;
 	vqmmc-supply = <&reg_vcc1v8>;
 	cap-mmc-highspeed;
 	cap-mmc-hw-reset;
+	mmc-hs200-1_8v;
+	mmc-hs400-1_8v;
 	non-removable;
 	no-sd;
 	no-sdio;
-	/* Start with SDR; HS200/HS400 tuning needs a fitted module test. */
 	status = "okay";
 };
 
