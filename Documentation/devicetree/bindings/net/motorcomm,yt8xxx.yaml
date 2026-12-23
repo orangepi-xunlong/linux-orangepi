@@ -11,10 +11,18 @@ maintainers:
 
 allOf:
   - $ref: ethernet-phy.yaml#
+  - if:
+      properties:
+        compatible:
+          const: ethernet-phy-id4f51.e91a
+    then:
+      properties:
+        motorcomm,led-modes: false
 
 properties:
   compatible:
     enum:
+      - ethernet-phy-id0000.011a
       - ethernet-phy-id4f51.e91a
       - ethernet-phy-id4f51.e91b
 
@@ -51,6 +59,20 @@ properties:
       If set, PHY will not enter sleep mode and close AFE after unplug cable
       for a timer.
     type: boolean
+
+  motorcomm,led-modes:
+    description:
+      Hardware modes for the YT8521 and YT8531 LED outputs in LED0, LED1,
+      LED2 order, using the flags from dt-bindings/net/motorcomm-yt8xxx.h.
+      A zero or omitted entry retains the PHY's hardware setting for that
+      output. Link lights the LED at any supported link speed. RX and TX
+      blink it on receive and transmit activity, respectively. Flags can
+      be combined, so an LED can light on link and blink on activity.
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    minItems: 1
+    maxItems: 3
+    items:
+      maximum: 7
 
   motorcomm,rx-clk-drv-microamp:
     description: |
@@ -133,19 +155,19 @@ examples:
         };
     };
   - |
+    #include <dt-bindings/net/motorcomm-yt8xxx.h>
+
     mdio {
         #address-cells = <1>;
         #size-cells = <0>;
         phy-mode = "rgmii";
         ethernet-phy@5 {
-            /*  Only needed to make DT lint tools work. Do not copy/paste
-             *  into real DTS files.
-             */
-            compatible = "ethernet-phy-id4f51.e91a";
-
+            compatible = "ethernet-phy-id4f51.e91b";
             reg = <5>;
             motorcomm,clk-out-frequency-hz = <125000000>;
             motorcomm,keep-pll-enabled;
             motorcomm,auto-sleep-disabled;
+            motorcomm,led-modes = <MOTORCOMM_LED_LINK>,
+                                 <(MOTORCOMM_LED_RX | MOTORCOMM_LED_TX)>;
         };
     };

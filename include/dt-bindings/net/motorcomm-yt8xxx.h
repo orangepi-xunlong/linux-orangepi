@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
+#ifndef _DT_BINDINGS_NET_MOTORCOMM_YT8XXX_H
+#define _DT_BINDINGS_NET_MOTORCOMM_YT8XXX_H
+
+#define MOTORCOMM_LED_LINK	(1 << 0)
+#define MOTORCOMM_LED_RX	(1 << 1)
+#define MOTORCOMM_LED_TX	(1 << 2)
+
+#endif /* _DT_BINDINGS_NET_MOTORCOMM_YT8XXX_H */
