@@ -358,13 +358,8 @@
 	sd-uhs-sdr104;
 	no-mmc;
 	no-sdio;
+	cd-gpios = <&pio 5 6 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>; /* PF6 */
 	disable-wp;
-	/*
-	 * J4200 DET opens on insertion. The PF6 path has optional QC1/RC8
-	 * components marked NC in the schematic; poll until the fitted
-	 * card-detect circuit is confirmed on the board.
-	 */
-	broken-cd;
 	status = "okay";
 };
 
