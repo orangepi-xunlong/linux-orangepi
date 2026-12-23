@@ -376,6 +376,8 @@ static const struct snd_kcontrol_new es8389_snd_controls[] = {
 	SOC_SINGLE_TLV("DACL Playback Volume", ES8389_DACL_VOL, 0, 0xFF, 0, dac_vol_tlv),
 	SOC_SINGLE_TLV("DACR Playback Volume", ES8389_DACR_VOL, 0, 0xFF, 0, dac_vol_tlv),
 	SOC_DOUBLE("DAC OUTPUT Invert Switch", ES8389_DAC_INV, 5, 6, 1, 0),
+	SOC_SINGLE("DACL Invert Playback Switch", ES8389_DAC_INV, 5, 1, 0),
+	SOC_SINGLE("DACR Invert Playback Switch", ES8389_DAC_INV, 6, 1, 0),
 	SOC_SINGLE_TLV("ADC2DAC Mixer Volume", ES8389_MIX_VOL, 0, 0x7F, 0, mix_vol_tlv),
 };
 
