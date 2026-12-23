@@ -13,6 +13,7 @@
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <media/v4l2-cci.h>
+#include <media/v4l2-common.h>
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-fwnode.h>
 #include <media/v4l2-subdev.h>
@@ -21,7 +22,6 @@
 #define OV13850_RESET		CCI_REG8(0x0103)
 #define OV13850_ID		CCI_REG16(0x300a)
 #define OV13850_CHIP_ID		0xd850
-#define OV13850_LANE_CTL	CCI_REG8(0x3012)
 #define OV13850_EXPOSURE	CCI_REG24(0x3500)
 #define OV13850_GAIN		CCI_REG16(0x350a)
 #define OV13850_PATTERN		CCI_REG8(0x5e00)
@@ -33,25 +33,49 @@
 #define OV13850_ACTIVE_TOP	8
 #define OV13850_ACTIVE_WIDTH	4224
 #define OV13850_ACTIVE_HEIGHT	3136
-#define OV13850_WIDTH		(OV13850_ACTIVE_WIDTH / 2)
-#define OV13850_HEIGHT		(OV13850_ACTIVE_HEIGHT / 2)
-#define OV13850_WINDOW_OFFSET	2
-#define OV13850_MARGIN		(2 * OV13850_WINDOW_OFFSET)
-#define OV13850_HTS		4800
-#define OV13850_VTS		3334
 #define OV13850_XCLK		24000000
-#define OV13850_LINK_FREQ	300000000
 #define OV13850_LANES		4
-#define OV13850_RATE		(OV13850_LINK_FREQ * 2ULL * OV13850_LANES / 10)
-#define OV13850_LINE_LEN	(OV13850_HTS / 2)
 
-static const s64 ov13850_freqs[] = { OV13850_LINK_FREQ };
+struct ov13850_mode {
+	u32 width;
+	u32 height;
+	u32 line_length;
+	u32 frame_length;
+	u32 timing_rate;
+};
+
+static const s64 ov13850_freqs[] = { 576000000, 300000000 };
+
+static const struct ov13850_mode ov13850_modes[] = {
+	{
+		.width = OV13850_ACTIVE_WIDTH,
+		.height = OV13850_ACTIVE_HEIGHT,
+		.line_length = 4800,
+		.frame_length = 3328,
+		.timing_rate = 307200000,
+	},
+	{
+		.width = OV13850_ACTIVE_WIDTH / 2,
+		.height = OV13850_ACTIVE_HEIGHT / 2,
+		.line_length = 2400,
+		.frame_length = 3328,
+		.timing_rate = 240000000,
+	},
+};
+
 static const char * const ov13850_patterns[] = { "Disabled", "Color Bars" };
 
 struct ov13850 {
 	struct v4l2_subdev sd;
 	struct media_pad pad;
 	struct v4l2_ctrl_handler ctrls;
+	struct v4l2_ctrl *link_freq;
+	struct v4l2_ctrl *pixel_rate;
+	struct v4l2_ctrl *hblank;
+	struct v4l2_ctrl *vblank;
+	struct v4l2_ctrl *exposure;
+	const struct ov13850_mode *mode;
+	unsigned long modes;
 	struct clk *xclk;
 	struct gpio_desc *reset;
 	struct gpio_desc *pwdn;
@@ -64,6 +88,27 @@ struct ov13850 {
 static inline struct ov13850 *to_ov13850(struct v4l2_subdev *sd)
 {
 	return container_of(sd, struct ov13850, sd);
+}
+
+static u64 ov13850_pixel_rate(const struct ov13850_mode *mode)
+{
+	return ov13850_freqs[mode - ov13850_modes] * 2ULL * OV13850_LANES / 10;
+}
+
+static struct v4l2_fract ov13850_interval(const struct ov13850_mode *mode)
+{
+	return (struct v4l2_fract) {
+		.numerator = mode->line_length * mode->frame_length,
+		.denominator = mode->timing_rate,
+	};
+}
+
+static bool ov13850_mode_available(const void *modes, size_t index,
+				   const void *context)
+{
+	const struct ov13850 *ov = context;
+
+	return test_bit(index, &ov->modes);
 }
 
 static int ov13850_power_on(struct device *dev)
@@ -134,24 +179,30 @@ static int ov13850_init_controls(struct ov13850 *ov)
 	struct v4l2_fwnode_device_properties props;
 	struct v4l2_ctrl_handler *h = &ov->ctrls;
 	const struct v4l2_ctrl_ops *ops = &ov13850_ctrl_ops;
-	const int hblank = OV13850_LINE_LEN - OV13850_WIDTH;
-	const int vblank = OV13850_VTS - OV13850_HEIGHT;
-	struct v4l2_ctrl *ctrl;
+	const struct ov13850_mode *mode = ov->mode;
+	u32 hblank = mode->line_length - mode->width;
+	u32 vblank = mode->frame_length - mode->height;
 
-	v4l2_ctrl_handler_init(h, 7);
-	ctrl = v4l2_ctrl_new_int_menu(h, NULL, V4L2_CID_LINK_FREQ, 0, 0,
-				      ov13850_freqs);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	v4l2_ctrl_new_std(h, NULL, V4L2_CID_PIXEL_RATE, OV13850_RATE,
-			  OV13850_RATE, 1, OV13850_RATE);
-	ctrl = v4l2_ctrl_new_std(h, NULL, V4L2_CID_HBLANK, hblank, hblank, 1, hblank);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	ctrl = v4l2_ctrl_new_std(h, NULL, V4L2_CID_VBLANK, vblank, vblank, 1, vblank);
-	if (ctrl)
-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	v4l2_ctrl_new_std(h, ops, V4L2_CID_EXPOSURE, 1, OV13850_VTS - 8, 1, 800);
+	v4l2_ctrl_handler_init(h, 8);
+	ov->link_freq = v4l2_ctrl_new_int_menu(h, NULL, V4L2_CID_LINK_FREQ,
+					     ARRAY_SIZE(ov13850_freqs) - 1,
+					     mode - ov13850_modes, ov13850_freqs);
+	ov->pixel_rate = v4l2_ctrl_new_std(h, NULL, V4L2_CID_PIXEL_RATE,
+					  0, ov13850_pixel_rate(&ov13850_modes[0]),
+					  1, ov13850_pixel_rate(mode));
+	ov->hblank = v4l2_ctrl_new_std(h, NULL, V4L2_CID_HBLANK,
+				       hblank, hblank, 1, hblank);
+	ov->vblank = v4l2_ctrl_new_std(h, NULL, V4L2_CID_VBLANK,
+				       vblank, vblank, 1, vblank);
+	ov->exposure = v4l2_ctrl_new_std(h, ops, V4L2_CID_EXPOSURE,
+					 1, mode->frame_length - 8, 1, 800);
+	if (h->error)
+		return h->error;
+	ov->link_freq->menu_skip_mask = ~ov->modes;
+	ov->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	ov->pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	ov->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	ov->vblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	v4l2_ctrl_new_std(h, ops, V4L2_CID_ANALOGUE_GAIN, 16, 248, 1, 16);
 	v4l2_ctrl_new_std_menu_items(h, ops, V4L2_CID_TEST_PATTERN,
 				     ARRAY_SIZE(ov13850_patterns) - 1, 0, 0,
@@ -164,55 +215,349 @@ static int ov13850_init_controls(struct ov13850 *ov)
 	return h->error;
 }
 
+/*
+ * RAW10 initialization from the OV13850 settings used by Allwinner VIN.
+ * Leave stream control, exposure and gain to the V4L2 driver.
+ */
+static const struct cci_reg_sequence ov13850_common_regs[] = {
+	{ CCI_REG8(0x0102), 0x01 },
+	{ CCI_REG8(0x0300), 0x01 },
+	{ CCI_REG8(0x0301), 0x00 },
+	{ CCI_REG8(0x0302), 0x28 },
+	{ CCI_REG8(0x0303), 0x00 },
+	{ CCI_REG8(0x030a), 0x00 },
+	{ CCI_REG8(0x300f), 0x11 },
+	{ CCI_REG8(0x3010), 0x01 },
+	{ CCI_REG8(0x3011), 0x76 },
+	{ CCI_REG8(0x3012), 0x41 },
+	{ CCI_REG8(0x3013), 0x12 },
+	{ CCI_REG8(0x3014), 0x11 },
+	{ CCI_REG8(0x301f), 0x03 },
+	{ CCI_REG8(0x3106), 0x00 },
+	{ CCI_REG8(0x3210), 0x47 },
+	{ CCI_REG8(0x3500), 0x00 },
+	{ CCI_REG8(0x3501), 0x80 },
+	{ CCI_REG8(0x3502), 0xff },
+	{ CCI_REG8(0x3506), 0x00 },
+	{ CCI_REG8(0x3507), 0x02 },
+	{ CCI_REG8(0x3508), 0x00 },
+	{ CCI_REG8(0x350a), 0x01 },
+	{ CCI_REG8(0x350b), 0x80 },
+	{ CCI_REG8(0x350e), 0x00 },
+	{ CCI_REG8(0x350f), 0x10 },
+	{ CCI_REG8(0x351a), 0x00 },
+	{ CCI_REG8(0x351b), 0x10 },
+	{ CCI_REG8(0x351c), 0x00 },
+	{ CCI_REG8(0x351d), 0x20 },
+	{ CCI_REG8(0x351e), 0x00 },
+	{ CCI_REG8(0x351f), 0x40 },
+	{ CCI_REG8(0x3520), 0x00 },
+	{ CCI_REG8(0x3521), 0x80 },
+	{ CCI_REG8(0x3600), 0xc0 },
+	{ CCI_REG8(0x3601), 0xfc },
+	{ CCI_REG8(0x3602), 0x02 },
+	{ CCI_REG8(0x3603), 0x78 },
+	{ CCI_REG8(0x3604), 0xb1 },
+	{ CCI_REG8(0x3605), 0xb5 },
+	{ CCI_REG8(0x3606), 0x73 },
+	{ CCI_REG8(0x3607), 0x07 },
+	{ CCI_REG8(0x3609), 0x40 },
+	{ CCI_REG8(0x360a), 0x30 },
+	{ CCI_REG8(0x360b), 0x91 },
+	{ CCI_REG8(0x360c), 0x49 },
+	{ CCI_REG8(0x360f), 0x02 },
+	{ CCI_REG8(0x3611), 0x10 },
+	{ CCI_REG8(0x3612), 0x27 },
+	{ CCI_REG8(0x3613), 0x33 },
+	{ CCI_REG8(0x3615), 0x0c },
+	{ CCI_REG8(0x3616), 0x0e },
+	{ CCI_REG8(0x3641), 0x02 },
+	{ CCI_REG8(0x3660), 0x82 },
+	{ CCI_REG8(0x3668), 0x54 },
+	{ CCI_REG8(0x3669), 0x00 },
+	{ CCI_REG8(0x366a), 0x3f },
+	{ CCI_REG8(0x3667), 0xa0 },
+	{ CCI_REG8(0x3702), 0x40 },
+	{ CCI_REG8(0x3703), 0x44 },
+	{ CCI_REG8(0x3704), 0x2c },
+	{ CCI_REG8(0x3705), 0x01 },
+	{ CCI_REG8(0x3706), 0x15 },
+	{ CCI_REG8(0x3707), 0x44 },
+	{ CCI_REG8(0x3708), 0x3c },
+	{ CCI_REG8(0x3709), 0x1f },
+	{ CCI_REG8(0x370a), 0x27 },
+	{ CCI_REG8(0x370b), 0x3c },
+	{ CCI_REG8(0x3720), 0x55 },
+	{ CCI_REG8(0x3722), 0x84 },
+	{ CCI_REG8(0x3728), 0x40 },
+	{ CCI_REG8(0x372a), 0x00 },
+	{ CCI_REG8(0x372b), 0x02 },
+	{ CCI_REG8(0x372e), 0x22 },
+	{ CCI_REG8(0x372f), 0x90 },
+	{ CCI_REG8(0x3730), 0x00 },
+	{ CCI_REG8(0x3731), 0x00 },
+	{ CCI_REG8(0x3732), 0x00 },
+	{ CCI_REG8(0x3733), 0x00 },
+	{ CCI_REG8(0x3710), 0x28 },
+	{ CCI_REG8(0x3716), 0x03 },
+	{ CCI_REG8(0x3718), 0x10 },
+	{ CCI_REG8(0x3719), 0x08 },
+	{ CCI_REG8(0x371a), 0x08 },
+	{ CCI_REG8(0x371c), 0xfc },
+	{ CCI_REG8(0x3748), 0x00 },
+	{ CCI_REG8(0x3760), 0x13 },
+	{ CCI_REG8(0x3761), 0x33 },
+	{ CCI_REG8(0x3762), 0x86 },
+	{ CCI_REG8(0x3763), 0x16 },
+	{ CCI_REG8(0x3767), 0x24 },
+	{ CCI_REG8(0x3768), 0x06 },
+	{ CCI_REG8(0x3769), 0x45 },
+	{ CCI_REG8(0x376c), 0x23 },
+	{ CCI_REG8(0x376f), 0x80 },
+	{ CCI_REG8(0x3773), 0x06 },
+	{ CCI_REG8(0x3d84), 0x00 },
+	{ CCI_REG8(0x3d85), 0x17 },
+	{ CCI_REG8(0x3d8c), 0x73 },
+	{ CCI_REG8(0x3d8d), 0xbf },
+	{ CCI_REG8(0x3800), 0x00 },
+	{ CCI_REG8(0x3801), 0x08 },
+	{ CCI_REG8(0x3802), 0x00 },
+	{ CCI_REG8(0x3803), 0x04 },
+	{ CCI_REG8(0x3804), 0x10 },
+	{ CCI_REG8(0x3805), 0x97 },
+	{ CCI_REG8(0x3806), 0x0c },
+	{ CCI_REG8(0x3807), 0x4b },
+	{ CCI_REG8(0x3808), 0x08 },
+	{ CCI_REG8(0x3809), 0x40 },
+	{ CCI_REG8(0x380a), 0x06 },
+	{ CCI_REG8(0x380b), 0x20 },
+	{ CCI_REG8(0x380c), 0x09 },
+	{ CCI_REG8(0x380d), 0x60 },
+	{ CCI_REG8(0x380e), 0x06 },
+	{ CCI_REG8(0x380f), 0x80 },
+	{ CCI_REG8(0x3810), 0x00 },
+	{ CCI_REG8(0x3811), 0x04 },
+	{ CCI_REG8(0x3812), 0x00 },
+	{ CCI_REG8(0x3813), 0x02 },
+	{ CCI_REG8(0x3814), 0x31 },
+	{ CCI_REG8(0x3815), 0x31 },
+	{ CCI_REG8(0x3820), 0x02 },
+	{ CCI_REG8(0x3821), 0x06 },
+	{ CCI_REG8(0x3823), 0x00 },
+	{ CCI_REG8(0x3826), 0x00 },
+	{ CCI_REG8(0x3827), 0x02 },
+	{ CCI_REG8(0x3834), 0x00 },
+	{ CCI_REG8(0x3835), 0x1c },
+	{ CCI_REG8(0x3836), 0x08 },
+	{ CCI_REG8(0x3837), 0x02 },
+	{ CCI_REG8(0x4000), 0xf1 },
+	{ CCI_REG8(0x4001), 0x00 },
+	{ CCI_REG8(0x400b), 0x0c },
+	{ CCI_REG8(0x4011), 0x00 },
+	{ CCI_REG8(0x401a), 0x00 },
+	{ CCI_REG8(0x401b), 0x00 },
+	{ CCI_REG8(0x401c), 0x00 },
+	{ CCI_REG8(0x401d), 0x00 },
+	{ CCI_REG8(0x4020), 0x00 },
+	{ CCI_REG8(0x4021), 0xe4 },
+	{ CCI_REG8(0x4022), 0x04 },
+	{ CCI_REG8(0x4023), 0xd7 },
+	{ CCI_REG8(0x4024), 0x05 },
+	{ CCI_REG8(0x4025), 0xbc },
+	{ CCI_REG8(0x4026), 0x05 },
+	{ CCI_REG8(0x4027), 0xbf },
+	{ CCI_REG8(0x4028), 0x00 },
+	{ CCI_REG8(0x4029), 0x02 },
+	{ CCI_REG8(0x402a), 0x04 },
+	{ CCI_REG8(0x402b), 0x08 },
+	{ CCI_REG8(0x402c), 0x02 },
+	{ CCI_REG8(0x402d), 0x02 },
+	{ CCI_REG8(0x402e), 0x0c },
+	{ CCI_REG8(0x402f), 0x08 },
+	{ CCI_REG8(0x403d), 0x2c },
+	{ CCI_REG8(0x403f), 0x7f },
+	{ CCI_REG8(0x4041), 0x07 },
+	{ CCI_REG8(0x4500), 0x82 },
+	{ CCI_REG8(0x4501), 0x3c },
+	{ CCI_REG8(0x458b), 0x00 },
+	{ CCI_REG8(0x459c), 0x00 },
+	{ CCI_REG8(0x459d), 0x00 },
+	{ CCI_REG8(0x459e), 0x00 },
+	{ CCI_REG8(0x4601), 0x83 },
+	{ CCI_REG8(0x4602), 0x22 },
+	{ CCI_REG8(0x4603), 0x01 },
+	{ CCI_REG8(0x4800), 0x24 },
+	{ CCI_REG8(0x4837), 0x19 },
+	{ CCI_REG8(0x4d00), 0x04 },
+	{ CCI_REG8(0x4d01), 0x42 },
+	{ CCI_REG8(0x4d02), 0xd1 },
+	{ CCI_REG8(0x4d03), 0x90 },
+	{ CCI_REG8(0x4d04), 0x66 },
+	{ CCI_REG8(0x4d05), 0x65 },
+	{ CCI_REG8(0x4d0b), 0x00 },
+	{ CCI_REG8(0x5000), 0x0e },
+	{ CCI_REG8(0x5001), 0x09 },
+	{ CCI_REG8(0x5002), 0x07 },
+	{ CCI_REG8(0x5013), 0x40 },
+	{ CCI_REG8(0x501c), 0x00 },
+	{ CCI_REG8(0x501d), 0x10 },
+	{ CCI_REG8(0x510f), 0xfc },
+	{ CCI_REG8(0x5110), 0xf0 },
+	{ CCI_REG8(0x5111), 0x10 },
+	{ CCI_REG8(0x536d), 0x02 },
+	{ CCI_REG8(0x536e), 0x67 },
+	{ CCI_REG8(0x536f), 0x01 },
+	{ CCI_REG8(0x5370), 0x4c },
+	{ CCI_REG8(0x5400), 0x00 },
+	{ CCI_REG8(0x5400), 0x00 },
+	{ CCI_REG8(0x5401), 0x61 },
+	{ CCI_REG8(0x5402), 0x00 },
+	{ CCI_REG8(0x5403), 0x00 },
+	{ CCI_REG8(0x5404), 0x00 },
+	{ CCI_REG8(0x5405), 0x40 },
+	{ CCI_REG8(0x540c), 0x05 },
+	{ CCI_REG8(0x5501), 0x00 },
+	{ CCI_REG8(0x5b00), 0x00 },
+	{ CCI_REG8(0x5b01), 0x00 },
+	{ CCI_REG8(0x5b02), 0x01 },
+	{ CCI_REG8(0x5b03), 0xff },
+	{ CCI_REG8(0x5b04), 0x02 },
+	{ CCI_REG8(0x5b05), 0x6c },
+	{ CCI_REG8(0x5b09), 0x02 },
+	{ CCI_REG8(0x5e00), 0x00 },
+	{ CCI_REG8(0x5e10), 0x1c },
+};
+
+static const struct cci_reg_sequence ov13850_fullres_mode[] = {
+	{ CCI_REG8(0x0300), 0x00 },
+	{ CCI_REG8(0x0302), 0x32 },
+	{ CCI_REG8(0x0303), 0x00 },
+	{ CCI_REG8(0x3612), 0x33 },
+	{ CCI_REG8(0x3614), 0x20 },
+	{ CCI_REG8(0x3501), 0xc0 },
+	{ CCI_REG8(0x3702), 0x40 },
+	{ CCI_REG8(0x370a), 0x24 },
+	{ CCI_REG8(0x372a), 0x04 },
+	{ CCI_REG8(0x372f), 0xa0 },
+	{ CCI_REG8(0x3801), 0x0c },
+	{ CCI_REG8(0x3802), 0x00 },
+	{ CCI_REG8(0x3803), 0x04 },
+	{ CCI_REG8(0x3805), 0x93 },
+	{ CCI_REG8(0x3806), 0x0c },
+	{ CCI_REG8(0x3807), 0x4b },
+	{ CCI_REG8(0x3808), 0x10 },
+	{ CCI_REG8(0x3809), 0x80 },
+	{ CCI_REG8(0x380a), 0x0c },
+	{ CCI_REG8(0x380b), 0x40 },
+	{ CCI_REG8(0x380c), 0x12 },
+	{ CCI_REG8(0x380d), 0xc0 },
+	{ CCI_REG8(0x380e), 0x0d },
+	{ CCI_REG8(0x380f), 0x00 },
+	{ CCI_REG8(0x3811), 0x04 },
+	{ CCI_REG8(0x3813), 0x04 },
+	{ CCI_REG8(0x3814), 0x11 },
+	{ CCI_REG8(0x3815), 0x11 },
+	{ CCI_REG8(0x3820), 0x00 },
+	{ CCI_REG8(0x3821), 0x04 },
+	{ CCI_REG8(0x3834), 0x00 },
+	{ CCI_REG8(0x3836), 0x04 },
+	{ CCI_REG8(0x3837), 0x01 },
+	{ CCI_REG8(0x4020), 0x02 },
+	{ CCI_REG8(0x4021), 0x4c },
+	{ CCI_REG8(0x4022), 0x0e },
+	{ CCI_REG8(0x4023), 0x37 },
+	{ CCI_REG8(0x4024), 0x0f },
+	{ CCI_REG8(0x4025), 0x1c },
+	{ CCI_REG8(0x4026), 0x0f },
+	{ CCI_REG8(0x4027), 0x1f },
+	{ CCI_REG8(0x402a), 0x04 },
+	{ CCI_REG8(0x402b), 0x08 },
+	{ CCI_REG8(0x402c), 0x02 },
+	{ CCI_REG8(0x402e), 0x0c },
+	{ CCI_REG8(0x402f), 0x08 },
+	{ CCI_REG8(0x4501), 0x38 },
+	{ CCI_REG8(0x4601), 0x04 },
+	{ CCI_REG8(0x4603), 0x00 },
+	{ CCI_REG8(0x4837), 0x11 },
+	{ CCI_REG8(0x5401), 0x71 },
+	{ CCI_REG8(0x5405), 0x80 },
+};
+
+static const struct cci_reg_sequence ov13850_binned_mode[] = {
+	{ CCI_REG8(0x0300), 0x01 },
+	{ CCI_REG8(0x0302), 0x28 },
+	{ CCI_REG8(0x0303), 0x00 },
+	{ CCI_REG8(0x3612), 0x27 },
+	{ CCI_REG8(0x3614), 0x28 },
+	{ CCI_REG8(0x3501), 0x60 },
+	{ CCI_REG8(0x3702), 0x40 },
+	{ CCI_REG8(0x370a), 0x27 },
+	{ CCI_REG8(0x3718), 0x1c },
+	{ CCI_REG8(0x372a), 0x00 },
+	{ CCI_REG8(0x372f), 0xa0 },
+	{ CCI_REG8(0x3801), 0x00 },
+	{ CCI_REG8(0x3802), 0x00 },
+	{ CCI_REG8(0x3803), 0x04 },
+	{ CCI_REG8(0x3805), 0x9f },
+	{ CCI_REG8(0x3806), 0x0c },
+	{ CCI_REG8(0x3807), 0x4b },
+	{ CCI_REG8(0x3808), 0x08 },
+	{ CCI_REG8(0x3809), 0x40 },
+	{ CCI_REG8(0x380a), 0x06 },
+	{ CCI_REG8(0x380b), 0x20 },
+	{ CCI_REG8(0x380c), 0x09 },
+	{ CCI_REG8(0x380d), 0x60 },
+	{ CCI_REG8(0x380e), 0x0d },
+	{ CCI_REG8(0x380f), 0x00 },
+	{ CCI_REG8(0x3811), 0x08 },
+	{ CCI_REG8(0x3813), 0x02 },
+	{ CCI_REG8(0x3814), 0x31 },
+	{ CCI_REG8(0x3815), 0x31 },
+	{ CCI_REG8(0x3820), 0x01 },
+	{ CCI_REG8(0x3821), 0x06 },
+	{ CCI_REG8(0x3834), 0x00 },
+	{ CCI_REG8(0x3836), 0x08 },
+	{ CCI_REG8(0x3837), 0x02 },
+	{ CCI_REG8(0x4020), 0x00 },
+	{ CCI_REG8(0x4021), 0xe4 },
+	{ CCI_REG8(0x4022), 0x04 },
+	{ CCI_REG8(0x4023), 0xd7 },
+	{ CCI_REG8(0x4024), 0x05 },
+	{ CCI_REG8(0x4025), 0xbc },
+	{ CCI_REG8(0x4026), 0x05 },
+	{ CCI_REG8(0x4027), 0xbf },
+	{ CCI_REG8(0x402a), 0x04 },
+	{ CCI_REG8(0x402b), 0x08 },
+	{ CCI_REG8(0x402c), 0x02 },
+	{ CCI_REG8(0x402e), 0x0c },
+	{ CCI_REG8(0x402f), 0x08 },
+	{ CCI_REG8(0x4501), 0x3c },
+	{ CCI_REG8(0x4601), 0x83 },
+	{ CCI_REG8(0x4603), 0x01 },
+	{ CCI_REG8(0x4837), 0x19 },
+	{ CCI_REG8(0x5401), 0x61 },
+	{ CCI_REG8(0x5405), 0x40 },
+};
+
 static int ov13850_setup_mode(struct ov13850 *ov)
 {
 	struct regmap *map = ov->map;
-	int ret;
+	int ret = 0;
 
-	ret = cci_write(map, OV13850_RESET, 1, NULL);
+	cci_write(map, OV13850_STREAM, 0, &ret);
+	cci_write(map, OV13850_RESET, 1, &ret);
 	if (ret)
 		return ret;
 	usleep_range(5000, 6000);
 
-	/* PLL1: 24 MHz x 25 = 600 Mbit/s per lane, RAW10. */
-	cci_write(map, CCI_REG8(0x0300), 0, &ret);
-	cci_write(map, CCI_REG16(0x0301), 25, &ret);
-	cci_write(map, CCI_REG8(0x0303), 0, &ret);
-	cci_write(map, CCI_REG8(0x0304), 3, &ret);
-	cci_write(map, CCI_REG8(0x030a), 0, &ret);
-
-	/* PLL2: 24 MHz x 40 / 4 / 2 = 120 MHz, two pixels per tick. */
-	cci_update_bits(map, CCI_REG8(0x3611), GENMASK(3, 0), 0, &ret);
-	cci_update_bits(map, CCI_REG8(0x3612), GENMASK(6, 0), 0x23, &ret);
-	cci_write(map, CCI_REG8(0x3613), 0x33, &ret);
-	cci_write(map, CCI_REG8(0x3614), 40, &ret);
-	cci_update_bits(map, CCI_REG8(0x3615), GENMASK(1, 0), 0, &ret);
-	cci_write(map, OV13850_LANE_CTL, (OV13850_LANES << 4) | BIT(0), &ret);
-	cci_update_bits(map, CCI_REG8(0x3015), GENMASK(7, 3), 0, &ret);
-	cci_write(map, CCI_REG8(0x4837),
-		  DIV_ROUND_CLOSEST(4000000000U, OV13850_LINK_FREQ), &ret);
-
-	/*
-	 * The reset window can be smaller than the requested binned image.
-	 * End positions are inclusive. Keep two binned pixels on each side
-	 * for the output window offset.
-	 */
-	cci_write(map, CCI_REG16(0x3800), OV13850_ACTIVE_LEFT - OV13850_MARGIN, &ret);
-	cci_write(map, CCI_REG16(0x3802), OV13850_ACTIVE_TOP - OV13850_MARGIN, &ret);
-	cci_write(map, CCI_REG16(0x3804),
-		  OV13850_ACTIVE_LEFT + OV13850_ACTIVE_WIDTH + OV13850_MARGIN - 1, &ret);
-	cci_write(map, CCI_REG16(0x3806),
-		  OV13850_ACTIVE_TOP + OV13850_ACTIVE_HEIGHT + OV13850_MARGIN - 1, &ret);
-	cci_write(map, CCI_REG16(0x3808), OV13850_WIDTH, &ret);
-	cci_write(map, CCI_REG16(0x380a), OV13850_HEIGHT, &ret);
-	cci_write(map, CCI_REG16(0x380c), OV13850_HTS, &ret);
-	cci_write(map, CCI_REG16(0x380e), OV13850_VTS, &ret);
-	cci_write(map, CCI_REG16(0x3810), OV13850_WINDOW_OFFSET, &ret);
-	cci_write(map, CCI_REG16(0x3812), OV13850_WINDOW_OFFSET, &ret);
-	cci_write(map, CCI_REG8(0x3814), 0x31, &ret);
-	cci_write(map, CCI_REG8(0x3815), 0x31, &ret);
-	cci_update_bits(map, CCI_REG8(0x3820), GENMASK(1, 0), 3, &ret);
-	cci_update_bits(map, CCI_REG8(0x3821), BIT(0), BIT(0), &ret);
+	cci_multi_reg_write(map, ov13850_common_regs,
+			    ARRAY_SIZE(ov13850_common_regs), &ret);
+	if (ov->mode == &ov13850_modes[0])
+		cci_multi_reg_write(map, ov13850_fullres_mode,
+				    ARRAY_SIZE(ov13850_fullres_mode), &ret);
+	else
+		cci_multi_reg_write(map, ov13850_binned_mode,
+				    ARRAY_SIZE(ov13850_binned_mode), &ret);
 	return ret;
 }
 
@@ -249,25 +594,63 @@ static int ov13850_disable_streams(struct v4l2_subdev *sd,
 	return ret;
 }
 
-static const struct v4l2_fract ov13850_interval = {
-	.numerator = OV13850_LINE_LEN * OV13850_VTS,
-	.denominator = OV13850_RATE,
-};
-
-static int ov13850_init_state(struct v4l2_subdev *sd, struct v4l2_subdev_state *state)
+static void ov13850_fill_format(struct v4l2_mbus_framefmt *fmt,
+				const struct ov13850_mode *mode)
 {
-	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
-
 	*fmt = (struct v4l2_mbus_framefmt) {
 		.code = OV13850_CODE,
-		.width = OV13850_WIDTH,
-		.height = OV13850_HEIGHT,
+		.width = mode->width,
+		.height = mode->height,
 		.field = V4L2_FIELD_NONE,
 		.colorspace = V4L2_COLORSPACE_RAW,
 		.quantization = V4L2_QUANTIZATION_FULL_RANGE,
 		.xfer_func = V4L2_XFER_FUNC_NONE,
 	};
-	*v4l2_subdev_state_get_interval(state, 0) = ov13850_interval;
+}
+
+static int ov13850_init_state(struct v4l2_subdev *sd, struct v4l2_subdev_state *state)
+{
+	const struct ov13850 *ov = to_ov13850(sd);
+
+	ov13850_fill_format(v4l2_subdev_state_get_format(state, 0), ov->mode);
+	*v4l2_subdev_state_get_interval(state, 0) = ov13850_interval(ov->mode);
+	return 0;
+}
+
+static int ov13850_set_format(struct v4l2_subdev *sd,
+			      struct v4l2_subdev_state *state,
+			      struct v4l2_subdev_format *fmt)
+{
+	struct ov13850 *ov = to_ov13850(sd);
+	const struct ov13850_mode *mode;
+	u32 hblank, vblank;
+
+	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE &&
+	    v4l2_subdev_is_streaming(sd))
+		return -EBUSY;
+
+	mode = v4l2_find_nearest_size_conditional(ov13850_modes,
+						  ARRAY_SIZE(ov13850_modes),
+						  width, height,
+						  fmt->format.width,
+						  fmt->format.height,
+						  ov13850_mode_available, ov);
+
+	ov13850_fill_format(&fmt->format, mode);
+	*v4l2_subdev_state_get_format(state, fmt->pad) = fmt->format;
+	*v4l2_subdev_state_get_interval(state, fmt->pad) = ov13850_interval(mode);
+	if (fmt->which != V4L2_SUBDEV_FORMAT_ACTIVE)
+		return 0;
+
+	ov->mode = mode;
+	hblank = mode->line_length - mode->width;
+	vblank = mode->frame_length - mode->height;
+	__v4l2_ctrl_s_ctrl(ov->link_freq, mode - ov13850_modes);
+	__v4l2_ctrl_s_ctrl_int64(ov->pixel_rate, ov13850_pixel_rate(mode));
+	__v4l2_ctrl_modify_range(ov->hblank, hblank, hblank, 1, hblank);
+	__v4l2_ctrl_modify_range(ov->vblank, vblank, vblank, 1, vblank);
+	__v4l2_ctrl_modify_range(ov->exposure, 1, mode->frame_length - 8, 1, 800);
+
 	return 0;
 }
 
@@ -283,22 +666,43 @@ static int ov13850_enum_code(struct v4l2_subdev *sd, struct v4l2_subdev_state *s
 static int ov13850_enum_size(struct v4l2_subdev *sd, struct v4l2_subdev_state *state,
 			     struct v4l2_subdev_frame_size_enum *size)
 {
-	if (size->index || size->code != OV13850_CODE)
+	const struct ov13850 *ov = to_ov13850(sd);
+	unsigned int index = size->index;
+	unsigned int i;
+
+	if (size->code != OV13850_CODE)
 		return -EINVAL;
-	size->min_width = size->max_width = OV13850_WIDTH;
-	size->min_height = size->max_height = OV13850_HEIGHT;
-	return 0;
+
+	for_each_set_bit(i, &ov->modes, ARRAY_SIZE(ov13850_modes)) {
+		if (index--)
+			continue;
+		size->min_width = size->max_width = ov13850_modes[i].width;
+		size->min_height = size->max_height = ov13850_modes[i].height;
+		return 0;
+	}
+
+	return -EINVAL;
 }
 
-static int ov13850_enum_interval(struct v4l2_subdev *sd,
-				 struct v4l2_subdev_state *state,
+static int ov13850_enum_interval(struct v4l2_subdev *sd, struct v4l2_subdev_state *state,
 				 struct v4l2_subdev_frame_interval_enum *fie)
 {
-	if (fie->index || fie->code != OV13850_CODE || fie->width != OV13850_WIDTH ||
-	    fie->height != OV13850_HEIGHT)
+	const struct ov13850 *ov = to_ov13850(sd);
+	unsigned int i;
+
+	if (fie->index || fie->code != OV13850_CODE)
 		return -EINVAL;
-	fie->interval = ov13850_interval;
-	return 0;
+
+	for_each_set_bit(i, &ov->modes, ARRAY_SIZE(ov13850_modes)) {
+		const struct ov13850_mode *mode = &ov13850_modes[i];
+
+		if (fie->width == mode->width && fie->height == mode->height) {
+			fie->interval = ov13850_interval(mode);
+			return 0;
+		}
+	}
+
+	return -EINVAL;
 }
 
 static int ov13850_get_selection(struct v4l2_subdev *sd,
@@ -334,7 +738,7 @@ static const struct v4l2_subdev_pad_ops ov13850_pad_ops = {
 	.enum_frame_interval = ov13850_enum_interval,
 	.get_frame_interval = v4l2_subdev_get_frame_interval,
 	.get_fmt = v4l2_subdev_get_fmt,
-	.set_fmt = v4l2_subdev_get_fmt,
+	.set_fmt = ov13850_set_format,
 	.enable_streams = ov13850_enable_streams,
 	.disable_streams = ov13850_disable_streams,
 };
@@ -377,9 +781,10 @@ static const struct v4l2_subdev_internal_ops ov13850_internal_ops = {
 	.init_state = ov13850_init_state,
 };
 
-static int ov13850_endpoint(struct device *dev)
+static int ov13850_endpoint(struct ov13850 *ov)
 {
 	struct v4l2_fwnode_endpoint ep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
+	struct device *dev = ov->dev;
 	struct fwnode_handle *node;
 	int i, ret;
 
@@ -397,9 +802,9 @@ static int ov13850_endpoint(struct device *dev)
 	for (i = 0; i < OV13850_LANES; i++)
 		if (ep.bus.mipi_csi2.data_lanes[i] != i + 1)
 			goto out;
-	for (i = 0; i < ep.nr_of_link_frequencies; i++)
-		if (ep.link_frequencies[i] == OV13850_LINK_FREQ)
-			ret = 0;
+	ret = v4l2_link_freq_to_bitmap(dev, ep.link_frequencies,
+				      ep.nr_of_link_frequencies, ov13850_freqs,
+				      ARRAY_SIZE(ov13850_freqs), &ov->modes);
 out:
 	v4l2_fwnode_endpoint_free(&ep);
 	return ret;
@@ -412,13 +817,15 @@ static int ov13850_probe(struct i2c_client *client)
 	__be16 id;
 	int ret;
 
-	ret = ov13850_endpoint(dev);
-	if (ret)
-		return dev_err_probe(dev, ret, "Expected four lanes at 300 MHz\n");
 	ov = devm_kzalloc(dev, sizeof(*ov), GFP_KERNEL);
 	if (!ov)
 		return -ENOMEM;
 	ov->dev = dev;
+	ret = ov13850_endpoint(ov);
+	if (ret)
+		return dev_err_probe(dev, ret, "Invalid four-lane CSI-2 endpoint\n");
+	ov->mode = &ov13850_modes[__ffs(ov->modes)];
+
 	ov->map = devm_cci_regmap_init_i2c(client, 16);
 	if (IS_ERR(ov->map))
 		return PTR_ERR(ov->map);

@@ -28,7 +28,7 @@
 			ov13850_out: endpoint {
 				remote-endpoint = <&ov13850_csi2_in>;
 				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <300000000>;
+				link-frequencies = /bits/ 64 <576000000 300000000>;
 			};
 		};
 	};

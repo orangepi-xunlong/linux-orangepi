@@ -91,6 +91,7 @@ struct sun55i_a523_mipi_dphy {
 	struct phy_configure_opts_mipi_dphy config;
 	unsigned int id;
 	unsigned int max_lanes;
+	bool a733_phy1;
 };
 
 static void
@@ -215,6 +216,7 @@ static int sun55i_a523_mipi_dphy_power_on(struct phy *phy)
 			   SUN55I_A523_DPHY_S2P_CTL_DLY,
 			   FIELD_PREP(SUN55I_A523_DPHY_S2P_CTL_WIDTH, 3) |
 			   FIELD_PREP(SUN55I_A523_DPHY_S2P_CTL_DLY,
+				      dphy->a733_phy1 && lanes == 4 ? 0x20 :
 				      SUN55I_A523_DPHY_S2P_DLY_DEFAULT));
 
 	regmap_update_bits(dphy->regs, SUN55I_A523_DPHY_MIPIRX_CTL_REG,
@@ -235,13 +237,14 @@ static int sun55i_a523_mipi_dphy_power_on(struct phy *phy)
 			   SUN55I_A523_DPHY_FREQ_CNT_EN);
 
 	/*
-	 * The vendor initialization uses 0x2 for PHY0 and 0x7 for the
-	 * remaining PHY instances.
+	 * A733 PHY1 needs the lower deskew setting when receiving four
+	 * lanes. Keep the existing setting for its two-lane use and PHY2.
 	 */
 	regmap_update_bits(dphy->regs, SUN55I_A523_DPHY_DESKEW1_REG,
 			   SUN55I_A523_DPHY_DESKEW1_LANECK_SET,
 			   FIELD_PREP(SUN55I_A523_DPHY_DESKEW1_LANECK_SET,
-				      dphy->id ? 0x7 : 0x2));
+				      dphy->id && !(dphy->a733_phy1 && lanes == 4) ?
+				      0x7 : 0x2));
 
 	return 0;
 }
@@ -313,6 +316,7 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
 				    "allwinner,sun60i-a733-csi-dphy")) {
 		if (dphy->id > 2)
 			return -EINVAL;
+		dphy->a733_phy1 = dphy->id == 1;
 		dphy->trescal = 0x10;
 		dphy->max_lanes = dphy->id == 2 ? 2 : 4;
 	} else {
