@@ -37,6 +37,7 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/unaligned.h>
+#include <linux/workqueue.h>
 
 /* register offset definitions */
 #define SDXC_REG_GCTRL	(0x00) /* SMC Global Control Register */
@@ -305,6 +306,9 @@ struct sunxi_mmc_host {
 
 	struct mmc_request *mrq;
 	struct mmc_request *manual_stop_mrq;
+	struct delayed_work cmd_timeout;
+	unsigned long cmd_deadline;
+	bool		recovering;
 	int		ferror;
 
 	/* vqmmc */
@@ -476,11 +480,14 @@ static void sunxi_mmc_start_dma(struct sunxi_mmc_host *host,
 		   SDXC_IDMAC_FIX_BURST | SDXC_IDMAC_IDMA_ON);
 }
 
-static void sunxi_mmc_send_manual_stop(struct sunxi_mmc_host *host,
-				       struct mmc_request *req)
+static void sunxi_mmc_recover_controller(struct sunxi_mmc_host *host);
+
+static int sunxi_mmc_send_manual_stop(struct sunxi_mmc_host *host,
+				      struct mmc_request *req)
 {
 	u32 arg, cmd_val, ri;
 	unsigned long expire = jiffies + msecs_to_jiffies(1000);
+	int ret = 0;
 
 	cmd_val = SDXC_START | SDXC_RESP_EXPIRE |
 		  SDXC_STOP_ABORT_CMD | SDXC_CHECK_RESPONSE_CRC;
@@ -503,9 +510,10 @@ static void sunxi_mmc_send_manual_stop(struct sunxi_mmc_host *host,
 		 time_before(jiffies, expire));
 
 	if (!(ri & SDXC_COMMAND_DONE) || (ri & SDXC_INTERRUPT_ERROR_BIT)) {
-		dev_err(mmc_dev(host->mmc), "send stop command failed\n");
+		dev_err(mmc_dev(host->mmc), "send stop command failed (RINT %#x)\n", ri);
+		ret = -ETIMEDOUT;
 		if (req->stop)
-			req->stop->error = -ETIMEDOUT;
+			req->stop->error = ret;
 	} else {
 		if (req->stop) {
 			req->stop->resp[0] = mmc_readl(host, REG_RESP0);
@@ -514,6 +522,7 @@ static void sunxi_mmc_send_manual_stop(struct sunxi_mmc_host *host,
 	}
 
 	mmc_writel(host, REG_RINTR, 0xffff);
+	return ret;
 }
 
 static void sunxi_mmc_dump_errinfo(struct sunxi_mmc_host *host)
@@ -549,6 +558,9 @@ static irqreturn_t sunxi_mmc_finalize_request(struct sunxi_mmc_host *host)
 	struct mmc_request *mrq = host->mrq;
 	struct mmc_data *data = mrq->data;
 	u32 rval;
+
+	if (host->a733_emmc && !data)
+		cancel_delayed_work(&host->cmd_timeout);
 
 	mmc_writel(host, REG_IMASK, host->sdio_imask);
 	mmc_writel(host, REG_IDIE, 0);
@@ -701,7 +713,8 @@ static irqreturn_t sunxi_mmc_handle_manual_stop(int irq, void *dev_id)
 	 * Additionally we have wait states within this function
 	 * so having it in a lock is a very bad idea.
 	 */
-	sunxi_mmc_send_manual_stop(host, mrq);
+	if (sunxi_mmc_send_manual_stop(host, mrq) && host->a733_emmc)
+		sunxi_mmc_recover_controller(host);
 
 	spin_lock_irqsave(&host->lock, iflags);
 	host->manual_stop_mrq = NULL;
@@ -710,6 +723,40 @@ static irqreturn_t sunxi_mmc_handle_manual_stop(int irq, void *dev_id)
 	mmc_request_done(host->mmc, mrq);
 
 	return IRQ_HANDLED;
+}
+
+static void sunxi_mmc_command_timeout(struct work_struct *work)
+{
+	struct sunxi_mmc_host *host = container_of(to_delayed_work(work),
+						 struct sunxi_mmc_host, cmd_timeout);
+	struct mmc_request *mrq;
+	unsigned long flags;
+	u32 status;
+
+	spin_lock_irqsave(&host->lock, flags);
+	mrq = host->mrq;
+	/* An IRQ may have completed the command and started a new request. */
+	if (!mrq || mrq->data || time_before(jiffies, host->cmd_deadline)) {
+		spin_unlock_irqrestore(&host->lock, flags);
+		return;
+	}
+
+	mmc_writel(host, REG_IMASK, 0);
+	status = mmc_readl(host, REG_RINTR);
+	host->mrq = NULL;
+	host->int_sum = 0;
+	host->recovering = true;
+	spin_unlock_irqrestore(&host->lock, flags);
+
+	dev_err(host->dev, "CMD%u timed out waiting for completion (RINT %#x)\n",
+		mrq->cmd->opcode, status);
+	mrq->cmd->error = -ETIMEDOUT;
+	sunxi_mmc_recover_controller(host);
+
+	spin_lock_irqsave(&host->lock, flags);
+	host->recovering = false;
+	spin_unlock_irqrestore(&host->lock, flags);
+	mmc_request_done(host->mmc, mrq);
 }
 
 static int sunxi_mmc_oclk_onoff(struct sunxi_mmc_host *host, u32 oclk_en)
@@ -1005,6 +1052,35 @@ static void sunxi_mmc_set_clk(struct sunxi_mmc_host *host, struct mmc_ios *ios)
 	/* Android code had a usleep_range(50000, 55000); here */
 }
 
+static void sunxi_mmc_recover_controller(struct sunxi_mmc_host *host)
+{
+	struct mmc_ios *ios = &host->mmc->ios;
+	int ret;
+
+	/* Reset the host, leaving card recovery and request retry to MMC core. */
+	ret = sunxi_mmc_init_host(host);
+	if (ret && !IS_ERR_OR_NULL(host->reset)) {
+		ret = reset_control_assert(host->reset);
+		if (!ret) {
+			udelay(2);
+			ret = reset_control_deassert(host->reset);
+		}
+		if (!ret)
+			ret = sunxi_mmc_init_host(host);
+	}
+	if (!ret) {
+		sunxi_mmc_set_bus_width(host, ios->bus_width);
+		sunxi_mmc_set_clk(host, ios);
+		ret = host->ferror;
+	}
+	host->ferror = ret;
+	if (ret)
+		dev_err(host->dev, "failed to recover eMMC controller: %d\n", ret);
+	else
+		dev_info_ratelimited(host->dev, "eMMC controller recovered at %u Hz\n",
+				     host->mmc->actual_clock);
+}
+
 static void sunxi_mmc_card_power(struct sunxi_mmc_host *host,
 				 struct mmc_ios *ios)
 {
@@ -1229,7 +1305,7 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	spin_lock_irqsave(&host->lock, iflags);
 
-	if (host->mrq || host->manual_stop_mrq) {
+	if (host->mrq || host->manual_stop_mrq || host->recovering) {
 		spin_unlock_irqrestore(&host->lock, iflags);
 
 		if (data)
@@ -1250,6 +1326,12 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	host->mrq = mrq;
 	host->wait_dma = wait_dma;
+	if (host->a733_emmc && !data) {
+		unsigned long timeout = HZ + msecs_to_jiffies(cmd->busy_timeout);
+
+		host->cmd_deadline = jiffies + timeout;
+		mod_delayed_work(system_dfl_wq, &host->cmd_timeout, timeout);
+	}
 	mmc_writel(host, REG_IMASK, host->sdio_imask | imask);
 	mmc_writel(host, REG_CARG, cmd->arg);
 	mmc_writel(host, REG_CMDR, cmd_val);
@@ -1814,6 +1896,8 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 	mmc->caps2 &= ~(MMC_CAP2_HS400_1_2V | MMC_CAP2_HS400_ES);
 	if (!host->a733_emmc)
 		mmc->caps2 &= ~MMC_CAP2_HS400_1_8V;
+	else
+		INIT_DELAYED_WORK(&host->cmd_timeout, sunxi_mmc_command_timeout);
 
 	ret = sunxi_mmc_init_host(host);
 	if (ret)
@@ -1850,6 +1934,8 @@ static void sunxi_mmc_remove(struct platform_device *pdev)
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
 
 	mmc_remove_host(mmc);
+	if (host->a733_emmc)
+		cancel_delayed_work_sync(&host->cmd_timeout);
 	pm_runtime_disable(&pdev->dev);
 	if (!pm_runtime_status_suspended(&pdev->dev)) {
 		disable_irq(host->irq);
