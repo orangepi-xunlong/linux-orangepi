@@ -13,6 +13,8 @@
 #include <linux/phy.h>
 #include <linux/property.h>
 
+#include <dt-bindings/net/motorcomm-yt8xxx.h>
+
 #define PHY_ID_YT8511		0x0000010a
 #define PHY_ID_YT8521		0x0000011a
 #define PHY_ID_YT8522		0x4f51e928
@@ -228,6 +230,10 @@
 #define YT8521_LED_1000_ON_EN			BIT(6)
 #define YT8521_LED_100_ON_EN			BIT(5)
 #define YT8521_LED_10_ON_EN			BIT(4)
+#define YTPHY_LED_GENERAL_CFG_REG		0xA00B
+#define YTPHY_LED_FORCE_EN(x)			BIT((x) * 3 + 2)
+#define YTPHY_LED_FORCE_MODE(x)			(GENMASK(1, 0) << ((x) * 3))
+#define YTPHY_LED_FORCE_ON(x)			BIT((x) * 3)
 
 #define YT8522_EXTREG_SLEEP_CONTROL		0x2027
 #define YT8522_EN_SLEEP_SW			BIT(15)
@@ -1680,6 +1686,8 @@ static int yt8521_resume(struct phy_device *phydev)
 	return yt8521_modify_utp_fiber_bmcr(phydev, BMCR_PDOWN, 0);
 }
 
+static void yt8521_led_config_init(struct phy_device *phydev);
+
 /**
  * yt8521_config_init() - called to initialize the PHY
  * @phydev: a pointer to a &struct phy_device
@@ -1724,7 +1732,11 @@ static int yt8521_config_init(struct phy_device *phydev)
 		ret = yt8531_set_ds(phydev);
 
 err_restore_page:
-	return phy_restore_page(phydev, old_page, ret);
+	ret = phy_restore_page(phydev, old_page, ret);
+	if (!ret && phydev_id_compare(phydev, PHY_ID_YT8521))
+		yt8521_led_config_init(phydev);
+
+	return ret;
 }
 
 static const unsigned long supported_trgs = (BIT(TRIGGER_NETDEV_FULL_DUPLEX) |
@@ -1735,6 +1747,31 @@ static const unsigned long supported_trgs = (BIT(TRIGGER_NETDEV_FULL_DUPLEX) |
 					     BIT(TRIGGER_NETDEV_LINK_1000)   |
 					     BIT(TRIGGER_NETDEV_RX)          |
 					     BIT(TRIGGER_NETDEV_TX));
+
+static int yt8521_led_force_on(struct phy_device *phydev, u8 index, bool on)
+{
+	u16 mask = YTPHY_LED_FORCE_EN(index) | YTPHY_LED_FORCE_MODE(index);
+	u16 val = on ? YTPHY_LED_FORCE_EN(index) | YTPHY_LED_FORCE_ON(index) : 0;
+
+	return ytphy_modify_ext(phydev, YTPHY_LED_GENERAL_CFG_REG, mask, val);
+}
+
+static int yt8521_led_brightness_set(struct phy_device *phydev, u8 index,
+				     enum led_brightness value)
+{
+	int ret;
+
+	if (index >= YT8521_MAX_LEDS)
+		return -EINVAL;
+
+	phy_lock_mdio_bus(phydev);
+	ret = ytphy_write_ext(phydev, YT8521_LED0_CFG_REG + index, 0);
+	if (!ret)
+		ret = yt8521_led_force_on(phydev, index, value != LED_OFF);
+	phy_unlock_mdio_bus(phydev);
+
+	return ret;
+}
 
 static int yt8521_led_hw_is_supported(struct phy_device *phydev, u8 index,
 				      unsigned long rules)
@@ -1753,6 +1790,7 @@ static int yt8521_led_hw_control_set(struct phy_device *phydev, u8 index,
 				     unsigned long rules)
 {
 	u16 val = 0;
+	int ret;
 
 	if (index >= YT8521_MAX_LEDS)
 		return -EINVAL;
@@ -1788,7 +1826,13 @@ static int yt8521_led_hw_control_set(struct phy_device *phydev, u8 index,
 	if (test_bit(TRIGGER_NETDEV_RX, &rules))
 		val |= YT8521_LED_RXACT_BLK_EN;
 
-	return ytphy_write_ext(phydev, YT8521_LED0_CFG_REG + index, val);
+	phy_lock_mdio_bus(phydev);
+	ret = yt8521_led_force_on(phydev, index, false);
+	if (!ret)
+		ret = ytphy_write_ext(phydev, YT8521_LED0_CFG_REG + index, val);
+	phy_unlock_mdio_bus(phydev);
+
+	return ret;
 }
 
 static int yt8521_led_hw_control_get(struct phy_device *phydev, u8 index,
@@ -1799,14 +1843,14 @@ static int yt8521_led_hw_control_get(struct phy_device *phydev, u8 index,
 	if (index >= YT8521_MAX_LEDS)
 		return -EINVAL;
 
-	val = ytphy_read_ext(phydev, YT8521_LED0_CFG_REG + index);
+	val = ytphy_read_ext_with_lock(phydev, YT8521_LED0_CFG_REG + index);
 	if (val < 0)
 		return val;
 
-	if (val & YT8521_LED_TXACT_BLK_EN || val & YT8521_LED_ACT_BLK_IND)
+	if (val & YT8521_LED_TXACT_BLK_EN)
 		__set_bit(TRIGGER_NETDEV_TX, rules);
 
-	if (val & YT8521_LED_RXACT_BLK_EN || val & YT8521_LED_ACT_BLK_IND)
+	if (val & YT8521_LED_RXACT_BLK_EN)
 		__set_bit(TRIGGER_NETDEV_RX, rules);
 
 	if (val & YT8521_LED_FDX_ON_EN)
@@ -1825,6 +1869,53 @@ static int yt8521_led_hw_control_get(struct phy_device *phydev, u8 index,
 		__set_bit(TRIGGER_NETDEV_LINK_10, rules);
 
 	return 0;
+}
+
+static void yt8521_led_config_init(struct phy_device *phydev)
+{
+	struct device *dev = &phydev->mdio.dev;
+	u32 modes[YT8521_MAX_LEDS];
+	int count, i, ret;
+
+	if (!device_property_present(dev, "motorcomm,led-modes"))
+		return;
+
+	count = device_property_count_u32(dev, "motorcomm,led-modes");
+	if (count < 1 || count > ARRAY_SIZE(modes)) {
+		phydev_warn(phydev, "Invalid motorcomm,led-modes length\n");
+		return;
+	}
+
+	ret = device_property_read_u32_array(dev, "motorcomm,led-modes", modes,
+					     count);
+	if (ret) {
+		phydev_warn(phydev, "Failed to read motorcomm,led-modes: %d\n", ret);
+		return;
+	}
+
+	for (i = 0; i < count; i++) {
+		unsigned long rules = 0;
+		u32 mode = modes[i];
+
+		if (!mode)
+			continue;
+
+		if (mode & ~(MOTORCOMM_LED_LINK | MOTORCOMM_LED_RX | MOTORCOMM_LED_TX)) {
+			phydev_warn(phydev, "Invalid LED %d mode: %#x\n", i, mode);
+			continue;
+		}
+
+		if (mode & MOTORCOMM_LED_LINK)
+			rules |= BIT(TRIGGER_NETDEV_LINK);
+		if (mode & MOTORCOMM_LED_RX)
+			rules |= BIT(TRIGGER_NETDEV_RX);
+		if (mode & MOTORCOMM_LED_TX)
+			rules |= BIT(TRIGGER_NETDEV_TX);
+
+		ret = yt8521_led_hw_control_set(phydev, i, rules);
+		if (ret)
+			phydev_warn(phydev, "Failed to configure LED %d: %d\n", i, ret);
+	}
 }
 
 static int yt8531_config_init(struct phy_device *phydev)
@@ -1859,6 +1950,8 @@ static int yt8531_config_init(struct phy_device *phydev)
 	phy_unlock_mdio_bus(phydev);
 	if (ret < 0)
 		return ret;
+
+	yt8521_led_config_init(phydev);
 
 	return 0;
 }
@@ -3098,6 +3191,7 @@ static struct phy_driver motorcomm_phy_drvs[] = {
 		.soft_reset	= yt8521_soft_reset,
 		.suspend	= yt8521_suspend,
 		.resume		= yt8521_resume,
+		.led_brightness_set = yt8521_led_brightness_set,
 		.led_hw_is_supported = yt8521_led_hw_is_supported,
 		.led_hw_control_set = yt8521_led_hw_control_set,
 		.led_hw_control_get = yt8521_led_hw_control_get,
@@ -3120,6 +3214,7 @@ static struct phy_driver motorcomm_phy_drvs[] = {
 		.get_wol	= ytphy_get_wol,
 		.set_wol	= yt8531_set_wol,
 		.link_change_notify = yt8531_link_change_notify,
+		.led_brightness_set = yt8521_led_brightness_set,
 		.led_hw_is_supported = yt8521_led_hw_is_supported,
 		.led_hw_control_set = yt8521_led_hw_control_set,
 		.led_hw_control_get = yt8521_led_hw_control_get,
