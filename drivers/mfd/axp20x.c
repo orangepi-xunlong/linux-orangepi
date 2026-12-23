@@ -1292,18 +1292,26 @@ static int axp20x_power_off(struct sys_off_data *data)
 {
 	struct axp20x_dev *axp20x = data->cb_data;
 	unsigned int shutdown_reg;
+	int ret;
 
 	switch (axp20x->variant) {
 	case AXP323_ID:
 	case AXP313A_ID:
 		shutdown_reg = AXP313A_SHUTDOWN_CTRL;
 		break;
+	case AXP8191_ID:
+		shutdown_reg = AXP8191_PWR_CTRL;
+		break;
 	default:
 		shutdown_reg = AXP20X_OFF_CTRL;
 		break;
 	}
 
-	regmap_set_bits(axp20x->regmap, shutdown_reg, AXP20X_OFF);
+	ret = regmap_set_bits(axp20x->regmap, shutdown_reg, AXP20X_OFF);
+	if (ret) {
+		dev_err(axp20x->dev, "PMIC power-off failed: %d\n", ret);
+		return NOTIFY_DONE;
+	}
 
 	/* Give capacitors etc. time to drain to avoid kernel panic msg. */
 	mdelay(500);
@@ -1479,6 +1487,14 @@ int axp20x_device_probe(struct axp20x_dev *axp20x)
 							    axp20x);
 			if (ret)
 				dev_warn(axp20x->dev, "failed to register restart: %d\n",
+					 ret);
+
+			/* The firmware may halt the SoC without powering off the PMIC. */
+			ret = devm_register_sys_off_handler(axp20x->dev, SYS_OFF_MODE_POWER_OFF,
+							    SYS_OFF_PRIO_HIGH, axp20x_power_off,
+							    axp20x);
+			if (ret)
+				dev_warn(axp20x->dev, "failed to register power-off: %d\n",
 					 ret);
 		}
 	}
