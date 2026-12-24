@@ -2,6 +2,7 @@
 /* Shared wiring of the Orange Pi Zero 3W and Zero 4. */
 
 #include "sun60i-a733.dtsi"
+#include <dt-bindings/usb/pd.h>
 
 / {
 	aliases {
@@ -78,10 +79,37 @@
 		regulator-always-on;
 	};
 
+	reg_typec_vbus: regulator-typec-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "typec-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&reg_usb_5v>;
+		gpio = <&r_pio 0 8 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <1000>;
+	};
+
 	wifi_pwrseq: wifi-pwrseq {
 		compatible = "mmc-pwrseq-simple";
 		reset-gpios = <&r_pio 1 1 GPIO_ACTIVE_LOW>;
 		post-power-on-delay-ms = <200>;
+	};
+};
+
+&combophy0 {
+	mode-switch;
+	orientation-switch;
+	sbu1-bias-gpios = <&r_pio 0 10 GPIO_ACTIVE_HIGH>;
+	sbu2-bias-gpios = <&r_pio 0 11 GPIO_ACTIVE_HIGH>;
+	allwinner,dp-lane-polarities = <0xf>;
+	phy-supply = <&reg_vcc1v8>;
+	status = "okay";
+
+	port {
+		combophy0_to_typec: endpoint {
+			remote-endpoint = <&typec_to_combophy0>;
+		};
 	};
 };
 
@@ -91,7 +119,31 @@
 };
 
 &de {
+	allwinner,pipelines = <&mixer0>, <&mixer1>;
 	status = "okay";
+};
+
+&dptx {
+	status = "okay";
+};
+
+&dp_out {
+	dp_to_typec: endpoint {
+		remote-endpoint = <&typec_to_dp>;
+	};
+};
+
+&dwc3 {
+	dr_mode = "otg";
+	maximum-speed = "super-speed";
+	usb-role-switch;
+	status = "okay";
+
+	port {
+		dwc3_to_typec: endpoint {
+			remote-endpoint = <&typec_to_dwc3>;
+		};
+	};
 };
 
 &ehci0 {
@@ -116,6 +168,14 @@
 	status = "okay";
 };
 
+&i2s4 {
+	status = "okay";
+};
+
+&sound_dp {
+	status = "okay";
+};
+
 &sound_hdmi {
 	status = "okay";
 };
@@ -124,6 +184,21 @@
 	hdmi_out_con: endpoint {
 		remote-endpoint = <&hdmi_con_in>;
 	};
+};
+
+&mixer1 {
+	status = "okay";
+};
+
+&tcon_top1 {
+	clocks = <&ccu CLK_BUS_DPSS_TOP1>, <&ccu CLK_HDMI_TV>,
+		 <&ccu CLK_AHB_VID_COUT1>, <&ccu CLK_EDP_TV>;
+	clock-names = "bus", "tcon-tv0", "ahb", "tcon-tv1";
+	clock-output-names = "tcon-top-tv0", "tcon-top-tv1";
+};
+
+&tcon_tv1 {
+	status = "okay";
 };
 
 &hosc {
@@ -254,14 +329,89 @@
 	};
 };
 
+&r_i2c1 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&r_i2c1_pl12_pins>;
+	status = "okay";
+
+	typec-portc@22 {
+		compatible = "fcs,fusb302";
+		reg = <0x22>;
+		interrupt-parent = <&r_pio>;
+		interrupts = <0 9 IRQ_TYPE_LEVEL_LOW>;
+		vbus-supply = <&reg_typec_vbus>;
+
+		typec_connector: connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			data-role = "dual";
+			power-role = "dual";
+			try-power-role = "sink";
+			op-sink-microwatt = <1000000>;
+			source-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_DUAL_ROLE |
+						PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)>;
+			sink-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_DUAL_ROLE |
+					      PDO_FIXED_USB_COMM | PDO_FIXED_DATA_SWAP)>;
+
+			altmodes {
+				displayport {
+					svid = /bits/ 16 <0xff01>;
+					/* DP source receptacle, pin assignments C/D/E. */
+					vdo = <0x00001c46>;
+				};
+			};
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					typec_to_dwc3: endpoint {
+						remote-endpoint = <&dwc3_to_typec>;
+					};
+				};
+
+				port@1 {
+					reg = <1>;
+
+					typec_to_combophy0: endpoint {
+						remote-endpoint = <&combophy0_to_typec>;
+					};
+				};
+
+				port@2 {
+					reg = <2>;
+
+					typec_to_dp: endpoint {
+						remote-endpoint = <&dp_to_typec>;
+					};
+				};
+			};
+		};
+	};
+};
+
 &r_pio {
 	vcc-pl-supply = <&reg_vcc3v3>;
 	vcc-pm-supply = <&reg_cldo1>;
+
+	r_i2c1_pl12_pins: r-i2c1-pl12-pins {
+		pins = "PL12", "PL13";
+		function = "r_i2c1";
+		allwinner,pinmux = <3>;
+	};
 };
 
 &uart0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+&u2phy {
 	status = "okay";
 };
 

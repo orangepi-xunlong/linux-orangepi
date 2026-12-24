@@ -36,6 +36,26 @@
 		};
 	};
 
+	sound_dp: sound-dp {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "DisplayPort";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,bitclock-master = <&dp_cpu>;
+		simple-audio-card,frame-master = <&dp_cpu>;
+		status = "disabled";
+
+		dp_cpu: simple-audio-card,cpu {
+			sound-dai = <&i2s4>;
+			dai-tdm-slot-num = <2>;
+			dai-tdm-slot-width = <32>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&dptx>;
+		};
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -1090,6 +1110,35 @@
 			};
 		};
 
+		mixer1: mixer@52a0000 {
+			compatible = "allwinner,sun60i-a733-de35-mixer-1";
+			reg = <0x052a0000 0x20000>;
+			reg-names = "display";
+			clocks = <&ccu CLK_BUS_DE0>,
+				 <&ccu CLK_DE0>,
+				 <&ccu CLK_AHB_DE>,
+				 <&ccu CLK_MBUS_DESYS>;
+			clock-names = "bus", "mod", "ahb", "mbus";
+			resets = <&ccu RST_BUS_DE0>, <&ccu RST_BUS_DE_SYS>;
+			power-domains = <&pck600 PD_DE_SYS>;
+			iommus = <&iommu1 2>;
+			allwinner,planes = <&de35_planes>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@1 {
+					reg = <1>;
+
+					mixer1_out_tcon_top: endpoint {
+						remote-endpoint = <&tcon_top_mixer1_in_mixer1>;
+					};
+				};
+			};
+		};
+
 		tcon_top0: tcon-top@5500000 {
 			compatible = "allwinner,sun60i-a733-tcon-lcd-top";
 			reg = <0x05500000 0x1000>;
@@ -1230,6 +1279,28 @@
 					};
 				};
 
+				port@2 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					reg = <2>;
+
+					tcon_top_mixer1_in_mixer1: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&mixer1_out_tcon_top>;
+					};
+				};
+
+				port@3 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					reg = <3>;
+
+					tcon_top_mixer1_out_tcon_tv1: endpoint@3 {
+						reg = <3>;
+						remote-endpoint = <&tcon_tv1_in_tcon_top>;
+					};
+				};
+
 				tcon_top_hdmi_in: port@4 {
 					reg = <4>;
 
@@ -1328,6 +1399,76 @@
 						reg = <1>;
 						remote-endpoint = <&tcon_top_hdmi_in_tcon_tv0>;
 					};
+				};
+			};
+		};
+
+		tcon_tv1: lcd-controller@5731000 {
+			compatible = "allwinner,sun60i-a733-tcon-dp";
+			reg = <0x05731000 0x1000>;
+			interrupts = <GIC_SPI 58 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_TCON_TV1>, <&tcon_top1 CLK_TCON_TOP_TV1>;
+			clock-names = "ahb", "tcon-ch1";
+			resets = <&ccu RST_BUS_TCON_TV1>;
+			reset-names = "lcd";
+			power-domains = <&pck600 PD_VO1>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					tcon_tv1_in_tcon_top: endpoint {
+						remote-endpoint = <&tcon_top_mixer1_out_tcon_tv1>;
+					};
+				};
+
+				port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					reg = <1>;
+
+					tcon_tv1_out_dp: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&dp_in_tcon_tv1>;
+					};
+				};
+			};
+		};
+
+		dptx: displayport@5740000 {
+			compatible = "allwinner,sun60i-a733-dp";
+			reg = <0x05740000 0x1000>, <0x05760000 0x20>;
+			reg-names = "dp", "pad";
+			interrupts = <GIC_SPI 62 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&ccu CLK_BUS_EDP_TV>, <&ccu CLK_EDP_TV>;
+			clock-names = "apb", "vid0";
+			assigned-clocks = <&ccu CLK_EDP_TV>;
+			assigned-clock-parents = <&ccu CLK_PLL_VIDEO1_4X>;
+			resets = <&ccu RST_BUS_EDP>;
+			power-domains = <&pck600 PD_VO1>;
+			phys = <&combophy0 PHY_TYPE_DP>;
+			#sound-dai-cells = <0>;
+			allwinner,serdes-syscon = <&serdes>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				port@0 {
+					reg = <0>;
+
+					dp_in_tcon_tv1: endpoint {
+						remote-endpoint = <&tcon_tv1_out_dp>;
+					};
+				};
+
+				dp_out: port@1 {
+					reg = <1>;
 				};
 			};
 		};
