@@ -86,6 +86,12 @@ static int a733_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
 	active = mul_u64_u64_div_u64(rate, state->duty_cycle,
 				    (u64)NSEC_PER_SEC * prescale);
 	active = min(active, cycles);
+	/* pwm-fan requests period - 1 ns at full speed. For power consumers
+	 * avoid a whole clock of inactive time for this sub-clock difference.
+	 */
+	if (state->usage_power && state->duty_cycle &&
+	    state->period - state->duty_cycle == 1)
+		active = cycles;
 
 	/* The source and first divider are shared with the adjacent channel. */
 	cfg = readl(priv->base + A733_PWM_PCCR(n));
