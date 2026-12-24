@@ -5,6 +5,7 @@
 
 #include <linux/bitfield.h>
 #include <linux/mfd/syscon.h>
+#include <linux/mutex.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/phy/phy.h>
@@ -92,7 +93,12 @@ struct sun55i_a523_mipi_dphy {
 	unsigned int id;
 	unsigned int max_lanes;
 	bool a733_phy1;
+	bool shared_top;
 };
+
+/* The A733 CSI receivers share one set of analog bias and reset controls. */
+static DEFINE_MUTEX(sun60i_dphy_top_lock);
+static unsigned int sun60i_dphy_top_users;
 
 static void
 sun55i_a523_mipi_dphy_top_power_on(struct sun55i_a523_mipi_dphy *dphy)
@@ -174,7 +180,14 @@ static int sun55i_a523_mipi_dphy_power_on(struct phy *phy)
 	u32 mask;
 	u32 value;
 
-	sun55i_a523_mipi_dphy_top_power_on(dphy);
+	if (dphy->shared_top) {
+		mutex_lock(&sun60i_dphy_top_lock);
+		if (!sun60i_dphy_top_users++)
+			sun55i_a523_mipi_dphy_top_power_on(dphy);
+		mutex_unlock(&sun60i_dphy_top_lock);
+	} else {
+		sun55i_a523_mipi_dphy_top_power_on(dphy);
+	}
 
 	mask = SUN55I_A523_DPHY_CTL_LANEDT_EN |
 	       SUN55I_A523_DPHY_CTL_LANECK_EN |
@@ -258,7 +271,14 @@ static int sun55i_a523_mipi_dphy_power_off(struct phy *phy)
 	regmap_update_bits(dphy->regs, SUN55I_A523_DPHY_FREQ_CNT_REG,
 			   SUN55I_A523_DPHY_FREQ_CNT_EN, 0);
 
-	sun55i_a523_mipi_dphy_top_power_off(dphy);
+	if (dphy->shared_top) {
+		mutex_lock(&sun60i_dphy_top_lock);
+		if (!--sun60i_dphy_top_users)
+			sun55i_a523_mipi_dphy_top_power_off(dphy);
+		mutex_unlock(&sun60i_dphy_top_lock);
+	} else {
+		sun55i_a523_mipi_dphy_top_power_off(dphy);
+	}
 
 	return 0;
 }
@@ -336,6 +356,7 @@ static int sun55i_a523_mipi_dphy_probe(struct platform_device *pdev)
 	if (of_property_present(pdev->dev.of_node, "allwinner,phy-common")) {
 		dphy->top_regs = syscon_regmap_lookup_by_phandle(
 			pdev->dev.of_node, "allwinner,phy-common");
+		dphy->shared_top = true;
 	} else {
 		base = devm_platform_ioremap_resource_byname(pdev, "combo-top");
 		if (IS_ERR(base))
