@@ -571,6 +571,15 @@ static void sun8i_mixer_init(struct sun8i_mixer *mixer)
 				     mixer->dual ? BIT(8) : 0);
 			regmap_write(top_regs, SUN60I_DE35_TOP_UCH2CORE_MUX,
 				     mixer->dual ? BIT(4) : 0);
+		} else {
+			struct device_node *top = of_graph_get_remote_node(mixer->engine.node, 1, -1);
+			struct device_node *tcon = top ? of_graph_get_remote_node(top, 3, -1) : NULL;
+
+			if (of_device_is_compatible(tcon, "allwinner,sun60i-a733-tcon-dp"))
+				regmap_update_bits(top_regs, SUN60I_DE35_TOP_DE2TCON_MUX,
+						   GENMASK(7, 4), 5 << 4);
+			of_node_put(tcon);
+			of_node_put(top);
 		}
 		regmap_write(top_regs, SUN60I_DE35_TOP_PORT2CHN_MUX + 4 * id,
 			     id ? 0x92 : (mixer->dual ? 0xa180 : 0xa21980));
@@ -1167,6 +1176,10 @@ static const struct of_device_id sun8i_mixer_of_table[] = {
 	},
 	{
 		.compatible = "allwinner,sun60i-a733-de35-mixer-0",
+		.data = &sun60i_a733_mixer0_cfg,
+	},
+	{
+		.compatible = "allwinner,sun60i-a733-de35-mixer-1",
 		.data = &sun60i_a733_mixer0_cfg,
 	},
 	{ }

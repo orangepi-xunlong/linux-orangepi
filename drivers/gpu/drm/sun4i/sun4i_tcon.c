@@ -1631,6 +1631,13 @@ static const struct sun4i_tcon_quirks sun60i_a733_tv_quirks = {
 	.set_mux		= sun8i_r40_tcon_tv_set_mux,
 };
 
+static const struct sun4i_tcon_quirks sun60i_a733_dp_tcon_quirks = {
+	.has_channel_1		= true,
+	.polarity_in_ch0	= true,
+	.basic1_vtotal		= true,
+	.has_pixel_depth	= true,
+};
+
 /* sun4i_drv uses this list to check if a device node is a TCON */
 const struct of_device_id sun4i_tcon_of_table[] = {
 	{ .compatible = "allwinner,sun4i-a10-tcon", .data = &sun4i_a10_quirks },
@@ -1652,6 +1659,7 @@ const struct of_device_id sun4i_tcon_of_table[] = {
 	{ .compatible = "allwinner,sun20i-d1-tcon-tv", .data = &sun8i_r40_tv_quirks },
 	{ .compatible = "allwinner,sun60i-a733-tcon-lcd", .data = &sun60i_a733_lcd_quirks },
 	{ .compatible = "allwinner,sun60i-a733-tcon-tv", .data = &sun60i_a733_tv_quirks },
+	{ .compatible = "allwinner,sun60i-a733-tcon-dp", .data = &sun60i_a733_dp_tcon_quirks },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, sun4i_tcon_of_table);

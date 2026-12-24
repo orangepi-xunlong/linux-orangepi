@@ -16,6 +16,15 @@ config DRM_SUN4I
 
 if DRM_SUN4I
 
+config DRM_SUN60I_DP
+	tristate "Allwinner A733 DisplayPort transmitter"
+	depends on DRM_BRIDGE && OF && GENERIC_PHY
+	select DRM_BRIDGE_CONNECTOR
+	select DRM_TRILINEAR_DPTX
+	select SND_SOC_HDMI_CODEC if SND_SOC
+	help
+	  Support the Trilinear DisplayPort transmitter on Allwinner A733.
+
 config DRM_SUN4I_HDMI
 	tristate "Allwinner A10/A10s/A20/A31 HDMI Controller Support"
 	depends on ARM || COMPILE_TEST

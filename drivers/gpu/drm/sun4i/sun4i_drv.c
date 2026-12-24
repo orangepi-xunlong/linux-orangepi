@@ -154,7 +154,8 @@ static const struct component_master_ops sun4i_drv_master_ops = {
 
 static bool sun4i_drv_node_is_connector(struct device_node *node)
 {
-	return of_device_is_compatible(node, "hdmi-connector");
+	return of_device_is_compatible(node, "hdmi-connector") ||
+	       of_device_is_compatible(node, "usb-c-connector");
 }
 
 static bool sun4i_drv_node_is_frontend(struct device_node *node)

@@ -20,6 +20,8 @@
 #define SUN60I_TOP_CLK_LCD1_DISPLL	BIT(1)
 #define SUN60I_TOP_CLK_PHY1_DISPLL	BIT(5)
 #define SUN60I_TOP_DSI1_GATE		BIT(17)
+#define SUN60I_TOP_TV1_DP_CLK		BIT(5)
+#define SUN60I_TOP_DP_I2S4		BIT(15)
 
 struct sun8i_tcon_top_quirks {
 	bool has_tcon_tv1;
@@ -194,9 +196,12 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
 	struct sun8i_tcon_top *tcon_top;
 	const struct sun8i_tcon_top_quirks *quirks;
 	void __iomem *regs;
+	bool a733_dp;
 	int ret, i;
 
 	quirks = of_device_get_match_data(&pdev->dev);
+	a733_dp = quirks->no_de_mux && !quirks->lcd_only &&
+		  of_property_match_string(dev->of_node, "clock-names", "tcon-tv1") >= 0;
 
 	tcon_top = devm_kzalloc(dev, sizeof(*tcon_top), GFP_KERNEL);
 	if (!tcon_top)
@@ -270,9 +275,12 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
 	}
 
 	if (quirks->no_de_mux) {
-		writel(readl(regs + TCON_TOP_TCON_TV_SETUP_REG) &
-		       ~TCON_TOP_TV_SETUP_TVE_MODE,
-		       regs + TCON_TOP_TCON_TV_SETUP_REG);
+		u32 setup = readl(regs + TCON_TOP_TCON_TV_SETUP_REG);
+
+		setup &= ~TCON_TOP_TV_SETUP_TVE_MODE;
+		if (a733_dp)
+			setup |= SUN60I_TOP_TV1_DP_CLK | SUN60I_TOP_DP_I2S4;
+		writel(setup, regs + TCON_TOP_TCON_TV_SETUP_REG);
 		/* Route TCON_TV0 as HDMI source so DW-HDMI bus access works */
 		writel(FIELD_PREP(TCON_TOP_HDMI_SRC_MSK, 1),
 		       regs + TCON_TOP_GATE_SRC_REG);
@@ -295,7 +303,7 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
 					     &tcon_top->reg_lock,
 					     TCON_TOP_TCON_TV0_GATE, i++);
 
-	if (quirks->has_tcon_tv1)
+	if (quirks->has_tcon_tv1 || a733_dp)
 		clk_data->hws[CLK_TCON_TOP_TV1] =
 			sun8i_tcon_top_register_gate(dev, "tcon-tv1", regs,
 						     &tcon_top->reg_lock,
