@@ -3,10 +3,6 @@
 /dts-v1/;
 /plugin/;
 
-/ {
-	compatible = "xunlong,orangepi-zero3w", "xunlong,orangepi-zero4";
-};
-
 /* The Zero boards keep UART0 on PB9/PB10 and I2C0 on PB2/PB3. */
 &uart2 {
 	pinctrl-names = "default";

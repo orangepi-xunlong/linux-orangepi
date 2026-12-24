@@ -3,10 +3,6 @@
 /dts-v1/;
 /plugin/;
 
-/ {
-	compatible = "xunlong,orangepi-4-pro", "xunlong,orangepi-zero3w";
-};
-
 &pwm0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pwm0_4_board_pins>;

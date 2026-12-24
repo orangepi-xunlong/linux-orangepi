@@ -3,11 +3,6 @@
 /dts-v1/;
 /plugin/;
 
-/ {
-	compatible = "xunlong,orangepi-4-pro", "xunlong,orangepi-zero3w",
-		     "xunlong,orangepi-zero4";
-};
-
 &r_uart0 {
 	status = "okay";
 };

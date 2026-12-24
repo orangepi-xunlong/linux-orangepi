@@ -4,8 +4,6 @@
 /plugin/;
 
 / {
-	compatible = "xunlong,orangepi-4-pro", "allwinner,sun60i-a733";
-
 	fragment@0 {
 		target-path = "/soc/phy@5810300";
 		__overlay__ {
