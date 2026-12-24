@@ -993,6 +993,20 @@
 			status = "disabled";
 		};
 
+		musb: usb@4100000 {
+			compatible = "allwinner,sun60i-a733-musb", "allwinner,sun8i-a33-musb";
+			reg = <0x04100000 0x400>;
+			interrupts = <GIC_SPI 156 IRQ_TYPE_LEVEL_HIGH 0>;
+			interrupt-names = "mc";
+			clocks = <&ccu CLK_BUS_OTG>;
+			resets = <&ccu RST_BUS_OTG>;
+			phys = <&usbphy 0>;
+			phy-names = "usb";
+			extcon = <&usbphy 0>;
+			dr_mode = "peripheral";
+			status = "disabled";
+		};
+
 		usbphy: phy@4100400 {
 			compatible = "allwinner,sun60i-a733-usb-phy";
 			reg = <0x04100400 0x100>,

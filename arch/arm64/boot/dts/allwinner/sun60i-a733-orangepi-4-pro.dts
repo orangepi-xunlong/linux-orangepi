@@ -485,7 +485,13 @@
 	status = "okay";
 };
 
+&musb {
+	status = "okay";
+};
+
 &usbphy {
+	usb-role-switch;
+	role-switch-default-mode = "host";
 	usb0_vbus-supply = <&reg_usb0_vbus>;
 	usb1_vbus-supply = <&reg_usb1_vbus>;
 	status = "okay";
