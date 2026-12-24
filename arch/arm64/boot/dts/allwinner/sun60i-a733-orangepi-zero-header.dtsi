@@ -20,7 +20,7 @@
 };
 
 &pio {
-	opizero_uart2_pins: uart2-pb0-pins {
+	uart2_board_pins: uart2-pb0-pins {
 		pins = "PB0", "PB1";
 		function = "uart2";
 		allwinner,pinmux = <2>;
