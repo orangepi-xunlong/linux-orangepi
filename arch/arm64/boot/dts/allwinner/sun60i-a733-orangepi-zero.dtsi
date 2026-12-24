@@ -492,6 +492,8 @@
 };
 
 &usbphy {
+	usb-role-switch;
+	role-switch-default-mode = "host";
 	usb0_vbus-supply = <&reg_usb_5v>;
 	usb1_vbus-supply = <&reg_usb_5v>;
 	status = "okay";
