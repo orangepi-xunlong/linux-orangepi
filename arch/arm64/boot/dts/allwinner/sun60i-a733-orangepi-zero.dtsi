@@ -2,6 +2,7 @@
 /* Shared wiring of the Orange Pi Zero 3W and Zero 4. */
 
 #include "sun60i-a733.dtsi"
+#include "sun60i-a733-orangepi-bluetooth.dtsi"
 #include "sun60i-a733-orangepi-opp.dtsi"
 #include <dt-bindings/usb/pd.h>
 
@@ -11,6 +12,7 @@
 		mmc1 = &mmc1;
 		mmc2 = &mmc2;
 		serial0 = &uart0;
+		serial1 = &uart1;
 	};
 
 	chosen {

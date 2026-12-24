@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
 
-/* Controllers used by the Orange Pi 4 Pro expansion header and radio. */
+/* Controllers used by the Orange Pi 4 Pro expansion header. */
 
-&pio {
-	uart1_board_pins: uart1-board-pins {
-		pins = "PG6", "PG7", "PG8", "PG9";
-		function = "uart1";
-		allwinner,pinmux = <2>;
-	};
-};
+#include "sun60i-a733-orangepi-bluetooth.dtsi"
 
 &pio {
 	uart2_board_pins: uart2-board-pins {
@@ -48,23 +42,6 @@
 		function = "i2c3";
 		allwinner,pinmux = <2>;
 	};
-};
-
-&uart1 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart1_board_pins>;
-	uart-has-rtscts;
-	status = "okay";
-};
-
-&r_pio {
-	/* PL0–31, then PM0–3. PM2 and PM3 power and wake the AIC8800D80. */
-	gpio-line-names =
-		"", "", "", "", "", "", "", "",
-		"", "", "", "", "", "", "", "",
-		"", "", "", "", "", "", "", "",
-		"", "", "", "", "", "", "", "",
-		"", "", "a733-bt-enable", "a733-bt-wake";
 };
 
 &{/soc@0} {
