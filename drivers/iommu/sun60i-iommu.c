@@ -19,6 +19,7 @@
 #include <linux/sizes.h>
 
 #define SUN60I_VERSION			0x000
+#define SUN60I_PORT_RESET		0x010
 #define SUN60I_ENABLE			0x014
 #define SUN60I_AUTO_GATE		0x01c
 #define SUN60I_TTB			0x020
@@ -37,6 +38,11 @@
 #define SUN60I_IRQ_STATUS		0x088
 #define SUN60I_ERR_L1			0x08c
 #define SUN60I_ERR_L2			0x094
+#define SUN60I_ERR_L1_STATUS		0x0b0
+#define SUN60I_ERR_L2_STATUS		0x0b4
+#define SUN60I_WALK_L1			BIT(16)
+#define SUN60I_WALK_L2			BIT(17)
+#define SUN60I_WALK_PREFETCH		BIT(31)
 #define SUN60I_PORT(n)			(0x400 + 0x200 * (n))
 #define SUN60I_BYPASS(n)		(SUN60I_PORT(n) + 0x04)
 #define SUN60I_PORT_FLUSH(n)		(SUN60I_PORT(n) + 0x18)
@@ -46,6 +52,7 @@
 #define SUN60I_PORT_ERR(n)		(SUN60I_PORT(n) + 0x3c)
 
 #define SUN60I_PORTS			3
+#define SUN60I_PORT_MASK		GENMASK(SUN60I_PORTS - 1, 0)
 #define SUN60I_ADDR_BITS		34
 #define SUN60I_DTE_SHIFT		22
 #define SUN60I_PTE_SHIFT		12
@@ -212,15 +219,11 @@ static phys_addr_t sun60i_iova_to_phys(struct iommu_domain *domain, dma_addr_t i
 		(val & SUN60I_ADDR_LO) | (iova & (SZ_4K - 1));
 }
 
-static void sun60i_invalidate(struct sun60i_domain *d, u64 start, u64 end)
+static void sun60i_invalidate_locked(struct sun60i_iommu *mmu, u64 start, u64 end)
 {
-	struct sun60i_iommu *mmu = d->mmu;
 	void __iomem *base = mmu->base;
-	unsigned long flags;
 
-	spin_lock_irqsave(&mmu->lock, flags);
-	if (mmu->domain != d)
-		goto out;
+	lockdep_assert_held(&mmu->lock);
 
 	/* The walk cache is indexed in 4 MiB regions. Cover prefetch too. */
 	end = min_t(u64, end + 8 * SZ_4K, DMA_BIT_MASK(SUN60I_ADDR_BITS));
@@ -234,7 +237,16 @@ static void sun60i_invalidate(struct sun60i_domain *d, u64 start, u64 end)
 	writel(1, base + SUN60I_PTW_INVALIDATE);
 	udelay(10);
 	writel(0, base + SUN60I_PTW_INVALIDATE);
-out:
+}
+
+static void sun60i_invalidate(struct sun60i_domain *d, u64 start, u64 end)
+{
+	struct sun60i_iommu *mmu = d->mmu;
+	unsigned long flags;
+
+	spin_lock_irqsave(&mmu->lock, flags);
+	if (mmu->domain == d)
+		sun60i_invalidate_locked(mmu, start, end);
 	spin_unlock_irqrestore(&mmu->lock, flags);
 }
 
@@ -457,34 +469,79 @@ static const struct iommu_ops sun60i_ops = {
 	},
 };
 
+static u64 sun60i_fault_addr(void __iomem *base, u32 reg)
+{
+	u32 low = readl(base + reg);
+	u32 high = readl(base + reg + 4);
+
+	return ((u64)high << 32) | low;
+}
+
+static u32 sun60i_walk_fault(struct sun60i_iommu *mmu, unsigned int level,
+			     u32 addr_reg, u32 status_reg)
+{
+	u32 status = readl(mmu->base + status_reg);
+	u64 addr = sun60i_fault_addr(mmu->base, addr_reg);
+	bool mapped;
+
+	if (addr <= DMA_BIT_MASK(SUN60I_ADDR_BITS))
+		sun60i_invalidate_locked(mmu, addr, addr);
+	if (status & SUN60I_WALK_PREFETCH)
+		return 0;
+
+	mapped = mmu->domain && sun60i_iova_to_phys(&mmu->domain->domain, addr);
+	dev_err_ratelimited(mmu->dev,
+			    "L%u walk fault at %#llx, ports %#x, mapped %d\n",
+			    level, addr, (u32)(status & SUN60I_PORT_MASK), mapped);
+	return status & SUN60I_PORT_MASK;
+}
+
 static irqreturn_t sun60i_irq(int irq, void *data)
 {
 	struct sun60i_iommu *mmu = data;
 	void __iomem *base = mmu->base;
-	u32 pending = readl(base + SUN60I_IRQ_STATUS);
-	u32 cause = 0, reg;
+	unsigned long flags, ports;
+	u32 pending, clear = 0;
 	unsigned int i;
 
-	if (!pending)
+	spin_lock_irqsave(&mmu->lock, flags);
+	pending = readl(base + SUN60I_IRQ_STATUS);
+	if (!pending) {
+		spin_unlock_irqrestore(&mmu->lock, flags);
 		return IRQ_NONE;
-	if (pending & BIT(16))
-		cause |= BIT(0);
-	if (pending & BIT(17))
-		cause |= BIT(1);
-	if (cause) {
-		reg = cause & BIT(0) ? SUN60I_ERR_L1 : SUN60I_ERR_L2;
-		dev_err_ratelimited(mmu->dev, "walk fault %#x at %x:%08x\n",
-				    pending, readl(base + reg + 4), readl(base + reg));
-		writel(cause, base + SUN60I_IRQ_CLEAR);
 	}
-	for (i = 0; i < SUN60I_PORTS; i++) {
-		if (!(pending & BIT(i)))
-			continue;
-		reg = SUN60I_PORT_ERR(i);
-		dev_err_ratelimited(mmu->dev, "port %u fault %#x at %x:%08x\n",
-				    i, pending, readl(base + reg + 4), readl(base + reg));
+	ports = pending & SUN60I_PORT_MASK;
+	if (pending & SUN60I_WALK_L1) {
+		ports |= sun60i_walk_fault(mmu, 1, SUN60I_ERR_L1, SUN60I_ERR_L1_STATUS);
+		clear |= BIT(0);
+	}
+	if (pending & SUN60I_WALK_L2) {
+		ports |= sun60i_walk_fault(mmu, 2, SUN60I_ERR_L2, SUN60I_ERR_L2_STATUS);
+		clear |= BIT(1);
+	}
+	if (clear)
+		writel(clear, base + SUN60I_IRQ_CLEAR);
+
+	for_each_set_bit(i, &ports, SUN60I_PORTS) {
+		if (pending & BIT(i)) {
+			u64 addr = sun60i_fault_addr(base, SUN60I_PORT_ERR(i));
+
+			if (addr <= DMA_BIT_MASK(SUN60I_ADDR_BITS))
+				sun60i_invalidate_locked(mmu, addr, addr);
+			dev_err_ratelimited(mmu->dev, "port %u fault at %#llx\n", i, addr);
+		}
 		writel(1, base + SUN60I_PORT_IRQ_CLEAR(i));
 	}
+
+	/* Acknowledge the fault and release requests held by the affected ports. */
+	ports &= mmu->ports;
+	if (ports) {
+		u32 reset = readl(base + SUN60I_PORT_RESET);
+
+		writel(reset & ~(u32)ports, base + SUN60I_PORT_RESET);
+		writel(reset, base + SUN60I_PORT_RESET);
+	}
+	spin_unlock_irqrestore(&mmu->lock, flags);
 
 	return IRQ_HANDLED;
 }
