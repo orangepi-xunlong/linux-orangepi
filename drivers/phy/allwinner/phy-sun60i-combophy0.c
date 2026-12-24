@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Allwinner A733 (sun60i) Cadence Combo PHY 0 for USB3
+ * Allwinner A733 (sun60i) Cadence Combo PHY 0 for USB3 and DisplayPort
  *
  * Copyright (c) 2026 Alastair D'Silva <alastair@d-silva.org>
  */
@@ -11,6 +11,7 @@
 #include <linux/cleanup.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/io.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
@@ -22,6 +23,7 @@
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/reset.h>
+#include <linux/usb/typec_dp.h>
 #include <linux/usb/typec_mux.h>
 
 /* SerDes syscon offsets (0x06c00000) */
@@ -59,6 +61,18 @@
 #define   PHY0_PMA_XCVR_PLLCLK_EN_LN		BIT(0)
 #define SERDES_COMB0_LINK_STUS0			(SERDES_COMB0_TOP + 0x0900)
 #define   PHY0_PMA_CMN_READY			BIT(0)
+#define   PHY0_DP_PLL_READY			BIT(4)
+#define   PHY0_DP_POWER_STATE_ACK		GENMASK(13, 8)
+
+#define SERDES_AUX_CTRL0			0x1e00
+#define SERDES_AUX_CTRL1			0x1e04
+#define SERDES_AUX_CTRL2			0x1e08
+#define   SERDES_AUX_BIAS_MASK			(GENMASK(27, 24) | GENMASK(21, 20) | \
+						 GENMASK(17, 16) | GENMASK(13, 12))
+#define   SERDES_AUX_BIAS_VALUE			((3 << 24) | (3 << 20) | (3 << 16) | BIT(12))
+#define   SERDES_AUX_ENABLE			BIT(8)
+#define   SERDES_AUX_TX				BIT(9)
+#define   SERDES_AUX_BG_DECAP_ENABLE		(BIT(5) | BIT(4) | BIT(0))
 
 #define SERDES_TOP_COMBO			0x6000
 #define SERDES_TOP_ISOLATION_CTRL		(SERDES_TOP_COMBO + 0x0004)
@@ -95,10 +109,19 @@ struct sun60i_combophy {
 	struct reset_control *reset;
 	struct regulator *supply;
 	struct phy *phy;
+	struct phy *dp_phy;
+	struct gpio_desc *sbu1_bias;
+	struct gpio_desc *sbu2_bias;
 	struct mutex lock; /* serializes PHY init, exit, and orientation switches */
 	struct typec_switch_dev *sw;
+	struct typec_mux_dev *mux;
 	enum typec_orientation orientation;
 	bool initialized;
+	bool dp_initialized;
+	bool dp_ssc;
+	u8 dp_lanes;
+	u8 dp_polarity;
+	unsigned int dp_rate;
 	const struct sun60i_combophy_cfg *cfg;
 };
 
@@ -120,6 +143,8 @@ struct sun60i_combophy_reg {
 	u16 offset;
 	u16 val;
 };
+
+#include "phy-sun60i-combophy0-dp-tuning.h"
 
 /*
  * Vendor BSP Cadence Torrent USB3 PHY tuning sequence:
@@ -530,6 +555,20 @@ static int sun60i_combophy0_usb3_init(struct sun60i_combophy *cphy)
 	return sun60i_combophy0_usb3_apply_orientation(cphy);
 }
 
+static int sun60i_combophy_restore_usb3(struct sun60i_combophy *cphy)
+{
+	int ret;
+
+	ret = sun60i_combophy0_usb3_init(cphy);
+	if (ret)
+		return ret;
+
+	regmap_clear_bits(cphy->syscon, SERDES_USB3P1_BGR,
+			  USB3P1_ONLY_UTMI_CLK_SEL | USB3P1_ONLY_PIPE_CLK_SEL |
+			  USB3P1_BGR_RST_MASK);
+	return 0;
+}
+
 static int sun60i_combophy0_exit(struct sun60i_combophy *cphy)
 {
 	regmap_clear_bits(cphy->syscon, SERDES_COMB0_LINK_CTRL3,
@@ -550,12 +589,9 @@ static const struct sun60i_combophy_cfg sun60i_combophy0_cfg = {
 	.exit = sun60i_combophy0_exit,
 };
 
-static int sun60i_combophy_init(struct phy *phy)
+static int sun60i_combophy_resources_get(struct sun60i_combophy *cphy)
 {
-	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
 	int ret;
-
-	guard(mutex)(&cphy->lock);
 
 	ret = pm_runtime_resume_and_get(cphy->dev);
 	if (ret)
@@ -582,16 +618,8 @@ static int sun60i_combophy_init(struct phy *phy)
 	if (ret)
 		goto err_reset;
 
-	ret = cphy->cfg->init(cphy);
-	if (ret)
-		goto err_clks;
-
-	cphy->initialized = true;
-
 	return 0;
 
-err_clks:
-	clk_bulk_disable_unprepare(cphy->num_clks, cphy->clks);
 err_reset:
 	reset_control_assert(cphy->reset);
 err_regulator:
@@ -602,26 +630,368 @@ err_pm:
 	return ret;
 }
 
+static void sun60i_combophy_resources_put(struct sun60i_combophy *cphy)
+{
+	clk_bulk_disable_unprepare(cphy->num_clks, cphy->clks);
+	reset_control_assert(cphy->reset);
+	if (cphy->supply)
+		regulator_disable(cphy->supply);
+	pm_runtime_put_sync(cphy->dev);
+}
+
+static int sun60i_combophy_init(struct phy *phy)
+{
+	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
+	int ret;
+
+	guard(mutex)(&cphy->lock);
+	ret = sun60i_combophy_resources_get(cphy);
+	if (ret)
+		return ret;
+
+	if (!cphy->dp_lanes) {
+		ret = cphy->cfg->init(cphy);
+		if (ret) {
+			sun60i_combophy_resources_put(cphy);
+			return ret;
+		}
+	}
+	cphy->initialized = true;
+	return 0;
+}
+
 static int sun60i_combophy_exit(struct phy *phy)
 {
 	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
 	int ret = 0;
 
 	guard(mutex)(&cphy->lock);
-
 	cphy->initialized = false;
-
-	if (cphy->cfg->exit)
+	if (!cphy->dp_lanes)
 		ret = cphy->cfg->exit(cphy);
-
-	clk_bulk_disable_unprepare(cphy->num_clks, cphy->clks);
-	reset_control_assert(cphy->reset);
-	if (cphy->supply)
-		regulator_disable(cphy->supply);
-	pm_runtime_put_sync(cphy->dev);
+	sun60i_combophy_resources_put(cphy);
 
 	return ret;
 }
+
+static void sun60i_combophy_dp_write_table(struct sun60i_combophy *cphy,
+					  const struct sun60i_combophy_reg *regs,
+					  unsigned int count)
+{
+	for (unsigned int i = 0; i < count; i++)
+		sun60i_combophy0_usb3_write(cphy, regs[i].offset, regs[i].val);
+}
+
+#define DP_WRITE_TABLE(cphy, table) \
+	sun60i_combophy_dp_write_table(cphy, table, ARRAY_SIZE(table))
+
+static void sun60i_combophy_dp_program_usb(struct sun60i_combophy *cphy)
+{
+	bool reverse = cphy->orientation == TYPEC_ORIENTATION_REVERSE;
+
+	DP_WRITE_TABLE(cphy, a733_dp_usb_common_0);
+	if (reverse)
+		DP_WRITE_TABLE(cphy, a733_dp_usb_reverse_0);
+	else
+		DP_WRITE_TABLE(cphy, a733_dp_usb_normal_0);
+	DP_WRITE_TABLE(cphy, a733_dp_usb_common_1);
+	if (reverse)
+		DP_WRITE_TABLE(cphy, a733_dp_usb_reverse_1);
+	else
+		DP_WRITE_TABLE(cphy, a733_dp_usb_normal_1);
+	DP_WRITE_TABLE(cphy, a733_dp_usb_common_2);
+	if (reverse)
+		DP_WRITE_TABLE(cphy, a733_dp_usb_reverse_2);
+	else
+		DP_WRITE_TABLE(cphy, a733_dp_usb_normal_2);
+	DP_WRITE_TABLE(cphy, a733_dp_usb_common_3);
+	if (reverse)
+		DP_WRITE_TABLE(cphy, a733_dp_usb_reverse_3);
+	else
+		DP_WRITE_TABLE(cphy, a733_dp_usb_normal_3);
+	DP_WRITE_TABLE(cphy, a733_dp_usb_common_4);
+}
+
+static unsigned int sun60i_combophy_dp_lane(struct sun60i_combophy *cphy,
+					   unsigned int lane)
+{
+	if (cphy->dp_lanes == 2 && cphy->orientation == TYPEC_ORIENTATION_REVERSE)
+		return 3 - lane;
+	return lane;
+}
+
+static int sun60i_combophy_dp_program(struct sun60i_combophy *cphy,
+				      unsigned int link_rate)
+{
+	struct regmap *syscon = cphy->syscon;
+	u32 val, dir, reset_mask;
+	int ret;
+
+	dir = cphy->orientation == TYPEC_ORIENTATION_REVERSE ? PHY0_TYPEC_CONN_DIR : 0;
+	/* The Pipe reset-select override is required by the Torrent PMA. */
+	reset_mask = PHY0_RESET_N | PHY0_DP_LINK_RESET_N_SOFT |
+		     PHY0_PIPE_LINK_RESET_N_SOFT | BIT(5);
+	regmap_update_bits(syscon, SERDES_COMB0_LINK_CTRL0, reset_mask | PHY0_TYPEC_CONN_DIR, dir);
+	regmap_clear_bits(syscon, SERDES_COMB0_LINK_CTRL2, PHY0_IDDQ_EN_SEL | PHY0_IDDQ_EN_SOFT);
+	regmap_clear_bits(syscon, SERDES_COMB0_LINK_CTRL3,
+			  PHY0_PMA_XCVR_PLLCLK_EN_LN | PHY0_PMA_XCVR_POWER_STATE_REQ_MASK);
+	regmap_update_bits(syscon, SERDES_TOP_PIPE_MAP, SERDES_TOP_PIPE_MAP_MASK, 0x3210);
+	regmap_set_bits(syscon, SERDES_COMB0_LINK_CTRL1,
+			PHY0_PMA_CMN_PLL1_REFCLK_SEL | PHY0_PMA_CMN_PLL0_REFCLK_SEL |
+			PHY0_PMA_CMN_REFCLK_DIG_SEL);
+
+	if (cphy->dp_lanes == 2) {
+		sun60i_combophy_dp_program_usb(cphy);
+		for (unsigned int lane = 0; lane < 2; lane++) {
+			unsigned int physical = sun60i_combophy_dp_lane(cphy, lane);
+
+			sun60i_combophy0_usb3_write(cphy, TX_LANE(physical, 0xe7),
+						    link_rate == 2700);
+		}
+		sun60i_combophy0_usb3_write(cphy, 0x01c1,
+					    link_rate == 2700 ? 0x0701 : 0x0601);
+	} else {
+		DP_WRITE_TABLE(cphy, a733_dp_common_pre);
+		switch (link_rate) {
+		case 1620:
+			DP_WRITE_TABLE(cphy, a733_dp_rbr);
+			break;
+		case 2700:
+			DP_WRITE_TABLE(cphy, a733_dp_hbr);
+			break;
+		case 5400:
+			DP_WRITE_TABLE(cphy, a733_dp_hbr2);
+			break;
+		default:
+			return -EINVAL;
+		}
+		DP_WRITE_TABLE(cphy, a733_dp_common_post);
+	}
+
+	sun60i_combophy0_usb3_write(cphy, CMN_PLL1_SS_CTRL1_M0, cphy->dp_ssc ? 1 : 2);
+	for (unsigned int lane = 0; lane < 4; lane++) {
+		unsigned int reg = 0xf000 + lane * 0x100;
+		u16 polarity = readw(cphy->base + 2 * reg);
+
+		polarity &= ~BIT(8);
+		if (cphy->dp_polarity & BIT(lane))
+			polarity |= BIT(8);
+		sun60i_combophy0_usb3_write(cphy, reg, polarity);
+	}
+
+	fsleep(1000);
+	regmap_set_bits(syscon, SERDES_COMB0_LINK_CTRL0, PHY0_RESET_N);
+	fsleep(1000);
+	regmap_set_bits(syscon, SERDES_COMB0_LINK_CTRL0, PHY0_DP_LINK_RESET_N_SOFT);
+	fsleep(1000);
+	regmap_set_bits(syscon, SERDES_COMB0_LINK_CTRL0, reset_mask);
+	regmap_set_bits(syscon, SERDES_TOP_ISOLATION_CTRL, 0xff1);
+	ret = regmap_read_poll_timeout(syscon, SERDES_COMB0_LINK_STUS0, val,
+				       val & PHY0_PMA_CMN_READY, 10, 20000);
+	if (ret)
+		return ret;
+
+	regmap_set_bits(syscon, SERDES_COMB0_LINK_CTRL3, PHY0_PMA_XCVR_PLLCLK_EN_LN);
+	ret = regmap_read_poll_timeout(syscon, SERDES_COMB0_LINK_STUS0, val,
+				       val & PHY0_DP_PLL_READY, 10, 20000);
+	if (ret)
+		return ret;
+
+	regmap_update_bits(syscon, SERDES_COMB0_LINK_CTRL3,
+			   PHY0_PMA_XCVR_POWER_STATE_REQ_MASK,
+			   PHY0_PMA_XCVR_POWER_STATE_REQ_LN(1));
+	return regmap_read_poll_timeout(syscon, SERDES_COMB0_LINK_STUS0, val,
+					val & PHY0_DP_POWER_STATE_ACK, 10, 20000);
+}
+
+static void sun60i_combophy_dp_aux_enable(struct sun60i_combophy *cphy)
+{
+	struct regmap *syscon = cphy->syscon;
+
+	regmap_update_bits(syscon, SERDES_AUX_CTRL0, SERDES_AUX_BIAS_MASK |
+			   SERDES_AUX_ENABLE | SERDES_AUX_TX,
+			   SERDES_AUX_BIAS_VALUE | SERDES_AUX_ENABLE);
+	/* Receiver termination calibration and offset. */
+	regmap_update_bits(syscon, SERDES_AUX_CTRL1,
+			   BIT(28) | BIT(24) | BIT(16) | GENMASK(12, 8) | GENMASK(4, 0),
+			   BIT(16) | (0xe << 8) | 0xd);
+	regmap_write(syscon, SERDES_AUX_CTRL2, 0);
+	regmap_set_bits(syscon, SERDES_AUX_CTRL0, SERDES_AUX_BG_DECAP_ENABLE);
+}
+
+static int sun60i_combophy_dp_init(struct phy *phy)
+{
+	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
+	int ret;
+
+	guard(mutex)(&cphy->lock);
+	ret = sun60i_combophy_resources_get(cphy);
+	if (ret)
+		return ret;
+
+	sun60i_combophy_dp_aux_enable(cphy);
+	if (cphy->dp_lanes) {
+		ret = sun60i_combophy_dp_program(cphy, cphy->dp_rate);
+		if (ret) {
+			sun60i_combophy_resources_put(cphy);
+			return ret;
+		}
+	}
+
+	cphy->dp_initialized = true;
+	return 0;
+}
+
+static int sun60i_combophy_dp_exit(struct phy *phy)
+{
+	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
+
+	guard(mutex)(&cphy->lock);
+	cphy->dp_initialized = false;
+	regmap_clear_bits(cphy->syscon, SERDES_AUX_CTRL0,
+			  SERDES_AUX_ENABLE | SERDES_AUX_BG_DECAP_ENABLE);
+	sun60i_combophy_resources_put(cphy);
+	return 0;
+}
+
+static int sun60i_combophy_dp_set_mode(struct phy *phy, enum phy_mode mode, int submode)
+{
+	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
+	unsigned int lanes = 0;
+	int ret;
+
+	guard(mutex)(&cphy->lock);
+	if (mode == PHY_MODE_DP)
+		lanes = submode == TYPEC_DP_STATE_D || submode == TYPEC_DP_STATE_F ? 2 : 4;
+
+	if (lanes == cphy->dp_lanes)
+		return 0;
+
+	cphy->dp_lanes = lanes;
+	if (lanes) {
+		cphy->dp_rate = 2700;
+		cphy->dp_ssc = false;
+		if (!cphy->dp_initialized)
+			return 0;
+
+		ret = sun60i_combophy_dp_program(cphy, cphy->dp_rate);
+		if (ret) {
+			cphy->dp_lanes = 0;
+			if (cphy->initialized)
+				sun60i_combophy_restore_usb3(cphy);
+		}
+		return ret;
+	}
+
+	if (cphy->initialized)
+		return sun60i_combophy_restore_usb3(cphy);
+
+	return 0;
+}
+
+static int sun60i_combophy_dp_check(struct sun60i_combophy *cphy,
+				    const struct phy_configure_opts_dp *dp)
+{
+	if ((dp->lanes != 1 && dp->lanes != 2 && dp->lanes != 4) ||
+	    dp->lanes > cphy->dp_lanes)
+		return -EINVAL;
+
+	if (dp->set_rate && (dp->link_rate != 2700 && dp->link_rate != 5400 &&
+			     (dp->link_rate != 1620 || cphy->dp_lanes == 2)))
+		return -EINVAL;
+
+	if (dp->set_voltages)
+		for (unsigned int i = 0; i < dp->lanes; i++)
+			if (dp->voltage[i] > 3 || dp->pre[i] > 3 - dp->voltage[i])
+				return -EINVAL;
+
+	return 0;
+}
+
+static int sun60i_combophy_dp_validate(struct phy *phy, enum phy_mode mode,
+				       int submode, union phy_configure_opts *opts)
+{
+	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
+
+	if (mode != PHY_MODE_DP)
+		return -EINVAL;
+
+	guard(mutex)(&cphy->lock);
+	return sun60i_combophy_dp_check(cphy, &opts->dp);
+}
+
+static void sun60i_combophy_dp_set_voltage(struct sun60i_combophy *cphy,
+					   const struct phy_configure_opts_dp *dp)
+{
+	const struct sun60i_dp_signal (*table)[4];
+
+	switch (cphy->dp_rate) {
+	case 1620:
+		table = a733_dp_signal_1g62;
+		break;
+	case 2700:
+		table = a733_dp_signal_2g7;
+		break;
+	default:
+		table = a733_dp_signal_5g4;
+		break;
+	}
+
+	for (unsigned int i = 0; i < dp->lanes; i++) {
+		unsigned int lane = sun60i_combophy_dp_lane(cphy, i);
+		const struct sun60i_dp_signal *level = &table[dp->voltage[i]][dp->pre[i]];
+
+		sun60i_combophy0_usb3_write(cphy, TX_LANE(lane, 0x1e7), 1);
+		udelay(10);
+		sun60i_combophy0_usb3_write(cphy, TX_LANE(lane, 0x40), 0x08a4);
+		sun60i_combophy0_usb3_write(cphy, TX_LANE(lane, 0xc6), level->txdrv[i]);
+		sun60i_combophy0_usb3_write(cphy, TX_LANE(lane, 0x50), level->magnitude[i]);
+		sun60i_combophy0_usb3_write(cphy, TX_LANE(lane, 0x4c), level->postcursor[i]);
+		udelay(10);
+		sun60i_combophy0_usb3_write(cphy, TX_LANE(lane, 0x1e7), 0);
+	}
+}
+
+static int sun60i_combophy_dp_configure(struct phy *phy, union phy_configure_opts *opts)
+{
+	struct sun60i_combophy *cphy = phy_get_drvdata(phy);
+	const struct phy_configure_opts_dp *dp = &opts->dp;
+	int ret;
+
+	guard(mutex)(&cphy->lock);
+	ret = sun60i_combophy_dp_check(cphy, dp);
+	if (ret)
+		return ret;
+
+	if (dp->set_rate && (dp->link_rate != cphy->dp_rate || dp->ssc != cphy->dp_ssc)) {
+		cphy->dp_ssc = dp->ssc;
+		ret = sun60i_combophy_dp_program(cphy, dp->link_rate);
+		if (ret) {
+			cphy->dp_rate = 0;
+			return ret;
+		}
+		cphy->dp_rate = dp->link_rate;
+	}
+
+	if (dp->set_lanes) {
+		u16 inactive = cphy->dp_lanes == 2 ? 0 : (0xf & ~GENMASK(dp->lanes - 1, 0));
+
+		sun60i_combophy0_usb3_write(cphy, 0x4011, BIT(8) | inactive);
+	}
+	if (dp->set_voltages)
+		sun60i_combophy_dp_set_voltage(cphy, dp);
+
+	return 0;
+}
+
+static const struct phy_ops sun60i_combophy_dp_ops = {
+	.init = sun60i_combophy_dp_init,
+	.exit = sun60i_combophy_dp_exit,
+	.set_mode = sun60i_combophy_dp_set_mode,
+	.validate = sun60i_combophy_dp_validate,
+	.configure = sun60i_combophy_dp_configure,
+	.owner = THIS_MODULE,
+};
 
 static int sun60i_combophy_calibrate(struct phy *phy)
 {
@@ -652,6 +1022,9 @@ static struct phy *sun60i_combophy_xlate(struct device *dev,
 
 	if (args->args_count != 1)
 		return ERR_PTR(-EINVAL);
+
+	if (args->args[0] == PHY_TYPE_DP && cphy->dp_phy)
+		return cphy->dp_phy;
 
 	if (args->args[0] != cphy->cfg->supported_type)
 		return ERR_PTR(-EINVAL);
@@ -709,6 +1082,54 @@ err_pm:
 }
 
 #if IS_ENABLED(CONFIG_TYPEC)
+static int sun60i_combophy_typec_mux_set(struct typec_mux_dev *mux,
+					struct typec_mux_state *state)
+{
+	struct sun60i_combophy *cphy = typec_mux_get_drvdata(mux);
+
+	if (state->mode == TYPEC_STATE_USB || state->mode == TYPEC_STATE_SAFE)
+		return phy_set_mode(cphy->dp_phy, PHY_MODE_INVALID);
+
+	if (!state->alt || state->alt->svid != USB_TYPEC_DP_SID)
+		return -EOPNOTSUPP;
+
+	switch (state->mode) {
+	case TYPEC_DP_STATE_C:
+	case TYPEC_DP_STATE_D:
+	case TYPEC_DP_STATE_E:
+	case TYPEC_DP_STATE_F:
+		return phy_set_mode_ext(cphy->dp_phy, PHY_MODE_DP, state->mode);
+	default:
+		return -EOPNOTSUPP;
+	}
+}
+
+static void sun60i_combophy_typec_mux_unregister(void *data)
+{
+	typec_mux_unregister(data);
+}
+
+static int sun60i_combophy_typec_mux_register(struct sun60i_combophy *cphy)
+{
+	struct typec_mux_desc desc = {
+		.drvdata = cphy,
+		.fwnode = dev_fwnode(cphy->dev),
+		.set = sun60i_combophy_typec_mux_set,
+	};
+
+	if (!device_property_read_bool(cphy->dev, "mode-switch"))
+		return 0;
+
+	cphy->mux = typec_mux_register(cphy->dev, &desc);
+	if (IS_ERR(cphy->mux))
+		return dev_err_probe(cphy->dev, PTR_ERR(cphy->mux),
+				     "failed to register Type-C mux\n");
+
+	return devm_add_action_or_reset(cphy->dev,
+					sun60i_combophy_typec_mux_unregister,
+					cphy->mux);
+}
+
 static int sun60i_combophy_typec_switch_set(struct typec_switch_dev *sw,
 					    enum typec_orientation orientation)
 {
@@ -721,7 +1142,16 @@ static int sun60i_combophy_typec_switch_set(struct typec_switch_dev *sw,
 		return 0;
 
 	cphy->orientation = orientation;
+	if (cphy->sbu1_bias)
+		gpiod_set_value_cansleep(cphy->sbu1_bias,
+					 orientation == TYPEC_ORIENTATION_REVERSE);
+	if (cphy->sbu2_bias)
+		gpiod_set_value_cansleep(cphy->sbu2_bias,
+					 orientation == TYPEC_ORIENTATION_NORMAL);
 
+	if (cphy->dp_lanes)
+		return cphy->dp_initialized ?
+			sun60i_combophy_dp_program(cphy, cphy->dp_rate) : 0;
 	if (cphy->initialized)
 		return sun60i_combophy0_usb3_apply_orientation(cphy);
 
@@ -754,6 +1184,11 @@ static int sun60i_combophy_typec_switch_register(struct sun60i_combophy *cphy)
 					cphy->sw);
 }
 #else
+static int sun60i_combophy_typec_mux_register(struct sun60i_combophy *cphy)
+{
+	return device_property_read_bool(cphy->dev, "mode-switch") ? -ENODEV : 0;
+}
+
 static int sun60i_combophy_typec_switch_register(struct sun60i_combophy *cphy)
 {
 	return 0;
@@ -765,6 +1200,7 @@ static int sun60i_combophy_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct sun60i_combophy *cphy;
 	struct phy_provider *provider;
+	u32 polarity;
 	int ret;
 
 	cphy = devm_kzalloc(dev, sizeof(*cphy), GFP_KERNEL);
@@ -819,7 +1255,29 @@ static int sun60i_combophy_probe(struct platform_device *pdev)
 		if (ret)
 			return ret;
 
+		cphy->sbu1_bias = devm_gpiod_get_optional(dev, "sbu1-bias", GPIOD_OUT_LOW);
+		if (IS_ERR(cphy->sbu1_bias))
+			return dev_err_probe(dev, PTR_ERR(cphy->sbu1_bias),
+					     "failed to get SBU1 bias GPIO\n");
+
+		cphy->sbu2_bias = devm_gpiod_get_optional(dev, "sbu2-bias", GPIOD_OUT_HIGH);
+		if (IS_ERR(cphy->sbu2_bias))
+			return dev_err_probe(dev, PTR_ERR(cphy->sbu2_bias),
+					     "failed to get SBU2 bias GPIO\n");
+
+		if (!device_property_read_u32(dev, "allwinner,dp-lane-polarities", &polarity))
+			cphy->dp_polarity = polarity;
+
+		cphy->dp_phy = devm_phy_create(dev, NULL, &sun60i_combophy_dp_ops);
+		if (IS_ERR(cphy->dp_phy))
+			return PTR_ERR(cphy->dp_phy);
+		phy_set_drvdata(cphy->dp_phy, cphy);
+
 		ret = sun60i_combophy_typec_switch_register(cphy);
+		if (ret)
+			return ret;
+
+		ret = sun60i_combophy_typec_mux_register(cphy);
 		if (ret)
 			return ret;
 	}
@@ -853,5 +1311,5 @@ static struct platform_driver sun60i_combophy0_driver = {
 module_platform_driver(sun60i_combophy0_driver);
 
 MODULE_AUTHOR("Alastair D'Silva <alastair@d-silva.org>");
-MODULE_DESCRIPTION("Allwinner A733 Combo PHY 0 for USB3");
+MODULE_DESCRIPTION("Allwinner A733 Combo PHY 0 for USB3 and DisplayPort");
 MODULE_LICENSE("GPL");
