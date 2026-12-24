@@ -48,6 +48,7 @@ struct dp_hw {
 	u16 aux_clock_mhz;
 	struct drm_dp_aux aux;
 	bool aux_registered;
+	bool phy_ready_in_configure;
 	u8 dpcd[DP_RECEIVER_CAP_SIZE];
 	u8 downstream_ports[DP_MAX_DOWNSTREAM_PORTS];
 	u8 train_setting[DPTX_MAX_LANES];

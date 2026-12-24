@@ -26,6 +26,8 @@ struct dptx_dev;
  * @aux_set_tx: switches an external AUX transceiver between TX and RX
  * @aux_clock_mhz: AUX reference clock in MHz when independent of APB
  * @audio: transmitter supports I2S audio packets over DisplayPort
+ * @phy_ready_in_configure: PHY readiness is checked by phy_configure()
+ *                         instead of the transmitter's PHY status register
  * @num_stream_clks: number of stream clocks, with zero using the core default
  * @oob_hpd: HPD is reported out of band, for example through a USB-C port
  *           controller, instead of being wired to the transmitter
@@ -43,6 +45,7 @@ struct dptx_plat_data {
 	u16 aux_clock_mhz;
 	bool oob_hpd;
 	bool audio;
+	bool phy_ready_in_configure;
 	u8 num_stream_clks;
 	u8 max_bw_code;
 };

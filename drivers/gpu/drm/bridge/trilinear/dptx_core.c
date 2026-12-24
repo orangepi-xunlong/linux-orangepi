@@ -1008,6 +1008,7 @@ struct dptx_dev *trilinear_dptx_probe(struct device *dev,
 
 	dp->hw = hw;
 	hw->aux_clock_mhz = soc_data->aux_clock_mhz;
+	hw->phy_ready_in_configure = soc_data->phy_ready_in_configure;
 	hw->aux_set_tx = soc_data->aux_set_tx;
 	hw->aux_priv = priv;
 

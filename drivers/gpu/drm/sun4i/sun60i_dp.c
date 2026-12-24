@@ -51,6 +51,8 @@ static const struct dptx_plat_data sun60i_dp_config = {
 	.aux_clock_mhz = 200,
 	.oob_hpd = true,
 	.audio = true,
+	/* The A733 Combo PHY checks the PLL and power state in configure. */
+	.phy_ready_in_configure = true,
 	.num_stream_clks = 1,
 	.max_bw_code = DP_LINK_BW_5_4,
 };

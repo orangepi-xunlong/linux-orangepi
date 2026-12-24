@@ -414,7 +414,7 @@ static int dptx_hw_link_rate(struct dp_hw *hw, struct phy *phy,
 	opts.dp.set_rate = 1;
 	opts.dp.set_lanes = 1;
 	ret = phy_configure(phy, &opts);
-	if (ret)
+	if (ret || hw->phy_ready_in_configure)
 		return ret;
 
 	return readl_poll_timeout(hw->base + DPTX_PHY_STATUS, value,
