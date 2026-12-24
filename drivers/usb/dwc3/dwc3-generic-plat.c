@@ -8,6 +8,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/reset.h>
 #include <linux/regmap.h>
@@ -83,6 +84,23 @@ static int dwc3_host_vbus_init(struct dwc3_generic *dwc3g)
 	}
 
 	return 0;
+}
+
+static int dwc3_sun60i_a733_init(struct dwc3_generic *dwc3g)
+{
+	struct phy *phy;
+
+	/*
+	 * The Combo PHY provider ungates the USB3 bus before registering
+	 * the PHY. Wait for it before the core reads GSNPSID, even when
+	 * a Type-C graph cycle relaxes the firmware device link.
+	 */
+	phy = of_phy_get(dwc3g->dev->of_node, "usb3-phy");
+	if (IS_ERR(phy))
+		return PTR_ERR(phy);
+	of_phy_put(phy);
+
+	return dwc3_host_vbus_init(dwc3g);
 }
 
 static int dwc3_generic_probe(struct platform_device *pdev)
@@ -223,7 +241,7 @@ static const struct dwc3_generic_config spacemit_k1_dwc3 = {
 };
 
 static const struct dwc3_generic_config sun60i_a733_dwc3 = {
-	.init = dwc3_host_vbus_init,
+	.init = dwc3_sun60i_a733_init,
 	.properties = {
 		.gsbuscfg0_reqinfo = DWC3_GSBUSCFG0_REQINFO_UNSPECIFIED,
 		.inv_sync_hdr = true,
