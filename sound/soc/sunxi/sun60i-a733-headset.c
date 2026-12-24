@@ -3,22 +3,29 @@
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/iio/consumer.h>
+#include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/workqueue.h>
 #include <sound/jack.h>
 #include <sound/soc.h>
+
+#define A733_MIC_RETRY_DELAY_MS	200
+#define A733_MIC_RETRY_COUNT	4
 
 struct a733_headset {
 	struct device *dev;
 	struct iio_channel *mic;
 	struct snd_soc_jack_gpio gpio;
 	struct snd_soc_jack_zone mic_zone;
+	struct delayed_work mic_retry_work;
+	unsigned int mic_retries_left;
+	bool mic_seen;
 };
 
-static int a733_headset_status(void *data)
+static int a733_headset_read_status(struct a733_headset *detector)
 {
-	struct a733_headset *detector = data;
 	unsigned int mic_samples = 0;
 	int millivolts;
 	int ret;
@@ -49,13 +56,56 @@ static int a733_headset_status(void *data)
 	return mic_samples >= 2 ? SND_JACK_HEADSET : SND_JACK_HEADPHONE;
 }
 
+static void a733_headset_retry_mic(struct work_struct *work)
+{
+	struct a733_headset *detector = container_of(to_delayed_work(work),
+						  struct a733_headset, mic_retry_work);
+	int status;
+
+	status = a733_headset_read_status(detector);
+	/* Leave any pending plug change to the debounced GPIO worker. */
+	if (!status || delayed_work_pending(&detector->gpio.work))
+		return;
+
+	/* Require two spaced readings before upgrading a headphone report. */
+	if (status == SND_JACK_HEADSET && detector->mic_seen) {
+		snd_soc_jack_report(detector->gpio.jack, SND_JACK_MICROPHONE,
+				    SND_JACK_MICROPHONE);
+		return;
+	}
+
+	detector->mic_seen = status == SND_JACK_HEADSET;
+	if (--detector->mic_retries_left)
+		schedule_delayed_work(&detector->mic_retry_work,
+				      msecs_to_jiffies(A733_MIC_RETRY_DELAY_MS));
+}
+
+static int a733_headset_status(void *data)
+{
+	struct a733_headset *detector = data;
+	int status;
+
+	cancel_delayed_work_sync(&detector->mic_retry_work);
+	status = a733_headset_read_status(detector);
+	if (status == SND_JACK_HEADPHONE) {
+		detector->mic_retries_left = A733_MIC_RETRY_COUNT;
+		detector->mic_seen = false;
+		schedule_delayed_work(&detector->mic_retry_work,
+				      msecs_to_jiffies(A733_MIC_RETRY_DELAY_MS));
+	}
+
+	return status;
+}
+
 static void a733_headset_remove(struct snd_soc_component *component)
 {
 	struct a733_headset *detector = snd_soc_component_get_drvdata(component);
 
 	if (detector->gpio.desc) {
+		disable_delayed_work_sync(&detector->mic_retry_work);
 		snd_soc_jack_free_gpios(detector->gpio.jack, 1, &detector->gpio);
 		detector->gpio.desc = NULL;
+		enable_delayed_work(&detector->mic_retry_work);
 	}
 }
 
@@ -143,6 +193,7 @@ static int a733_headset_probe(struct platform_device *pdev)
 	detector->gpio.debounce_time = 200;
 	detector->gpio.jack_status_check = a733_headset_status;
 	detector->gpio.data = detector;
+	INIT_DELAYED_WORK(&detector->mic_retry_work, a733_headset_retry_mic);
 
 	platform_set_drvdata(pdev, detector);
 
