@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+/* CAM1 uses MCSIA and CAM2 uses MCSIB on both Zero boards. */
+&{/soc@0} {
+	csi_dphy0: phy@5810100 {
+		compatible = "allwinner,sun60i-a733-csi-dphy";
+		reg = <0x05810100 0x100>;
+		reg-names = "phy";
+		allwinner,phy-common = <&csi_dphy_common>;
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	mipi_csi2_0: mipi-csi2@5811000 {
+		compatible = "allwinner,sun60i-a733-mipi-csi2";
+		reg = <0x05811000 0x400>;
+		phys = <&csi_dphy0>;
+		phy-names = "dphy";
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mipi_csi2_0_in: port@0 {
+				reg = <0>;
+			};
+
+			port@1 {
+				reg = <1>;
+
+				mipi_csi2_0_out: endpoint {
+					remote-endpoint = <&zero_csi_in0>;
+				};
+			};
+		};
+	};
+};
+
+/* Route parser 0 to the second capture DMA, leaving parser 1 on DMA0. */
+&csi1 {
+	reg = <0x05831000 0x1000>, <0x05820000 0x1000>;
+	reg-names = "dma", "parser0";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			zero_csi_in0: endpoint@0 {
+				reg = <0>;
+				remote-endpoint = <&mipi_csi2_0_out>;
+			};
+		};
+	};
+};
+
+&csi_in2 {
+	status = "disabled";
+};
+
+&pio {
+	i2c11_pe7_pins: i2c11-pe7-pins {
+		pins = "PE7", "PE8";
+		function = "i2c11";
+		allwinner,pinmux = <8>;
+		drive-strength = <10>;
+		bias-pull-up;
+	};
+
+	csi_mclk1_pe5_pin: csi-mclk1-pe5-pin {
+		pins = "PE5";
+		function = "csi-mclk1";
+		allwinner,pinmux = <2>;
+		drive-strength = <20>;
+	};
+
+	mipi_csi2_pk0_pins: mipi-csi2-pk0-pins {
+		pins = "PK0", "PK1", "PK2", "PK3", "PK4", "PK5",
+		       "PK6", "PK7", "PK8", "PK9";
+		function = "mipi-csi2";
+		allwinner,pinmux = <2>;
+		drive-strength = <10>;
+	};
+
+	i2c9_pe14_pins: i2c9-pe14-pins {
+		pins = "PE14", "PE15";
+		function = "i2c9";
+		allwinner,pinmux = <8>;
+		drive-strength = <10>;
+		bias-pull-up;
+	};
+
+	csi_mclk2_pe9_pin: csi-mclk2-pe9-pin {
+		pins = "PE9";
+		function = "csi-mclk2";
+		allwinner,pinmux = <2>;
+		drive-strength = <20>;
+	};
+
+	mipi_csi2_pk10_pins: mipi-csi2-pk10-pins {
+		pins = "PK10", "PK11", "PK12", "PK13", "PK14", "PK15",
+		       "PK16", "PK17", "PK18", "PK19";
+		function = "mipi-csi2";
+		allwinner,pinmux = <2>;
+		drive-strength = <10>;
+	};
+};
+
+&i2c11 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c11_pe7_pins>;
+
+	sensor@10 {
+		compatible = "sony,imx219";
+		reg = <0x10>;
+		clocks = <&ccu CLK_CSI_MASTER1>;
+		assigned-clocks = <&ccu CLK_CSI_MASTER1>;
+		assigned-clock-parents = <&ccu CLK_SYS_24M>;
+		assigned-clock-rates = <24000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk1_pe5_pin>;
+		reset-gpios = <&pio 4 6 GPIO_ACTIVE_HIGH>;
+
+		port {
+			cam1_out: endpoint {
+				remote-endpoint = <&cam1_csi2_in>;
+				data-lanes = <1 2>;
+				clock-noncontinuous;
+				link-frequencies = /bits/ 64 <456000000>;
+			};
+		};
+	};
+};
+
+&mipi_csi2_0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mipi_csi2_pk0_pins>;
+};
+
+&mipi_csi2_0_in {
+	cam1_csi2_in: endpoint {
+		remote-endpoint = <&cam1_out>;
+		data-lanes = <1 2>;
+		clock-noncontinuous;
+	};
+};
+
+&i2c9 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c9_pe14_pins>;
+
+	sensor@10 {
+		compatible = "sony,imx219";
+		reg = <0x10>;
+		clocks = <&ccu CLK_CSI_MASTER2>;
+		assigned-clocks = <&ccu CLK_CSI_MASTER2>;
+		assigned-clock-parents = <&ccu CLK_SYS_24M>;
+		assigned-clock-rates = <24000000>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&csi_mclk2_pe9_pin>;
+		reset-gpios = <&pio 4 10 GPIO_ACTIVE_HIGH>;
+
+		port {
+			cam2_out: endpoint {
+				remote-endpoint = <&cam2_csi2_in>;
+				data-lanes = <1 2>;
+				clock-noncontinuous;
+				link-frequencies = /bits/ 64 <456000000>;
+			};
+		};
+	};
+};
+
+&mipi_csi2_1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mipi_csi2_pk10_pins>;
+};
+
+&mipi_csi2_1_in {
+	cam2_csi2_in: endpoint {
+		remote-endpoint = <&cam2_out>;
+		data-lanes = <1 2>;
+		clock-noncontinuous;
+	};
+};

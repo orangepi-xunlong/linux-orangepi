@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/allwinner,sun60i-a733-ccu.h>
+#include <dt-bindings/reset/allwinner,sun60i-a733-ccu.h>
+#include <dt-bindings/gpio/gpio.h>
+
+&{/} {
+	lcd_vcc: regulator-lcd {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-lcd-panel";
+		vin-supply = <&reg_vcc3v3>;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&pio 9 22 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <20000>;
+	};
+
+	lcd_backlight: backlight {
+		compatible = "pwm-backlight";
+		power-supply = <&lcd_vcc>;
+		pwms = <&pwm1 7 25000 0>;
+		brightness-levels = <0 16 32 64 96 128 160 192 224 255>;
+		default-brightness-level = <4>;
+	};
+};
+
+&pio {
+	vcc-pd-supply = <&reg_vcc1v8>;
+	vcc-pj-supply = <&reg_vcc1v8>;
+
+	touch_i2c_pins: i2c12-pk24-pins {
+		pins = "PK24", "PK25";
+		function = "i2c12";
+		allwinner,pinmux = <5>;
+		bias-pull-up;
+	};
+
+	lcd_pwm_pins: pwm1-7-pj25-pins {
+		pins = "PJ25";
+		function = "pwm1_7";
+		allwinner,pinmux = <3>;
+	};
+};
+
+&{/soc@0} {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	pwm1: pwm@2528000 {
+		compatible = "allwinner,sun60i-a733-pwm";
+		reg = <0x02528000 0x400>;
+		clocks = <&ccu CLK_SYS_24M>, <&ccu CLK_BUS_PWM1>;
+		clock-names = "mod", "bus";
+		resets = <&ccu RST_BUS_PWM1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&lcd_pwm_pins>;
+		#pwm-cells = <3>;
+	};
+};
+
+&i2c12 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&touch_i2c_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	touchscreen@14 {
+		compatible = "goodix,gt9271";
+		reg = <0x14>;
+		irq-gpios = <&pio 10 23 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&pio 10 22 GPIO_ACTIVE_HIGH>;
+		AVDD28-supply = <&lcd_vcc>;
+		VDDIO-supply = <&lcd_vcc>;
+		touchscreen-inverted-x;
+		touchscreen-swapped-x-y;
+	};
+};
+
+&dsi1_pd10_pins {
+	drive-strength = <30>;
+	bias-disable;
+};
+
+&dsi1_dphy {
+	status = "okay";
+};
+
+&dsi1 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&dsi1_pd10_pins>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "xunlong,orangepi-lcd-800x1280", "ilitek,ili9881c";
+		reg = <0>;
+		reset-gpios = <&pio 9 23 GPIO_ACTIVE_LOW>;
+		power-supply = <&lcd_vcc>;
+		backlight = <&lcd_backlight>;
+	};
+};
+
+/* The LCD and Type-C DP share the second DE pipeline. Keep HDMI on mixer0. */
+&sound_dp {
+	status = "disabled";
+};
+
+&dptx {
+	status = "disabled";
+};
+
+&tcon_tv1 {
+	status = "disabled";
+};
+
+&tcon_top_mixer1_in_mixer1 {
+	status = "disabled";
+};
+
+&mixer1_out_tcon_top {
+	remote-endpoint = <&tcon_top0_mixer1_in>;
+};
+
+&tcon_top0 {
+	status = "okay";
+};
+
+&tcon_top0_in {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	tcon_top0_mixer1_in: endpoint@1 {
+		reg = <1>;
+		remote-endpoint = <&mixer1_out_tcon_top>;
+	};
+};
+
+&tcon_lcd1 {
+	status = "okay";
+};

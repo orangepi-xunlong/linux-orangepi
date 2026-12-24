@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+
+/dts-v1/;
+/plugin/;
+
+&csi_dphy1 {
+	status = "okay";
+};
+
+&mipi_csi2_1 {
+	status = "okay";
+};
+
+&csi {
+	status = "okay";
+};
+
+&i2c9 {
+	status = "okay";
+};

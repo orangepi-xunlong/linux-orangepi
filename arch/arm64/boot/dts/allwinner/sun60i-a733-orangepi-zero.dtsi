@@ -4,6 +4,7 @@
 #include "sun60i-a733.dtsi"
 #include "sun60i-a733-orangepi-bluetooth.dtsi"
 #include "sun60i-a733-orangepi-opp.dtsi"
+#include "sun60i-a733-orangepi-zero-camera.dtsi"
 #include <dt-bindings/usb/pd.h>
 
 / {
@@ -280,8 +281,10 @@
 &pio {
 	vcc-pb-supply = <&reg_vcc3v3>;
 	vcc-pc-supply = <&reg_vcc1v8>;
+	vcc-pe-supply = <&reg_vcc1v8>;
 	vcc-pf-supply = <&reg_vcc3v3>;
 	vcc-pg-supply = <&reg_bldo5>;
+	vcc-pk-supply = <&reg_vcc1v8>;
 
 	uart0_pb9_pins: uart0-pb9-pins {
 		pins = "PB9", "PB10";
