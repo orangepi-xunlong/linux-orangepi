@@ -31,6 +31,7 @@
 #include <linux/reset.h>
 #include <linux/spinlock.h>
 #include <linux/usb/of.h>
+#include <linux/usb/role.h>
 #include <linux/workqueue.h>
 
 #define REG_ISCR			0x00
@@ -115,6 +116,8 @@ struct sun4i_usb_phy_data {
 	void __iomem *base;
 	const struct sun4i_usb_phy_cfg *cfg;
 	enum usb_dr_mode dr_mode;
+	enum usb_dr_mode default_mode;
+	struct usb_role_switch *role_sw;
 	spinlock_t reg_lock; /* guard access to phyctl reg */
 	int num_phys;
 	struct sun4i_usb_phy {
@@ -551,9 +554,21 @@ static int sun4i_usb_phy_set_mode(struct phy *_phy,
 		return -EINVAL;
 	}
 
+	if (data->role_sw && new_mode == USB_DR_MODE_PERIPHERAL && !data->phy0_init)
+		return -ENODEV;
+
+	if (data->role_sw && new_mode == USB_DR_MODE_PERIPHERAL && phy->vbus) {
+		int enabled = regulator_is_enabled(phy->vbus);
+
+		if (enabled < 0)
+			return enabled;
+		if (enabled)
+			return -EBUSY;
+	}
+
 	if (new_mode != data->dr_mode) {
 		dev_info(&_phy->dev, "Changing dr_mode to %d\n", new_mode);
-		data->dr_mode = new_mode;
+		WRITE_ONCE(data->dr_mode, new_mode);
 	}
 
 	data->id_det = -1; /* Force reprocessing of id */
@@ -711,11 +726,47 @@ static struct phy *sun4i_usb_phy_xlate(struct device *dev,
 	return data->phys[args->args[0]].phy;
 }
 
+#if IS_REACHABLE(CONFIG_USB_ROLE_SWITCH)
+static enum usb_role sun4i_usb_phy0_get_role(struct usb_role_switch *sw)
+{
+	struct sun4i_usb_phy_data *data = usb_role_switch_get_drvdata(sw);
+
+	return READ_ONCE(data->dr_mode) == USB_DR_MODE_HOST ?
+		USB_ROLE_HOST : USB_ROLE_DEVICE;
+}
+
+static int sun4i_usb_phy0_set_role(struct usb_role_switch *sw, enum usb_role role)
+{
+	struct sun4i_usb_phy_data *data = usb_role_switch_get_drvdata(sw);
+	enum phy_mode mode;
+	int ret;
+
+	if (role == USB_ROLE_NONE)
+		role = data->default_mode == USB_DR_MODE_HOST ?
+			USB_ROLE_HOST : USB_ROLE_DEVICE;
+	if (role == sun4i_usb_phy0_get_role(sw))
+		return 0;
+
+	mode = role == USB_ROLE_HOST ? PHY_MODE_USB_HOST : PHY_MODE_USB_DEVICE;
+	ret = phy_set_mode(data->phys[0].phy, mode);
+	if (ret)
+		return ret;
+
+	/* Complete the ID change and routing before the gadget can bind. */
+	flush_delayed_work(&data->detect);
+	return 0;
+}
+#endif
+
 static void sun4i_usb_phy_remove(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct sun4i_usb_phy_data *data = dev_get_drvdata(dev);
 
+#if IS_REACHABLE(CONFIG_USB_ROLE_SWITCH)
+	if (!IS_ERR_OR_NULL(data->role_sw))
+		usb_role_switch_unregister(data->role_sw);
+#endif
 	if (data->vbus_power_nb_registered)
 		power_supply_unreg_notifier(&data->vbus_power_nb);
 	if (data->id_det_irq > 0)
@@ -781,7 +832,14 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
 			return -EPROBE_DEFER;
 	}
 
-	data->dr_mode = of_usb_get_dr_mode_by_phy(np, 0);
+	if (data->cfg->phy0_dual_route && of_property_read_bool(np, "usb-role-switch")) {
+		data->default_mode = usb_get_role_switch_default_mode(dev);
+		if (data->default_mode != USB_DR_MODE_PERIPHERAL)
+			data->default_mode = USB_DR_MODE_HOST;
+		data->dr_mode = data->default_mode;
+	} else {
+		data->dr_mode = of_usb_get_dr_mode_by_phy(np, 0);
+	}
 
 	data->extcon = devm_extcon_dev_allocate(dev, sun4i_usb_phy0_cable);
 	if (IS_ERR(data->extcon)) {
@@ -923,6 +981,23 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
 		return PTR_ERR(phy_provider);
 	}
 
+#if IS_REACHABLE(CONFIG_USB_ROLE_SWITCH)
+	if (data->default_mode != USB_DR_MODE_UNKNOWN) {
+		struct usb_role_switch_desc desc = {
+			.fwnode = dev_fwnode(dev),
+			.driver_data = data,
+			.allow_userspace_control = true,
+			.set = sun4i_usb_phy0_set_role,
+			.get = sun4i_usb_phy0_get_role,
+		};
+
+		data->role_sw = usb_role_switch_register(dev, &desc);
+		if (IS_ERR(data->role_sw)) {
+			sun4i_usb_phy_remove(pdev);
+			return PTR_ERR(data->role_sw);
+		}
+	}
+#endif
 	dev_dbg(dev, "successfully loaded\n");
 
 	return 0;
