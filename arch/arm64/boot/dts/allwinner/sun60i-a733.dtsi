@@ -16,6 +16,26 @@
 	#size-cells = <2>;
 	interrupt-parent = <&gic>;
 
+	sound_hdmi: sound-hdmi {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "HDMI";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,bitclock-master = <&hdmi_cpu>;
+		simple-audio-card,frame-master = <&hdmi_cpu>;
+		status = "disabled";
+
+		hdmi_cpu: simple-audio-card,cpu {
+			sound-dai = <&i2s3>;
+			dai-tdm-slot-num = <2>;
+			dai-tdm-slot-width = <32>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&hdmi>;
+		};
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -708,6 +728,9 @@
 			dmas = <&dma 6>, <&dma 6>;
 			dma-names = "rx", "tx";
 			#sound-dai-cells = <0>;
+			assigned-clocks = <&ccu CLK_I2SPCM3>;
+			assigned-clock-parents = <&ccu CLK_PLL_AUDIO0_4X>;
+			assigned-clock-rates = <22579200>;
 			status = "disabled";
 		};
 
@@ -1229,6 +1252,7 @@
 			compatible = "allwinner,sun60i-a733-dw-hdmi";
 			reg = <0x05520000 0x10000>;
 			reg-io-width = <1>;
+			#sound-dai-cells = <0>;
 			interrupts = <GIC_SPI 61 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&ccu CLK_BUS_HDMI_TV>,
 				 <&ccu CLK_HDMI_SFR>,

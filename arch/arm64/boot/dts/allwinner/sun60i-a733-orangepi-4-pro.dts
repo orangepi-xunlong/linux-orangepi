@@ -581,9 +581,10 @@
 };
 
 &i2s3 {
-	assigned-clocks = <&ccu CLK_I2SPCM3>;
-	assigned-clock-parents = <&ccu CLK_PLL_AUDIO0_4X>;
-	assigned-clock-rates = <22579200>;
+	status = "okay";
+};
+
+&sound_hdmi {
 	status = "okay";
 };
 
@@ -592,7 +593,6 @@
 };
 
 &hdmi {
-	#sound-dai-cells = <0>;
 	hvcc-supply = <&reg_hdmi_io>;
 	status = "okay";
 };
@@ -640,8 +640,7 @@
 
 	sound {
 		compatible = "simple-audio-card";
-		/* Keep the board's existing ALSA identifier for desktop profiles. */
-		simple-audio-card,name = "opi4pro-es8390";
+		simple-audio-card,name = "ES8390";
 		simple-audio-card,format = "i2s";
 		simple-audio-card,mclk-fs = <256>;
 		simple-audio-card,aux-devs = <&headset_jack>, <&speaker_amp>;
@@ -672,25 +671,6 @@
 
 		simple-audio-card,codec {
 			sound-dai = <&codec>;
-		};
-	};
-
-	sound_hdmi: sound-hdmi {
-		compatible = "simple-audio-card";
-		simple-audio-card,name = "opi4pro-hdmi";
-		simple-audio-card,format = "i2s";
-		simple-audio-card,mclk-fs = <256>;
-		simple-audio-card,bitclock-master = <&hdmi_cpu>;
-		simple-audio-card,frame-master = <&hdmi_cpu>;
-
-		hdmi_cpu: simple-audio-card,cpu {
-			sound-dai = <&i2s3>;
-			dai-tdm-slot-num = <2>;
-			dai-tdm-slot-width = <32>;
-		};
-
-		simple-audio-card,codec {
-			sound-dai = <&hdmi>;
 		};
 	};
 };
