@@ -5,6 +5,7 @@
 #include "sun60i-a733-orangepi-bluetooth.dtsi"
 #include "sun60i-a733-orangepi-opp.dtsi"
 #include "sun60i-a733-orangepi-zero-camera.dtsi"
+#include "sun60i-a733-orangepi-zero-header.dtsi"
 #include <dt-bindings/usb/pd.h>
 
 / {
@@ -39,6 +40,8 @@
 
 	fan: pwm-fan {
 		compatible = "pwm-fan";
+		pinctrl-names = "default";
+		pinctrl-0 = <&fan_pwm_pin>;
 		#cooling-cells = <2>;
 		cooling-levels = <0 255>;
 	};
@@ -335,8 +338,6 @@
 };
 
 &pwm0 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&fan_pwm_pin>;
 	status = "okay";
 };
 

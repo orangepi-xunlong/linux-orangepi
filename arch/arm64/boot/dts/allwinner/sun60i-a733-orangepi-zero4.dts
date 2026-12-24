@@ -38,6 +38,12 @@
 };
 
 &pio {
+	pwm0_0_board_pins: pwm0-0-pd0-pins {
+		pins = "PD0";
+		function = "pwm0_0";
+		allwinner,pinmux = <7>;
+	};
+
 	fan_pwm_pin: pwm0-6-pd6-pin {
 		pins = "PD6";
 		function = "pwm0_6";

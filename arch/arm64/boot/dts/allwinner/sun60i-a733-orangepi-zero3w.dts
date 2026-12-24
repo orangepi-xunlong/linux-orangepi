@@ -7,6 +7,10 @@
 	model = "Orange Pi Zero 3W";
 	compatible = "xunlong,orangepi-zero3w", "allwinner,sun60i-a733";
 
+	aliases {
+		i2c1 = &i2c1;
+	};
+
 	reg_pcie3v3: regulator-pcie3v3 {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc3v3-pcie";
@@ -16,6 +20,10 @@
 		enable-active-high;
 		startup-delay-us = <100000>;
 	};
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_pb7_pins>;
 };
 
 &pcie {
@@ -30,6 +38,42 @@
 };
 
 &pio {
+	i2c1_pb7_pins: i2c1-pb7-pins {
+		pins = "PB7", "PB8";
+		function = "i2c1";
+		allwinner,pinmux = <8>;
+	};
+
+	pwm0_0_board_pins: pwm0-0-pb4-pins {
+		pins = "PB4";
+		function = "pwm0_0";
+		allwinner,pinmux = <2>;
+	};
+
+	pwm0_3_board_pins: pwm0-3-pd3-pins {
+		pins = "PD3";
+		function = "pwm0_3";
+		allwinner,pinmux = <7>;
+	};
+
+	pwm0_4_board_pins: pwm0-4-pd4-pins {
+		pins = "PD4";
+		function = "pwm0_4";
+		allwinner,pinmux = <7>;
+	};
+
+	pwm0_8_board_pins: pwm0-8-pb6-pins {
+		pins = "PB6";
+		function = "pwm0_8";
+		allwinner,pinmux = <6>;
+	};
+
+	pwm0_9_board_pins: pwm0-9-pb7-pins {
+		pins = "PB7";
+		function = "pwm0_9";
+		allwinner,pinmux = <5>;
+	};
+
 	fan_pwm_pin: pwm0-5-pd5-pin {
 		pins = "PD5";
 		function = "pwm0_5";

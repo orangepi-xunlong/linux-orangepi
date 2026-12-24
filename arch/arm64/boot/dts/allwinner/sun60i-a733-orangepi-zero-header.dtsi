@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+
+/* Pins common to the Zero 3W 40-pin and Zero 4 26-pin headers. */
+#include "sun60i-a733-orangepi-header-i2c.dtsi"
+
+/ {
+	aliases {
+		i2c0 = &i2c0;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
+		i2c9 = &i2c9;
+		i2c10 = &r_i2c0;
+		i2c11 = &i2c11;
+		i2c12 = &r_i2c2;
+		serial2 = &uart2;
+		serial6 = &uart6;
+		serial7 = &r_uart0;
+		spi3 = &spi3;
+	};
+};
+
+&pio {
+	opizero_uart2_pins: uart2-pb0-pins {
+		pins = "PB0", "PB1";
+		function = "uart2";
+		allwinner,pinmux = <2>;
+	};
+
+	uart6_board_pins: uart6-pe0-pins {
+		pins = "PE0", "PE1";
+		function = "uart6";
+		allwinner,pinmux = <8>;
+	};
+
+	spi3_pe0_pin: spi3-pe0-pin {
+		pins = "PE0";
+		function = "spi3";
+		allwinner,pinmux = <5>;
+	};
+
+	pwm0_1_board_pins: pwm0-1-pd1-pins {
+		pins = "PD1";
+		function = "pwm0_1";
+		allwinner,pinmux = <7>;
+	};
+
+	pwm0_2_board_pins: pwm0-2-pd2-pins {
+		pins = "PD2";
+		function = "pwm0_2";
+		allwinner,pinmux = <7>;
+	};
+};
+
+&r_pio {
+	r_uart0_pl2_pins: r-uart0-pl2-pins {
+		pins = "PL2", "PL3";
+		function = "r_uart0";
+		allwinner,pinmux = <3>;
+	};
+};
+
+&r_uart0 {
+	pinctrl-0 = <&r_uart0_pl2_pins>;
+};
+
+&spi3 {
+	pinctrl-0 = <&spi3_pe1_pins>, <&spi3_pe0_pin>;
+	num-cs = <2>;
+};

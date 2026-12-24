@@ -8,6 +8,7 @@ dtb-$(CONFIG_ARCH_SUNXI) += \
 	sun60i-a733-i2c1.dtbo \
 	sun60i-a733-i2c2.dtbo \
 	sun60i-a733-i2c3.dtbo \
+	sun60i-a733-opizero-uart2.dtbo \
 	sun60i-a733-opizero3w-cam1.dtbo \
 	sun60i-a733-opizero3w-cam2.dtbo \
 	sun60i-a733-opizero3w-lcd.dtbo \
