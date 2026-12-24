@@ -14,6 +14,7 @@
 #include "sun8i_mixer.h"
 
 #define SUN60I_DE35_TOP_RCQ_CTL_UPDATE		BIT(0)
+#define SUN60I_DE35_TOP_GLB_STATUS_RCQ_FINISH	BIT(2)
 #define SUN60I_DE35_RCQ_DW0_LEN_MASK		GENMASK(23, 0)
 #define SUN60I_DE35_RCQ_DW0_HADDR_MASK		GENMASK(31, 24)
 #define SUN60I_DE35_RCQ_HEAD_DIRTY		BIT(0)
@@ -195,30 +196,31 @@ int sun60i_de35_rcq_wait_idle(struct regmap *top_regs, unsigned int id)
 /*
  * Each CRTC owns a separate queue and a disjoint set of plane banks.
  */
-void sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
-			    u32 channel_mask,
-			    struct sun60i_de35_rcq *rcq_a,
-			    struct sun60i_de35_rcq *rcq_b,
-			    struct sun60i_de35_rcq_head *heads,
-			    dma_addr_t heads_dma, unsigned int max_heads)
+int sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
+			   u32 channel_mask, struct sun60i_de35_rcq *rcq_a,
+			   struct sun60i_de35_rcq *rcq_b,
+			   struct sun60i_de35_rcq_head *heads,
+			   dma_addr_t heads_dma, unsigned int max_heads)
 {
 	u32 base = id * SUN60I_DE35_DISPLAY_STRIDE;
 	unsigned int count = 0;
+	u32 status;
+	int ret;
 
-	if (sun60i_de35_rcq_wait_idle(top_regs, id)) {
-		dev_warn_ratelimited(rcq_a ? rcq_a->dev : rcq_b->dev,
-				     "DE3.5 RCQ busy timeout\n");
-		return;
-	}
+	ret = sun60i_de35_rcq_wait_idle(top_regs, id);
+	if (ret)
+		return ret;
 
 	count = sun60i_de35_rcq_collect(rcq_a, heads, count, max_heads, ~0U);
 	count = sun60i_de35_rcq_collect(rcq_b, heads, count, max_heads, channel_mask);
 	if (!count)
-		return;
+		return 0;
 
 	/* Ensure descriptor and shadow register writes reach memory before DMA */
 	dma_wmb();
 
+	regmap_write(top_regs, base + SUN60I_DE35_TOP_GLB_STATUS,
+		     SUN60I_DE35_TOP_GLB_STATUS_RCQ_FINISH);
 	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_HADDR_L,
 		     lower_32_bits(heads_dma));
 	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_HADDR_H,
@@ -227,4 +229,14 @@ void sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
 		     count * sizeof(*heads));
 	regmap_write(top_regs, base + SUN60I_DE35_TOP_RCQ_CTL,
 		     SUN60I_DE35_TOP_RCQ_CTL_UPDATE);
+
+	/*
+	 * The TCON vblank can arrive before the RCQ applies the new scanout
+	 * address. Keep the old plane state alive until the queue has finished.
+	 */
+	return regmap_read_poll_timeout(top_regs,
+					base + SUN60I_DE35_TOP_GLB_STATUS,
+					status,
+					status & SUN60I_DE35_TOP_GLB_STATUS_RCQ_FINISH,
+					100, 50000);
 }

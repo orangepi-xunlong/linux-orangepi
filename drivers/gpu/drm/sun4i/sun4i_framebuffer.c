@@ -25,7 +25,7 @@ static void sun4i_de_atomic_commit_tail(struct drm_atomic_commit *state)
 	for_each_oldnew_crtc_in_state(state, crtc, old_state, new_state, i) {
 		struct sunxi_engine *engine = drm_crtc_to_sun4i_crtc(crtc)->engine;
 
-		if (old_state->active && !new_state->active &&
+		if (old_state->active && drm_atomic_crtc_needs_modeset(new_state) &&
 		    engine->ops->atomic_quiesce)
 			engine->ops->atomic_quiesce(engine, old_state);
 	}

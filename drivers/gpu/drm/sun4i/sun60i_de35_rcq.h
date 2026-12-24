@@ -37,11 +37,10 @@ sun60i_de35_rcq_regmap_init(struct device *dev, void __iomem *mmio,
 
 int sun60i_de35_rcq_wait_idle(struct regmap *top_regs, unsigned int id);
 
-void sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
-			    u32 channel_mask,
-			    struct sun60i_de35_rcq *rcq_a,
-			    struct sun60i_de35_rcq *rcq_b,
-			    struct sun60i_de35_rcq_head *heads,
-			    dma_addr_t heads_dma, unsigned int max_heads);
+int sun60i_de35_rcq_commit(struct regmap *top_regs, unsigned int id,
+			   u32 channel_mask, struct sun60i_de35_rcq *rcq_a,
+			   struct sun60i_de35_rcq *rcq_b,
+			   struct sun60i_de35_rcq_head *heads,
+			   dma_addr_t heads_dma, unsigned int max_heads);
 
 #endif /* _SUN60I_DE35_RCQ_H_ */
