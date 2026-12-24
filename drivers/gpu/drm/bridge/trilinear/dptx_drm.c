@@ -755,6 +755,26 @@ static void dptx_bridge_destroy(struct drm_bridge *bridge)
 	kfree(dp->hw);
 }
 
+static bool dptx_audio_available(struct dptx_dev *dp)
+{
+	lockdep_assert_held(&dp->lock);
+
+	return (dp->state & DPTX_STATE_READY) && dp->active_stream_cnt;
+}
+
+static int dptx_bridge_audio_startup(struct drm_bridge *bridge,
+				    struct drm_connector *connector)
+{
+	struct dptx_dev *dp = bridge_to_dp(bridge);
+
+	/*
+	 * DP audio needs an active video stream. Reject the PCM open before
+	 * clients start retrying prepare on a disconnected output.
+	 */
+	guard(mutex)(&dp->lock);
+	return dptx_audio_available(dp) ? 0 : -ENODEV;
+}
+
 static int dptx_bridge_audio_prepare(struct drm_bridge *bridge,
 				     struct drm_connector *connector,
 				     struct hdmi_codec_daifmt *fmt,
@@ -763,7 +783,8 @@ static int dptx_bridge_audio_prepare(struct drm_bridge *bridge,
 	struct dptx_dev *dp = bridge_to_dp(bridge);
 
 	guard(mutex)(&dp->lock);
-	if (!(dp->state & DPTX_STATE_READY) || !dp->active_stream_cnt)
+	/* The stream can disappear between startup and prepare. */
+	if (!dptx_audio_available(dp))
 		return -ENODEV;
 	if (fmt->fmt != HDMI_I2S)
 		return -EINVAL;
@@ -803,6 +824,7 @@ static const struct drm_bridge_funcs dptx_bridge_funcs = {
 	.mode_valid = dptx_bridge_mode_valid,
 	.hpd_notify = dptx_bridge_hpd_notify,
 	.hpd_enable = dptx_bridge_hpd_enable,
+	.dp_audio_startup = dptx_bridge_audio_startup,
 	.dp_audio_prepare = dptx_bridge_audio_prepare,
 	.dp_audio_shutdown = dptx_bridge_audio_shutdown,
 	.dp_audio_mute_stream = dptx_bridge_audio_mute,
