@@ -7,7 +7,9 @@
 #include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/mfd/syscon.h>
 #include <linux/of.h>
+#include <linux/regmap.h>
 #include <linux/reset.h>
 
 #include <media/videobuf2-dma-contig.h>
@@ -51,6 +53,11 @@
 #define SUN55I_A523_CSI_DMA_INT_VIDEO		0x002f00c7
 #define SUN55I_A523_CSI_DMA_INT_ALL		0xffffffff
 
+#define SUN60I_A733_CSI_DMA0_BASE		0x05830000
+#define SUN60I_A733_CSI_DMA_STRIDE		0x1000
+#define SUN60I_A733_CSI_RAW_CHANNELS		2
+#define SUN60I_A733_CSI_TOP_OFFSET		0x800
+
 struct sun55i_a523_csi {
 	void __iomem		*ccu_base;
 	void __iomem		*top_base;
@@ -60,6 +67,8 @@ struct sun55i_a523_csi {
 	unsigned int		parser_id;
 	bool			legacy_parser;
 	void __iomem		*dma_base;
+	struct regmap		*common;
+	unsigned int		dma_id;
 
 	struct clk		*clock_bus;
 	struct clk		*clock_top;
@@ -128,6 +137,7 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 {
 	struct sun55i_a523_csi *a523;
 	struct device *dev = csi_dev->dev;
+	struct resource *dma;
 	int ret;
 	int irq;
 
@@ -135,13 +145,23 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 	if (!a523)
 		return -ENOMEM;
 
-	a523->top_base =
-		devm_platform_ioremap_resource_byname(platform_dev, "top");
-	if (IS_ERR(a523->top_base))
-		return PTR_ERR(a523->top_base);
-
 	a523->is_a733 = of_device_is_compatible(dev_of_node(dev),
 					      "allwinner,sun60i-a733-csi");
+	if (a523->is_a733 && of_property_present(dev->of_node, "allwinner,csi-common")) {
+		a523->common = syscon_regmap_lookup_by_phandle(dev->of_node,
+							      "allwinner,csi-common");
+		if (IS_ERR(a523->common))
+			return PTR_ERR(a523->common);
+	} else {
+		a523->top_base = devm_platform_ioremap_resource_byname(platform_dev, "top");
+		if (IS_ERR(a523->top_base))
+			return PTR_ERR(a523->top_base);
+
+		a523->ccu_base = devm_platform_ioremap_resource_byname(platform_dev, "ccu");
+		if (IS_ERR(a523->ccu_base))
+			return PTR_ERR(a523->ccu_base);
+	}
+
 	if (a523->is_a733) {
 		unsigned int i;
 
@@ -174,15 +194,22 @@ sun55i_a523_csi_resources_setup(struct sun6i_csi_device *csi_dev,
 		}
 	}
 
-	a523->dma_base =
-		devm_platform_ioremap_resource_byname(platform_dev, "dma");
+	dma = platform_get_resource_byname(platform_dev, IORESOURCE_MEM, "dma");
+	if (a523->common) {
+		resource_size_t offset;
+
+		if (!dma || dma->start < SUN60I_A733_CSI_DMA0_BASE)
+			return -EINVAL;
+		offset = dma->start - SUN60I_A733_CSI_DMA0_BASE;
+		if (offset % SUN60I_A733_CSI_DMA_STRIDE ||
+		    offset / SUN60I_A733_CSI_DMA_STRIDE >= SUN60I_A733_CSI_RAW_CHANNELS)
+			return -EINVAL;
+		a523->dma_id = offset / SUN60I_A733_CSI_DMA_STRIDE;
+	}
+
+	a523->dma_base = devm_ioremap_resource(dev, dma);
 	if (IS_ERR(a523->dma_base))
 		return PTR_ERR(a523->dma_base);
-
-	a523->ccu_base =
-		devm_platform_ioremap_resource_byname(platform_dev, "ccu");
-	if (IS_ERR(a523->ccu_base))
-		return PTR_ERR(a523->ccu_base);
 
 	a523->clock_bus = devm_clk_get(dev, "bus");
 	if (IS_ERR(a523->clock_bus))
@@ -237,6 +264,25 @@ sun55i_a523_csi_resources_cleanup(struct sun6i_csi_device *csi_dev)
 {
 }
 
+static void sun60i_a733_csi_common_enable(struct sun55i_a523_csi *csi)
+{
+	u32 mask = SUN55I_A523_CSI_CCU_CLK_GATING_DISABLE |
+		   SUN55I_A523_CSI_CCU_MCSI_CLK_MODE |
+		   SUN55I_A523_CSI_CCU_MCSI_POST_CLK_MODE;
+	u32 post = BIT(csi->dma_id) | BIT(8 + csi->dma_id) |
+		   SUN55I_A523_CSI_CCU_MCSI_POST_CLK_EN;
+	u32 isp = SUN55I_A523_CSI_CCU_MISP0_CLK_EN |
+		  SUN55I_A523_CSI_CCU_MISP0_BRIDGE_CLK_EN |
+		  SUN55I_A523_CSI_CCU_MISP0_F2S0_BRIDGE_CH_CLK_EN |
+		  SUN55I_A523_CSI_CCU_MISP0_S2F0_BRIDGE_CH_CLK_EN;
+
+	regmap_set_bits(csi->common, SUN55I_A523_CSI_CCU_MODE, mask);
+	regmap_update_bits(csi->common, SUN55I_A523_CSI_CCU_ISP_CLK_EN,
+			   isp | SUN55I_A523_CSI_CCU_MISP_BRIDGE_GATING_DISABLE, isp);
+	regmap_set_bits(csi->common, SUN55I_A523_CSI_CCU_POST0_CLK_EN, post);
+	regmap_set_bits(csi->common, SUN55I_A523_CSI_CCU_PARSER_CLK_EN, csi->parser_clocks);
+}
+
 static int
 sun55i_a523_csi_runtime_resume(struct sun6i_csi_device *csi_dev)
 {
@@ -286,6 +332,11 @@ sun55i_a523_csi_runtime_resume(struct sun6i_csi_device *csi_dev)
 	 * clocks -> 100 us delay -> CCU mode/gates -> combo clocks.
 	 */
 	usleep_range(100, 120);
+
+	if (a523->common) {
+		sun60i_a733_csi_common_enable(a523);
+		return 0;
+	}
 
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_MODE);
 	value |= SUN55I_A523_CSI_CCU_CLK_GATING_DISABLE |
@@ -356,6 +407,14 @@ sun55i_a523_csi_runtime_suspend(struct sun6i_csi_device *csi_dev)
 	struct sun55i_a523_csi *a523 = csi_dev->priv;
 	u32 value;
 
+	if (a523->common) {
+		regmap_clear_bits(a523->common, SUN55I_A523_CSI_CCU_PARSER_CLK_EN,
+				  a523->parser_clocks);
+		regmap_clear_bits(a523->common, SUN55I_A523_CSI_CCU_POST0_CLK_EN,
+				  BIT(a523->dma_id) | BIT(8 + a523->dma_id));
+		goto clocks;
+	}
+
 	value = readl(a523->ccu_base + SUN55I_A523_CSI_CCU_PARSER_CLK_EN);
 	if (a523->is_a733)
 		value &= ~a523->parser_clocks;
@@ -394,6 +453,7 @@ sun55i_a523_csi_runtime_suspend(struct sun6i_csi_device *csi_dev)
 	writel(value, a523->ccu_base + SUN55I_A523_CSI_CCU_MODE);
 	readl(a523->ccu_base + SUN55I_A523_CSI_CCU_MODE);
 
+clocks:
 	clk_disable_unprepare(a523->clock_mbus_isp);
 	clk_disable_unprepare(a523->clock_isp);
 	clk_disable_unprepare(a523->clock_top);
@@ -525,7 +585,17 @@ sun55i_a523_csi_bridge_configure(struct sun6i_csi_device *csi_dev,
 		return;
 	}
 
-	if (a523->is_a733) {
+	if (a523->common) {
+		/* ISP1 and ISP2 are independent RAW pass-through routes. */
+		unsigned int isp = a523->dma_id + 1;
+
+		regmap_write(a523->common, SUN60I_A733_CSI_TOP_OFFSET +
+			     SUN55I_A523_CSI_TOP_ISP0_IN0 + isp * 0x10,
+			     a523->parser_id * 4);
+		regmap_write(a523->common, SUN60I_A733_CSI_TOP_OFFSET +
+			     SUN60I_A733_CSI_TOP_DMA0_IN + a523->dma_id * 4,
+			     isp * 4);
+	} else if (a523->is_a733) {
 		/* A733 ISP1 is a pass-through channel for raw capture. */
 		writel(a523->parser_id * 4,
 		       a523->top_base + SUN60I_A733_CSI_TOP_ISP1_IN0);
@@ -568,13 +638,21 @@ static int sun55i_a523_csi_stream_prepare(struct sun6i_csi_device *csi_dev,
 static void sun55i_a523_csi_bridge_enable(struct sun6i_csi_device *csi_dev)
 {
 	struct sun55i_a523_csi *a523 = csi_dev->priv;
+	u32 top = SUN55I_A523_CSI_TOP_EN | SUN55I_A523_CSI_TOP_ISP_BRIDGE_EN |
+		  SUN55I_A523_CSI_TOP_ISP_F2S0_BRIDGE_EN |
+		  SUN55I_A523_CSI_TOP_ISP_S0F2_BRIDGE_EN;
 	u32 value;
 
 	/* Enable CSI TOP module, ISP bridge, bridge channels 0, and max MBUS requests */
-	writel(SUN55I_A523_CSI_TOP_EN | SUN55I_A523_CSI_TOP_ISP_BRIDGE_EN |
-	       SUN55I_A523_CSI_TOP_ISP_F2S0_BRIDGE_EN | SUN55I_A523_CSI_TOP_ISP_S0F2_BRIDGE_EN,
-	       a523->top_base + SUN55I_A523_CSI_TOP_EN_REG);
-	writel(0x000f0f0f, a523->top_base + SUN55I_A523_CSI_TOP_MBUS_REQ_MAX);
+	if (a523->common) {
+		regmap_set_bits(a523->common, SUN60I_A733_CSI_TOP_OFFSET +
+				SUN55I_A523_CSI_TOP_EN_REG, top);
+		regmap_write(a523->common, SUN60I_A733_CSI_TOP_OFFSET +
+			     SUN55I_A523_CSI_TOP_MBUS_REQ_MAX, 0x000f0f0f);
+	} else {
+		writel(top, a523->top_base + SUN55I_A523_CSI_TOP_EN_REG);
+		writel(0x000f0f0f, a523->top_base + SUN55I_A523_CSI_TOP_MBUS_REQ_MAX);
+	}
 
 	value = readl(a523->dma_base + SUN55I_A523_CSI_DMA_TOP_EN);
 	value |= SUN55I_A523_CSI_DMA_EN;
@@ -610,7 +688,8 @@ static void sun55i_a523_csi_bridge_disable(struct sun6i_csi_device *csi_dev)
 	writel(0, a523->parser_base + SUN55I_A523_CSI_PRS_CAP);
 	writel(0, a523->parser_base + SUN55I_A523_CSI_PRS_EN);
 
-	writel(0, a523->top_base + SUN55I_A523_CSI_TOP_EN_REG);
+	if (!a523->common)
+		writel(0, a523->top_base + SUN55I_A523_CSI_TOP_EN_REG);
 }
 
 static const struct sun6i_csi_hw_ops sun55i_a523_csi_hw_ops = {

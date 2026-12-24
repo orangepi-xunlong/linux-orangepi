@@ -9,6 +9,7 @@ config VIDEO_SUN6I_CSI
 	select VIDEOBUF2_DMA_CONTIG
 	select V4L2_FWNODE
 	select REGMAP_MMIO
+	select MFD_SYSCON
 	help
 	   Support for the Allwinner A31 Camera Sensor Interface (CSI)
 	   controller, also found on other platforms such as the A83T, H3,
