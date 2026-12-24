@@ -202,7 +202,8 @@
 };
 
 &hosc {
-	clock-frequency = <24000000>;
+	/* Y1 is 26 MHz on both Zero boards. PLL_REF generates SYS_CLK24M. */
+	clock-frequency = <26000000>;
 };
 
 &mmc0 {
