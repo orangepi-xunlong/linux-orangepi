@@ -79,6 +79,16 @@ properties:
   usb1_vbus-supply:
     description: Regulator controlling USB1 Host controller
 
+  usb-role-switch:
+    description: Route USB0 between the EHCI/OHCI host and the MUSB peripheral.
+    type: boolean
+
+  role-switch-default-mode:
+    enum: [host, peripheral]
+
+dependencies:
+  role-switch-default-mode: [usb-role-switch]
+
 required:
   - "#phy-cells"
   - compatible
@@ -103,6 +113,8 @@ allOf:
           minItems: 3
     else:
       properties:
+        usb-role-switch: false
+        role-switch-default-mode: false
         clocks:
           maxItems: 2
         clock-names:
