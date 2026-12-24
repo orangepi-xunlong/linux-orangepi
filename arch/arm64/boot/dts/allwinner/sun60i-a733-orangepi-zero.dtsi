@@ -2,6 +2,7 @@
 /* Shared wiring of the Orange Pi Zero 3W and Zero 4. */
 
 #include "sun60i-a733.dtsi"
+#include "sun60i-a733-orangepi-opp.dtsi"
 #include <dt-bindings/usb/pd.h>
 
 / {
@@ -310,8 +311,24 @@
 				regulator-always-on;
 			};
 
+			reg_cpub: dcdc3 {
+				regulator-name = "vdd-cpu-b";
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1050000>;
+				regulator-ramp-delay = <250>;
+				regulator-always-on;
+			};
+
 			reg_gpu: dcdc4 {
 				regulator-name = "vdd-gpu";
+				regulator-always-on;
+			};
+
+			reg_cpul: dcdc5 {
+				regulator-name = "vdd-cpu-l";
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1000000>;
+				regulator-ramp-delay = <250>;
 				regulator-always-on;
 			};
 

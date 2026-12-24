@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
 /*
- * Orange Pi 4 Pro, 26 MHz HOSC. Frequencies and voltages from the
+ * Orange Pi A733 boards, 26 MHz HOSC. Frequencies and voltages from the
  * Allwinner 6.6 sun60iw2p1-cpu-vf.dtsi tables. Speed 0 is the safe
  * fallback, 1..6 are vf0100..vf0600, 7 and 8 are vf0401 and vf0501.
  * Keep the shared DSU supply at or above the firmware voltage.

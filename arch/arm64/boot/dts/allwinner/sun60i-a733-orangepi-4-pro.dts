@@ -9,7 +9,7 @@
 #include "sun60i-a733.dtsi"
 #include "sun60i-a733-orangepi-4-pro-header.dtsi"
 #include "sun60i-a733-orangepi-4-pro-camera.dtsi"
-#include "sun60i-a733-orangepi-4-pro-opp.dtsi"
+#include "sun60i-a733-orangepi-opp.dtsi"
 
 / {
 	model = "Orange Pi 4 Pro";
