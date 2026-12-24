@@ -22,10 +22,6 @@
 	};
 };
 
-&i2c1 {
-	pinctrl-0 = <&i2c1_pb7_pins>;
-};
-
 &pcie {
 	reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
 	vpcie3v3-supply = <&reg_pcie3v3>;
@@ -38,7 +34,7 @@
 };
 
 &pio {
-	i2c1_pb7_pins: i2c1-pb7-pins {
+	i2c1_board_pins: i2c1-pb7-pins {
 		pins = "PB7", "PB8";
 		function = "i2c1";
 		allwinner,pinmux = <8>;

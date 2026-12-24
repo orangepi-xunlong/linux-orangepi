@@ -4,9 +4,11 @@
 /plugin/;
 
 / {
-	compatible = "xunlong,orangepi-4-pro", "allwinner,sun60i-a733";
+	compatible = "xunlong,orangepi-4-pro", "xunlong,orangepi-zero3w";
 };
 
 &i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_board_pins>;
 	status = "okay";
 };

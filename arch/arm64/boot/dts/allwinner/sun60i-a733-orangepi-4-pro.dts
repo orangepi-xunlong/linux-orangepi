@@ -158,6 +158,8 @@
 
 &i2c1 {
 	/* 40-pin header pins 27/28: PB5 SDA / PB4 SCL. */
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c1_board_pins>;
 	clock-frequency = <100000>;
 	status = "okay";
 };

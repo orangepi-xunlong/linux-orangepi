@@ -3,6 +3,15 @@
 /* Controllers used by the Orange Pi 4 Pro expansion header. */
 
 #include "sun60i-a733-orangepi-bluetooth.dtsi"
+#include "sun60i-a733-orangepi-header.dtsi"
+
+&pio {
+	i2c1_board_pins: i2c1-pb4-pins {
+		pins = "PB4", "PB5";
+		function = "i2c1";
+		allwinner,pinmux = <8>;
+	};
+};
 
 &r_pio {
 	r_uart1_board_pins: r-uart1-board-pins {
@@ -11,8 +20,6 @@
 		allwinner,pinmux = <3>;
 	};
 };
-
-#include "sun60i-a733-orangepi-header-i2c.dtsi"
 
 &{/soc@0} {
 	r_pwm: pwm@7023000 {
@@ -32,22 +39,6 @@
 	pwm0_0_board_pins: pwm0-0-board-pins {
 		pins = "PD0";
 		function = "pwm0_0";
-		allwinner,pinmux = <7>;
-	};
-};
-
-&pio {
-	pwm0_1_board_pins: pwm0-1-board-pins {
-		pins = "PK20";
-		function = "pwm0_1";
-		allwinner,pinmux = <5>;
-	};
-};
-
-&pio {
-	pwm0_2_board_pins: pwm0-2-board-pins {
-		pins = "PD2";
-		function = "pwm0_2";
 		allwinner,pinmux = <7>;
 	};
 };
@@ -88,22 +79,6 @@
 	pwm0_7_board_pins: pwm0-7-board-pins {
 		pins = "PD7";
 		function = "pwm0_7";
-		allwinner,pinmux = <7>;
-	};
-};
-
-&pio {
-	pwm0_8_board_pins: pwm0-8-board-pins {
-		pins = "PD8";
-		function = "pwm0_8";
-		allwinner,pinmux = <7>;
-	};
-};
-
-&pio {
-	pwm0_9_board_pins: pwm0-9-board-pins {
-		pins = "PD9";
-		function = "pwm0_9";
 		allwinner,pinmux = <7>;
 	};
 };

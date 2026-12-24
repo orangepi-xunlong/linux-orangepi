@@ -347,12 +347,6 @@
 				allwinner,pinmux = <8>;
 			};
 
-			i2c1_pb4_pins: i2c1-pb4-pins {
-				pins = "PB4", "PB5";
-				function = "i2c1";
-				allwinner,pinmux = <8>;
-			};
-
 			i2c7_pj22_pins: i2c7-pj22-pins {
 				pins = "PJ22", "PJ23";
 				function = "i2c7";
@@ -574,8 +568,6 @@
 			interrupts = <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&ccu CLK_BUS_I2C1>;
 			resets = <&ccu RST_BUS_I2C1>;
-			pinctrl-names = "default";
-			pinctrl-0 = <&i2c1_pb4_pins>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";

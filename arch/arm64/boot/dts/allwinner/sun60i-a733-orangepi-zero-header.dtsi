@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0-only OR MIT)
 
 /* Pins common to the Zero 3W 40-pin and Zero 4 26-pin headers. */
-#include "sun60i-a733-orangepi-header-i2c.dtsi"
+#include "sun60i-a733-orangepi-header.dtsi"
 
 / {
 	aliases {
@@ -36,18 +36,6 @@
 		pins = "PE0";
 		function = "spi3";
 		allwinner,pinmux = <5>;
-	};
-
-	pwm0_1_board_pins: pwm0-1-pd1-pins {
-		pins = "PD1";
-		function = "pwm0_1";
-		allwinner,pinmux = <7>;
-	};
-
-	pwm0_2_board_pins: pwm0-2-pd2-pins {
-		pins = "PD2";
-		function = "pwm0_2";
-		allwinner,pinmux = <7>;
 	};
 };
 
