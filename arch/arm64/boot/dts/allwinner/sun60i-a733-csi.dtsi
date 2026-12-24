@@ -6,6 +6,11 @@
  */
 &{/soc@0} {
 
+	csi_common: syscon@5800000 {
+		compatible = "allwinner,sun60i-a733-csi-common", "syscon";
+		reg = <0x05800000 0xa00>;
+	};
+
 	csi_dphy_common: syscon@5810000 {
 		compatible = "allwinner,sun60i-a733-csi-dphy-common", "syscon";
 		reg = <0x05810000 0x100>;
@@ -79,12 +84,11 @@
 		};
 	};
 
-	csi: camera@5800800 {
+	csi: camera@5830000 {
 		compatible = "allwinner,sun60i-a733-csi";
-		reg = <0x05800800 0x200>, <0x05821000 0x1000>,
-		      <0x05822000 0x1000>, <0x05830000 0x1000>,
-		      <0x05800000 0x800>;
-		reg-names = "top", "parser1", "parser2", "dma", "ccu";
+		reg = <0x05830000 0x1000>, <0x05821000 0x1000>;
+		reg-names = "dma", "parser1";
+		allwinner,csi-common = <&csi_common>;
 		interrupts = <GIC_SPI 117 IRQ_TYPE_LEVEL_HIGH 0>;
 		clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI>, <&ccu CLK_MBUS_CSI>,
 			 <&ccu CLK_ISP>, <&ccu CLK_MBUS_ISP>;
@@ -109,6 +113,34 @@
 					reg = <1>;
 					remote-endpoint = <&mipi_csi2_1_out>;
 				};
+			};
+		};
+	};
+
+	csi1: camera@5831000 {
+		compatible = "allwinner,sun60i-a733-csi";
+		reg = <0x05831000 0x1000>, <0x05822000 0x1000>;
+		reg-names = "dma", "parser2";
+		allwinner,csi-common = <&csi_common>;
+		interrupts = <GIC_SPI 118 IRQ_TYPE_LEVEL_HIGH 0>;
+		clocks = <&ccu CLK_BUS_CSI>, <&ccu CLK_CSI>, <&ccu CLK_MBUS_CSI>,
+			 <&ccu CLK_ISP>, <&ccu CLK_MBUS_ISP>;
+		clock-names = "bus", "top", "mbus", "isp", "mbus-isp";
+		assigned-clocks = <&ccu CLK_CSI>, <&ccu CLK_ISP>;
+		assigned-clock-parents = <&ccu CLK_PLL_PERIPH0_480M>,
+					 <&ccu CLK_PLL_VIDEO0_4X>;
+		assigned-clock-rates = <324000000>, <594000000>;
+		resets = <&ccu RST_BUS_CSI>;
+		status = "disabled";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@1 {
+				reg = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
 
 				csi_in2: endpoint@2 {
 					reg = <2>;

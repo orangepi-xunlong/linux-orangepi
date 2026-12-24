@@ -21,7 +21,7 @@
 	};
 
 	fragment@2 {
-		target-path = "/soc/camera@5800800";
+		target = <&csi1>;
 		__overlay__ {
 			status = "okay";
 		};
