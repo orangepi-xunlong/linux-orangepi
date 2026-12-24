@@ -25,7 +25,6 @@
 		i2c12 = &r_i2c2;
 		serial0 = &uart0;
 		serial1 = &uart1;
-		serial6 = &uart6;
 		serial7 = &r_uart0;
 		serial8 = &r_uart1;
 		spi0 = &spi0;

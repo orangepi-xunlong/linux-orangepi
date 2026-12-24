@@ -4,14 +4,6 @@
 
 #include "sun60i-a733-orangepi-bluetooth.dtsi"
 
-&pio {
-	uart6_board_pins: uart6-board-pins {
-		pins = "PI6", "PI7";
-		function = "uart6";
-		allwinner,pinmux = <2>;
-	};
-};
-
 &r_pio {
 	r_uart1_board_pins: r-uart1-board-pins {
 		pins = "PL8", "PL9";

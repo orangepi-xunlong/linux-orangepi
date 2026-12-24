@@ -4,7 +4,7 @@
 /plugin/;
 
 / {
-	compatible = "xunlong,orangepi-4-pro", "allwinner,sun60i-a733";
+	compatible = "xunlong,orangepi-zero3w", "xunlong,orangepi-zero4";
 };
 
 &uart6 {
