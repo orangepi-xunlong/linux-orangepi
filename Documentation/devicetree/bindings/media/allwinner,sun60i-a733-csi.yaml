@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/allwinner,sun60i-a733-csi.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner A733 CSI RAW capture channel
+
+maintainers:
+  - Chen-Yu Tsai <wens@kernel.org>
+  - Jernej Skrabec <jernej.skrabec@gmail.com>
+
+description: |
+  Each channel comprises a CSI parser and a capture DMA engine with its own
+  interrupt. The channels share the CSI clock controller and routing muxes.
+
+properties:
+  compatible:
+    const: allwinner,sun60i-a733-csi
+
+  reg:
+    items:
+      - description: Capture DMA registers
+      - description: CSI parser registers
+
+  reg-names:
+    items:
+      - const: dma
+      - enum: [parser1, parser2]
+
+  allwinner,csi-common:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Phandle to the shared CSI clock and routing registers.
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: Bus clock
+      - description: CSI clock
+      - description: CSI memory bus clock
+      - description: ISP clock
+      - description: ISP memory bus clock
+
+  clock-names:
+    items:
+      - const: bus
+      - const: top
+      - const: mbus
+      - const: isp
+      - const: mbus-isp
+
+  resets:
+    maxItems: 1
+
+  ports:
+    $ref: /schemas/graph.yaml#/properties/ports
+    properties:
+      port@1:
+        $ref: /schemas/graph.yaml#/properties/port
+        description: MIPI CSI-2 receiver input. The endpoint ID is the parser index.
+
+    required:
+      - port@1
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - allwinner,csi-common
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - ports
+
+additionalProperties: false
