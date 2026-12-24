@@ -20,6 +20,7 @@
 #define SUN60I_TOP_CLK_LCD1_DISPLL	BIT(1)
 #define SUN60I_TOP_CLK_PHY1_DISPLL	BIT(5)
 #define SUN60I_TOP_DSI1_GATE		BIT(17)
+#define SUN60I_TOP_TV1_GATE		21
 #define SUN60I_TOP_TV1_DP_CLK		BIT(5)
 #define SUN60I_TOP_DP_I2S4		BIT(15)
 
@@ -303,11 +304,13 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
 					     &tcon_top->reg_lock,
 					     TCON_TOP_TCON_TV0_GATE, i++);
 
-	if (quirks->has_tcon_tv1 || a733_dp)
+	if (quirks->has_tcon_tv1 || a733_dp) {
+		u8 gate = a733_dp ? SUN60I_TOP_TV1_GATE : TCON_TOP_TCON_TV1_GATE;
+
 		clk_data->hws[CLK_TCON_TOP_TV1] =
 			sun8i_tcon_top_register_gate(dev, "tcon-tv1", regs,
-						     &tcon_top->reg_lock,
-						     TCON_TOP_TCON_TV1_GATE, i++);
+						     &tcon_top->reg_lock, gate, i++);
+	}
 
 	if (quirks->has_dsi)
 		clk_data->hws[CLK_TCON_TOP_DSI] =
