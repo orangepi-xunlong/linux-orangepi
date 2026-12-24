@@ -71,6 +71,7 @@ struct sunxi_musb_cfg {
 	const struct musb_hdrc_config *hdrc_config;
 	bool has_sram;
 	bool has_reset;
+	bool shared_reset;
 	bool no_configdata;
 };
 
@@ -745,7 +746,10 @@ static int sunxi_musb_probe(struct platform_device *pdev)
 	}
 
 	if (test_bit(SUNXI_MUSB_FL_HAS_RESET, &glue->flags)) {
-		glue->rst = devm_reset_control_get(&pdev->dev, NULL);
+		if (cfg->shared_reset)
+			glue->rst = devm_reset_control_get_shared(&pdev->dev, NULL);
+		else
+			glue->rst = devm_reset_control_get_exclusive(&pdev->dev, NULL);
 		if (IS_ERR(glue->rst))
 			return dev_err_probe(&pdev->dev, PTR_ERR(glue->rst),
 					     "Error getting reset\n");
@@ -837,6 +841,14 @@ static const struct sunxi_musb_cfg sun8i_h3_musb_cfg = {
 	.no_configdata = true,
 };
 
+static const struct sunxi_musb_cfg sun60i_a733_musb_cfg = {
+	.hdrc_config = &sunxi_musb_hdrc_config_5eps,
+	.has_reset = true,
+	/* RST_BUS_OTG also resets the DWC3 USB2 PHY. */
+	.shared_reset = true,
+	.no_configdata = true,
+};
+
 static const struct sunxi_musb_cfg suniv_f1c100s_musb_cfg = {
 	.hdrc_config = &sunxi_musb_hdrc_config_5eps,
 	.has_sram = true,
@@ -853,6 +865,8 @@ static const struct of_device_id sunxi_musb_match[] = {
 	  .data = &sun8i_a33_musb_cfg, },
 	{ .compatible = "allwinner,sun8i-h3-musb",
 	  .data = &sun8i_h3_musb_cfg, },
+	{ .compatible = "allwinner,sun60i-a733-musb",
+	  .data = &sun60i_a733_musb_cfg, },
 	{ .compatible = "allwinner,suniv-f1c100s-musb",
 	  .data = &suniv_f1c100s_musb_cfg, },
 	{}
