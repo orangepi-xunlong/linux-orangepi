@@ -36,6 +36,7 @@ properties:
       - const: allwinner,sun20i-d1-tcon-lcd
       - const: allwinner,sun20i-d1-tcon-tv
       - const: allwinner,sun60i-a733-tcon-lcd
+      - const: allwinner,sun60i-a733-tcon-dp
       - const: allwinner,sun60i-a733-tcon-tv
 
       - items:
@@ -260,6 +261,7 @@ allOf:
               - allwinner,sun8i-r40-tcon-tv
               - allwinner,sun9i-a80-tcon-tv
               - allwinner,sun20i-d1-tcon-tv
+              - allwinner,sun60i-a733-tcon-dp
               - allwinner,sun60i-a733-tcon-tv
 
     then:
@@ -375,6 +377,7 @@ allOf:
           contains:
             enum:
               - allwinner,sun60i-a733-tcon-lcd
+              - allwinner,sun60i-a733-tcon-dp
               - allwinner,sun60i-a733-tcon-tv
 
     then:

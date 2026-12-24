@@ -13,7 +13,8 @@ maintainers:
 
 description: |
   The Allwinner A733 (sun60i) SoC integrates a Cadence Combo PHY within its
-  SerDes subsystem, supporting PCIe Gen3 or USB 3.0.
+  SerDes subsystem. COMBOPHY0 supports USB 3.0 and DisplayPort and
+  COMBOPHY1 supports PCIe Gen3.
 
 properties:
   compatible:
@@ -54,12 +55,31 @@ properties:
 
   "#phy-cells":
     const: 1
-    description: PHY_TYPE_PCIE for combophy1 or PHY_TYPE_USB3 for combophy0
+    description: |
+      PHY_TYPE_PCIE for combophy1 and PHY_TYPE_USB3 or PHY_TYPE_DP for combophy0.
 
   orientation-switch:
     description:
       Indicates the PHY handles USB Type-C lane orientation switching.
     type: boolean
+
+  mode-switch:
+    description: The PHY switches the Type-C lanes between USB and DisplayPort.
+    type: boolean
+
+  sbu1-bias-gpios:
+    description: GPIO for the external bias network on the first SBU line.
+    maxItems: 1
+
+  sbu2-bias-gpios:
+    description: GPIO for the external bias network on the second SBU line.
+    maxItems: 1
+
+  allwinner,dp-lane-polarities:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description: Bitmask of physical DP lanes wired with inverted P and N signals.
+    minimum: 0
+    maximum: 15
 
   port:
     $ref: /schemas/graph.yaml#/properties/port
@@ -75,6 +95,10 @@ allOf:
     then:
       properties:
         orientation-switch: false
+        mode-switch: false
+        sbu1-bias-gpios: false
+        sbu2-bias-gpios: false
+        allwinner,dp-lane-polarities: false
         port: false
 
 required:

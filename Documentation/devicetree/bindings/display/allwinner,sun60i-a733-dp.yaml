@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/allwinner,sun60i-a733-dp.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Allwinner A733 DisplayPort transmitter
+
+maintainers:
+  - Chen-Yu Tsai <wens@kernel.org>
+  - Jernej Skrabec <jernej.skrabec@gmail.com>
+
+description:
+  The A733 integrates a Trilinear DisplayPort transmitter with a separate
+  pad and clock controller. The main link and AUX use the A733 SerDes.
+
+properties:
+  compatible:
+    const: allwinner,sun60i-a733-dp
+
+  reg:
+    items:
+      - description: DisplayPort transmitter registers
+      - description: DisplayPort pad and clock control registers
+
+  reg-names:
+    items:
+      - const: dp
+      - const: pad
+
+  interrupts:
+    maxItems: 1
+
+  clocks:
+    items:
+      - description: APB bus clock
+      - description: Video stream clock
+
+  clock-names:
+    items:
+      - const: apb
+      - const: vid0
+
+  resets:
+    maxItems: 1
+
+  power-domains:
+    maxItems: 1
+
+  phys:
+    maxItems: 1
+
+  allwinner,serdes-syscon:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: SerDes syscon controlling the AUX transceiver.
+
+  "#sound-dai-cells":
+    const: 0
+
+  ports:
+    $ref: /schemas/graph.yaml#/properties/ports
+    properties:
+      port@0:
+        $ref: /schemas/graph.yaml#/properties/port
+        description: Pixel stream input from the timing controller.
+
+      port@1:
+        $ref: /schemas/graph.yaml#/properties/port
+        description: DisplayPort link to the USB Type-C connector.
+
+    required:
+      - port@0
+      - port@1
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - clocks
+  - clock-names
+  - resets
+  - power-domains
+  - phys
+  - allwinner,serdes-syscon
+  - ports
+
+additionalProperties: false

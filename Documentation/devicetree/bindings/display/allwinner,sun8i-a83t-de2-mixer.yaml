@@ -26,6 +26,7 @@ properties:
       - allwinner,sun50i-h6-de3-mixer-0
       - allwinner,sun50i-h616-de33-mixer-0
       - allwinner,sun60i-a733-de35-mixer-0
+      - allwinner,sun60i-a733-de35-mixer-1
 
   reg: true
 
@@ -105,17 +106,32 @@ allOf:
         - allwinner,planes
 
     else:
-      properties:
-        reg:
-          maxItems: 1
-        reg-names: false
-        allwinner,planes: false
+      if:
+        properties:
+          compatible:
+            const: allwinner,sun60i-a733-de35-mixer-1
+      then:
+        properties:
+          reg:
+            maxItems: 1
+          reg-names:
+            const: display
+        required:
+          - reg-names
+          - allwinner,planes
+      else:
+        properties:
+          reg:
+            maxItems: 1
+          reg-names: false
+          allwinner,planes: false
 
   - if:
       properties:
         compatible:
-          contains:
-            const: allwinner,sun60i-a733-de35-mixer-0
+          enum:
+            - allwinner,sun60i-a733-de35-mixer-0
+            - allwinner,sun60i-a733-de35-mixer-1
     then:
       properties:
         clocks:
