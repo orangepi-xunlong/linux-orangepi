@@ -172,14 +172,6 @@
 	status = "okay";
 };
 
-&i2s4 {
-	status = "okay";
-};
-
-&sound_dp {
-	status = "okay";
-};
-
 &sound_hdmi {
 	status = "okay";
 };

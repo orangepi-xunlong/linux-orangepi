@@ -107,10 +107,6 @@
 };
 
 /* The LCD and Type-C DP share the second DE pipeline. Keep HDMI on mixer0. */
-&sound_dp {
-	status = "disabled";
-};
-
 &dptx {
 	status = "disabled";
 };
