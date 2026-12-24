@@ -28,7 +28,6 @@
 };
 
 &pio {
-	vcc-pd-supply = <&reg_vcc1v8>;
 	vcc-pj-supply = <&reg_vcc1v8>;
 
 	touch_i2c_pins: i2c12-pk24-pins {

@@ -37,6 +37,12 @@
 		};
 	};
 
+	fan: pwm-fan {
+		compatible = "pwm-fan";
+		#cooling-cells = <2>;
+		cooling-levels = <0 255>;
+	};
+
 	hdmi-connector {
 		compatible = "hdmi-connector";
 		type = "a";
@@ -120,6 +126,40 @@
 &combophy1 {
 	phy-supply = <&reg_vcc1v8>;
 	status = "okay";
+};
+
+&cpu_l_thermal {
+	trips {
+		cpu_l_fan: cpu-l-fan {
+			temperature = <55000>;
+			hysteresis = <5000>;
+			type = "active";
+		};
+	};
+
+	cooling-maps {
+		map1 {
+			trip = <&cpu_l_fan>;
+			cooling-device = <&fan 0 1>;
+		};
+	};
+};
+
+&cpu_b_thermal {
+	trips {
+		cpu_b_fan: cpu-b-fan {
+			temperature = <55000>;
+			hysteresis = <5000>;
+			type = "active";
+		};
+	};
+
+	cooling-maps {
+		map1 {
+			trip = <&cpu_b_fan>;
+			cooling-device = <&fan 0 1>;
+		};
+	};
 };
 
 &de {
@@ -273,6 +313,7 @@
 &pio {
 	vcc-pb-supply = <&reg_vcc3v3>;
 	vcc-pc-supply = <&reg_vcc1v8>;
+	vcc-pd-supply = <&reg_vcc1v8>;
 	vcc-pe-supply = <&reg_vcc1v8>;
 	vcc-pf-supply = <&reg_vcc3v3>;
 	vcc-pg-supply = <&reg_bldo5>;
@@ -291,6 +332,12 @@
 		regulator-max-microvolt = <3300000>;
 		regulator-always-on;
 	};
+};
+
+&pwm0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&fan_pwm_pin>;
+	status = "okay";
 };
 
 &r_i2c0 {

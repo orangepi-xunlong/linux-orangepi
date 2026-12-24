@@ -738,6 +738,16 @@
 			status = "disabled";
 		};
 
+		pwm0: pwm@2527000 {
+			compatible = "allwinner,sun60i-a733-pwm";
+			reg = <0x02527000 0x400>;
+			clocks = <&ccu CLK_SYS_24M>, <&ccu CLK_BUS_PWM0>;
+			clock-names = "mod", "bus";
+			resets = <&ccu RST_BUS_PWM0>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
 		i2s3: i2s@2535000 {
 			compatible = "allwinner,sun60i-a733-i2s",
 				     "allwinner,sun50i-r329-i2s";

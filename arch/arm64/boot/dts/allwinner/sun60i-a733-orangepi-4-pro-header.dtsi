@@ -45,16 +45,6 @@
 };
 
 &{/soc@0} {
-	pwm0: pwm@2527000 {
-		compatible = "allwinner,sun60i-a733-pwm";
-		reg = <0x02527000 0x400>;
-		clocks = <&ccu CLK_SYS_24M>, <&ccu CLK_BUS_PWM0>;
-		clock-names = "mod", "bus";
-		resets = <&ccu RST_BUS_PWM0>;
-		#pwm-cells = <3>;
-		status = "disabled";
-	};
-
 	r_pwm: pwm@7023000 {
 		compatible = "allwinner,sun60i-a733-pwm";
 		reg = <0x07023000 0x400>;

@@ -32,3 +32,15 @@
 	max-link-speed = <2>;
 	status = "okay";
 };
+
+&fan {
+	pwms = <&pwm0 6 25000 0>;
+};
+
+&pio {
+	fan_pwm_pin: pwm0-6-pd6-pin {
+		pins = "PD6";
+		function = "pwm0_6";
+		allwinner,pinmux = <7>;
+	};
+};
