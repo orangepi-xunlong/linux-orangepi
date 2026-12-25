@@ -153,7 +153,6 @@
 &i2c0 {
 	/* 40-pin header pins 3/5: PB3 SDA / PB2 SCL. */
 	clock-frequency = <100000>;
-	status = "okay";
 };
 
 &i2c1 {
@@ -161,12 +160,6 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c1_board_pins>;
 	clock-frequency = <100000>;
-	status = "okay";
-};
-
-&r_uart0 {
-	/* 40-pin header pins 8/10: PL6 TX / PL7 RX (UART7). */
-	status = "okay";
 };
 
 &spi0 {
@@ -185,7 +178,6 @@
 	/* 40-pin header: MOSI 19, MISO 21, CLK 23, CS0 24, CS1 26. */
 	/* Child devices must describe the peripheral actually connected. */
 	num-cs = <2>;
-	status = "okay";
 };
 
 &pio {
