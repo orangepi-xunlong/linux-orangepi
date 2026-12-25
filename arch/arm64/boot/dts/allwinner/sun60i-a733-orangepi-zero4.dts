@@ -50,3 +50,17 @@
 		allwinner,pinmux = <7>;
 	};
 };
+
+&r_ir {
+	pinctrl-names = "default";
+	pinctrl-0 = <&r_ir_rx_pl6_pin>;
+	status = "okay";
+};
+
+&r_pio {
+	r_ir_rx_pl6_pin: r-ir-rx-pl6-pin {
+		pins = "PL6";
+		function = "s_ir_rx";
+		allwinner,pinmux = <5>;
+	};
+};

@@ -1668,6 +1668,17 @@
 			};
 		};
 
+		r_ir: ir@7040000 {
+			compatible = "allwinner,sun60i-a733-ir",
+				     "allwinner,sun6i-a31-ir";
+			reg = <0x07040000 0x400>;
+			interrupts = <GIC_SPI 206 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&r_ccu CLK_BUS_R_IR_RX>, <&r_ccu CLK_R_IR_RX>;
+			clock-names = "apb", "ir";
+			resets = <&r_ccu RST_BUS_R_IR_RX>;
+			status = "disabled";
+		};
+
 		pck600: power-controller@7060000 {
 			compatible = "allwinner,sun60i-a733-pck-600";
 			reg = <0x07060000 0xb000>;

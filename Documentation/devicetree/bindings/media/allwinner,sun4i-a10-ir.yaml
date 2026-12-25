@@ -29,6 +29,7 @@ properties:
               - allwinner,sun50i-h6-ir
               - allwinner,sun50i-h616-ir
               - allwinner,sun55i-a523-ir
+              - allwinner,sun60i-a733-ir
           - const: allwinner,sun6i-a31-ir
 
   reg:
