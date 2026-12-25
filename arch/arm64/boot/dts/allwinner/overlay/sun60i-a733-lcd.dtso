@@ -3,7 +3,6 @@
 /plugin/;
 
 #include <dt-bindings/clock/allwinner,sun60i-a733-ccu.h>
-#include <dt-bindings/power/allwinner,sun60i-a733-pck-600.h>
 #include <dt-bindings/reset/allwinner,sun60i-a733-ccu.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/irq.h>
@@ -110,35 +109,16 @@
 	allwinner,pipelines = <&mixer0>, <&mixer1>;
 };
 
-&{/soc@0} {
-	#address-cells = <1>;
-	#size-cells = <1>;
+&mixer1 {
+	status = "okay";
+};
 
-	mixer1: mixer@52a0000 {
-		compatible = "allwinner,sun60i-a733-de35-mixer-0";
-		reg = <0x052a0000 0x20000>;
-		reg-names = "display";
-		clocks = <&ccu CLK_BUS_DE0>, <&ccu CLK_DE0>,
-			 <&ccu CLK_AHB_DE>, <&ccu CLK_MBUS_DESYS>;
-		clock-names = "bus", "mod", "ahb", "mbus";
-		resets = <&ccu RST_BUS_DE0>, <&ccu RST_BUS_DE_SYS>;
-		power-domains = <&pck600 PD_DE_SYS>;
-		iommus = <&iommu1 2>;
-		allwinner,planes = <&de35_planes>;
+&tcon_top_mixer1_in_mixer1 {
+	status = "disabled";
+};
 
-		ports {
-			#address-cells = <1>;
-			#size-cells = <0>;
-
-			port@1 {
-				reg = <1>;
-
-				mixer1_out: endpoint {
-					remote-endpoint = <&tcon_top0_mixer1_in>;
-				};
-			};
-		};
-	};
+&mixer1_out_tcon_top {
+	remote-endpoint = <&tcon_top0_mixer1_in>;
 };
 
 &tcon_top0 {
@@ -151,7 +131,7 @@
 
 	tcon_top0_mixer1_in: endpoint@1 {
 		reg = <1>;
-		remote-endpoint = <&mixer1_out>;
+		remote-endpoint = <&mixer1_out_tcon_top>;
 	};
 };
 
