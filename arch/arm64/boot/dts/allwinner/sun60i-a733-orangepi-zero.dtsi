@@ -203,6 +203,9 @@
 
 &gpu {
 	gpu-supply = <&reg_gpu>;
+	assigned-clocks = <&ccu CLK_PLL_GPU0>, <&ccu CLK_GPU0>;
+	assigned-clock-parents = <0>, <&ccu CLK_PLL_GPU0>;
+	assigned-clock-rates = <1008000000>, <1008000000>;
 	status = "okay";
 };
 
@@ -366,6 +369,9 @@
 
 			reg_gpu: dcdc4 {
 				regulator-name = "vdd-gpu";
+				regulator-min-microvolt = <960000>;
+				regulator-max-microvolt = <960000>;
+				regulator-enable-ramp-delay = <1000>;
 				regulator-always-on;
 			};
 
