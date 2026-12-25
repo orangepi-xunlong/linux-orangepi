@@ -20,7 +20,8 @@
 	phy-handle = <&ethernet_phy>;
 	phy-supply = <&reg_vcc3v3>;
 	tx-internal-delay-ps = <2160>;
-	rx-internal-delay-ps = <1800>;
+	/* Centre RX sampling on the 19th 180 ps tap with the internal clock. */
+	rx-internal-delay-ps = <3420>;
 	status = "okay";
 };
 
