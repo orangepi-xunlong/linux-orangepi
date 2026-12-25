@@ -2486,9 +2486,25 @@ static const struct net_device_ops rwnx_netdev_ops = {
 //    .ndo_set_rx_mode        = rwnx_set_multicast_list,
 };
 
+/*
+ * This driver's monitor virtual interface has no TX path: the firmware is
+ * only configured for monitor RX, via ME_CONFIG_MONITOR_REQ. Leaving
+ * ndo_start_xmit unset means any AF_PACKET transmit on the monitor netdev
+ * (e.g. an injection tool writing a raw frame) turns into a NULL indirect
+ * call inside dev_hard_start_xmit() and crashes the kernel. Provide an
+ * explicit drop so the network stack always has a valid callback to call.
+ */
+static netdev_tx_t rwnx_monitor_start_xmit(struct sk_buff *skb,
+					    struct net_device *dev)
+{
+	dev_kfree_skb_any(skb);
+	return NETDEV_TX_OK;
+}
+
 static const struct net_device_ops rwnx_netdev_monitor_ops = {
 	.ndo_open               = rwnx_open,
 	.ndo_stop               = rwnx_close,
+	.ndo_start_xmit         = rwnx_monitor_start_xmit,
 	.ndo_get_stats          = rwnx_get_stats,
 	.ndo_set_mac_address    = rwnx_set_mac_address,
 };
