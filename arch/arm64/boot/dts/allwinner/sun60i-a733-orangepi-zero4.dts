@@ -55,7 +55,6 @@
 
 &pcie {
 	vpcie3v3-supply = <&reg_dcdc1>;
-	max-link-speed = <2>;
 	status = "okay";
 };
 

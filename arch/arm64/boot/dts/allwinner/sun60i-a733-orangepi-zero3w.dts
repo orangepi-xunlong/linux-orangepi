@@ -25,7 +25,6 @@
 &pcie {
 	reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
 	vpcie3v3-supply = <&reg_pcie3v3>;
-	max-link-speed = <2>;
 	status = "okay";
 };
 

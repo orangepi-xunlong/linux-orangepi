@@ -356,6 +356,8 @@
 		regulators {
 			reg_dcdc1: dcdc1 {
 				regulator-name = "vcc-3v3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
 				regulator-always-on;
 			};
 
