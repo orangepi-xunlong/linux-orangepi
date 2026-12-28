@@ -85,6 +85,17 @@ allOf:
   - if:
       properties:
         compatible:
+          const: allwinner,sun50i-h616-de33-mixer-0
+    then:
+      properties:
+        reg:
+          maxItems: 2
+        reg-names:
+          maxItems: 2
+
+  - if:
+      properties:
+        compatible:
           contains:
             enum:
               - allwinner,sun50i-h616-de33-mixer-0
@@ -92,15 +103,17 @@ allOf:
     then:
       properties:
         reg:
-          description: |
-            Registers for display blending control (display) and global
-            control (top). Names are from Allwinner BSP kernel.
           minItems: 2
-          maxItems: 2
+          items:
+            - description: Display blending control
+            - description: Display engine global control
+            - description: Display engine port of the NSI interconnect
         reg-names:
+          minItems: 2
           items:
             - const: display
             - const: top
+            - const: nsi
       required:
         - reg-names
         - allwinner,planes
