@@ -1099,8 +1099,9 @@
 
 		mixer0: mixer@5280000 {
 			compatible = "allwinner,sun60i-a733-de35-mixer-0";
-			reg = <0x05280000 0x20000>, <0x05008000 0x200>;
-			reg-names = "display", "top";
+			reg = <0x05280000 0x20000>, <0x05008000 0x200>,
+			      <0x02020400 0x200>;
+			reg-names = "display", "top", "nsi";
 			clocks = <&ccu CLK_BUS_DE0>,
 				 <&ccu CLK_DE0>,
 				 <&ccu CLK_AHB_DE>,
