@@ -3,6 +3,7 @@
  * Copyright (c) 2018 Jernej Skrabec <jernej.skrabec@siol.net>
  */
 
+#include <linux/bitfield.h>
 #include <linux/delay.h>
 #include <linux/math.h>
 #include <linux/mfd/syscon.h>
@@ -24,6 +25,9 @@
 #define SUN60I_TOP_PHY_CTRL_ENHPDRXSENSE BIT(4)
 #define SUN60I_TOP_PHY_PLL_CTRL		0x0020
 #define SUN60I_TOP_PHY_PLL_MASK		0x007fffe2
+#define SUN60I_TOP_PHY_PLL_DIV2		BIT(1)
+#define SUN60I_TOP_PHY_PLL_N		GENMASK(15, 8)
+#define SUN60I_TOP_PHY_PLL_P0		GENMASK(22, 16)
 #define SUN60I_TOP_PHY_PLL_OUTPUT_GATE	BIT(27)
 #define SUN60I_TOP_PHY_PLL_LOCK_EN	BIT(29)
 #define SUN60I_TOP_PHY_PLL_LDO_EN	BIT(30)
@@ -794,36 +798,68 @@ static void sun60i_hdmi_phy_init_a733(struct sun8i_hdmi_phy *phy)
 			  SUN60I_TOP_PHY_PLL_CLK_SEL_CCU);
 }
 
+/* Pixel clock = ref * N / (M * P0), with the VCO at 1260 to 2250 MHz. */
+static u32 sun60i_top_phy_pll_calc(u32 ref_khz, u32 clk_khz)
+{
+	u32 best_diff = U32_MAX, pll = 0;
+	u32 m, p;
+
+	/* Prefer an undivided reference and then a higher VCO on ties. */
+	for (m = 1; m <= 2; m++) {
+		u32 n_min = DIV_ROUND_UP(1260000 * m, ref_khz);
+		u32 n_max = 2250000 * m / ref_khz;
+
+		for (p = 128; p > 0; p--) {
+			u32 n, diff;
+
+			n = DIV_ROUND_CLOSEST(clk_khz * m * p, ref_khz);
+			n = clamp(n, n_min, n_max);
+			diff = abs_diff(ref_khz * n / (m * p), clk_khz);
+			if (diff >= best_diff)
+				continue;
+
+			best_diff = diff;
+			pll = FIELD_PREP(SUN60I_TOP_PHY_PLL_DIV2, m - 1) |
+			      FIELD_PREP(SUN60I_TOP_PHY_PLL_N, n - 1) |
+			      FIELD_PREP(SUN60I_TOP_PHY_PLL_P0, p - 1);
+		}
+	}
+
+	return pll;
+}
+
 static int sun60i_top_phy_pll_set(struct sun8i_hdmi_phy *phy, u32 clk_khz)
 {
 	const struct sun60i_top_phy_pll_cfg *table = sun60i_top_pll_24m;
 	unsigned int table_size = ARRAY_SIZE(sun60i_top_pll_24m);
-	const struct sun60i_top_phy_pll_cfg *cfg;
-	u32 val, best_diff = ~0U;
+	u32 ref_khz = 24000, pll, pat0 = 0, val;
 	int i, ret;
 
 	if (phy->clk_ref && clk_get_rate(phy->clk_ref) == 26000000) {
+		ref_khz = 26000;
 		table = sun60i_top_pll_26m;
 		table_size = ARRAY_SIZE(sun60i_top_pll_26m);
 	}
 
-	cfg = &table[0];
+	/* Keep the characterized settings for modes within 0.1% of a preset. */
 	for (i = 0; i < table_size; i++) {
-		u32 diff = abs_diff(clk_khz, table[i].ref_khz);
-
-		if (diff < best_diff) {
-			best_diff = diff;
-			cfg = &table[i];
-		}
+		if (abs_diff(clk_khz, table[i].ref_khz) <= clk_khz / 1000)
+			break;
+	}
+	if (i < table_size) {
+		pll = table[i].pll_val;
+		pat0 = table[i].pat0;
+	} else {
+		pll = sun60i_top_phy_pll_calc(ref_khz, clk_khz);
 	}
 
 	regmap_clear_bits(phy->regs, SUN60I_TOP_PHY_PLL_CTRL,
 			  SUN60I_TOP_PHY_PLL_OUTPUT_GATE);
 	regmap_update_bits(phy->regs, SUN60I_TOP_PHY_PLL_CTRL,
-			   SUN60I_TOP_PHY_PLL_MASK, cfg->pll_val);
+			   SUN60I_TOP_PHY_PLL_MASK, pll);
 	regmap_write(phy->regs, SUN60I_TOP_PHY_PLL_LDO,
 		     SUN60I_TOP_PHY_PLL_LDO_VAL);
-	regmap_write(phy->regs, SUN60I_TOP_PHY_PLL_PAT0, cfg->pat0);
+	regmap_write(phy->regs, SUN60I_TOP_PHY_PLL_PAT0, pat0);
 	regmap_write(phy->regs, SUN60I_TOP_PHY_PLL_PAT1,
 		     SUN60I_TOP_PHY_PLL_PAT1_VAL);
 	regmap_set_bits(phy->regs, SUN60I_TOP_PHY_PLL_CTRL,
