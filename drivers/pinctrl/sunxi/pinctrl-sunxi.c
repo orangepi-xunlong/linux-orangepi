@@ -852,7 +852,7 @@ static void sunxi_pmx_set(struct pinctrl_dev *pctldev,
 	 * reads back the latch, so refresh the shadow to keep such pins
 	 * driving their pre-existing level.
 	 */
-	if (config == SUN4I_FUNC_OUTPUT) {
+	if (config == SUN4I_FUNC_OUTPUT && pctl->dat_shadow) {
 		u32 *shadow = &pctl->dat_shadow[pin / PINS_PER_BANK];
 
 		sunxi_data_reg(pctl, pin, &reg, &shift, &mask);
@@ -1036,14 +1036,48 @@ static int sunxi_pinctrl_gpio_get(struct gpio_chip *chip, unsigned offset)
 	return val;
 }
 
+/*
+ * A733 R_PIO has no SET/CLR registers. Sample the live mux because a
+ * direct MMIO user can change both the direction and the output latch.
+ * Only GPIO outputs return their latch in DAT.
+ */
+static u32 sunxi_gpio_output_mask(struct sunxi_pinctrl *pctl, unsigned int offset)
+{
+	unsigned int bank = offset / PINS_PER_BANK;
+	unsigned int npins = pctl->desc->output_readback_pins[bank];
+	u32 reg = sunxi_bank_offset(pctl, offset) + MUX_REGS_OFFSET;
+	u32 outputs = 0, mux = 0;
+	unsigned int i;
+
+	for (i = 0; i < npins; i++) {
+		if (!(i % (BITS_PER_TYPE(u32) / MUX_FIELD_WIDTH))) {
+			mux = readl(pctl->membase + reg);
+			reg += sizeof(mux);
+		}
+		if ((mux & GENMASK(MUX_FIELD_WIDTH - 1, 0)) == SUN4I_FUNC_OUTPUT)
+			outputs |= BIT(i);
+		mux >>= MUX_FIELD_WIDTH;
+	}
+
+	return outputs;
+}
+
 static int sunxi_pinctrl_gpio_set(struct gpio_chip *chip, unsigned int offset,
 				  int value)
 {
 	struct sunxi_pinctrl *pctl = gpiochip_get_data(chip);
-	u32 *shadow = &pctl->dat_shadow[offset / PINS_PER_BANK];
-	u32 reg, shift, mask;
+	u32 reg, shift, mask, *shadow;
 	unsigned long flags;
 
+	/* A733 main PIO can update a single latch without rewriting the bank. */
+	if (pctl->flags & SUNXI_PINCTRL_NCAT3_REG_LAYOUT) {
+		reg = sunxi_bank_offset(pctl, offset);
+		reg += value ? A733_DATA_SET_OFFSET : A733_DATA_CLR_OFFSET;
+		writel(BIT(offset % PINS_PER_BANK), pctl->membase + reg);
+		return 0;
+	}
+
+	shadow = &pctl->dat_shadow[offset / PINS_PER_BANK];
 	sunxi_data_reg(pctl, offset, &reg, &shift, &mask);
 
 	raw_spin_lock_irqsave(&pctl->lock, flags);
@@ -1057,6 +1091,13 @@ static int sunxi_pinctrl_gpio_set(struct gpio_chip *chip, unsigned int offset,
 	 * to output.  Base the read-modify-write on a shadow copy of the
 	 * latches instead.
 	 */
+	if (pctl->desc->output_readback_pins) {
+		u32 outputs = sunxi_gpio_output_mask(pctl, offset);
+
+		*shadow = (*shadow & ~outputs) |
+			  (readl(pctl->membase + reg) & outputs);
+	}
+
 	if (value)
 		*shadow |= mask;
 	else
@@ -1595,6 +1636,34 @@ static int sunxi_pinctrl_setup_debounce(struct sunxi_pinctrl *pctl,
 	return 0;
 }
 
+static int sunxi_pinctrl_init_dat_shadow(struct sunxi_pinctrl *pctl, int last_pin)
+{
+	int i, nbanks;
+
+	/*
+	 * Seed the output latch shadow from the hardware so pins the
+	 * bootloader left in output mode keep their state; see
+	 * sunxi_pinctrl_gpio_set() for why a shadow is needed.  This must
+	 * happen before the pinctrl device registers, as pin hogs can mux
+	 * pins to gpio_out and thereby update the shadow.
+	 */
+	nbanks = DIV_ROUND_UP(last_pin + 1 - pctl->desc->pin_base,
+			      PINS_PER_BANK);
+	pctl->dat_shadow = devm_kcalloc(pctl->dev, nbanks,
+					sizeof(*pctl->dat_shadow), GFP_KERNEL);
+	if (!pctl->dat_shadow)
+		return -ENOMEM;
+
+	for (i = 0; i < nbanks; i++) {
+		u32 reg, shift, mask;
+
+		sunxi_data_reg(pctl, i * PINS_PER_BANK, &reg, &shift, &mask);
+		pctl->dat_shadow[i] = readl(pctl->membase + reg);
+	}
+
+	return 0;
+}
+
 int sunxi_pinctrl_init_with_flags(struct platform_device *pdev,
 				  const struct sunxi_pinctrl_desc *desc,
 				  unsigned long flags)
@@ -1604,7 +1673,7 @@ int sunxi_pinctrl_init_with_flags(struct platform_device *pdev,
 	struct pinctrl_pin_desc *pins;
 	struct sunxi_pinctrl *pctl;
 	struct pinmux_ops *pmxops;
-	int i, ret, last_pin, pin_idx, nbanks;
+	int i, ret, last_pin, pin_idx;
 	struct clk *clk;
 
 	pctl = devm_kzalloc(&pdev->dev, sizeof(*pctl), GFP_KERNEL);
@@ -1665,26 +1734,11 @@ int sunxi_pinctrl_init_with_flags(struct platform_device *pdev,
 	if (desc->io_bias_cfg_variant == BIAS_VOLTAGE_PIO_POW_AUTO)
 		writel(0x55555555, pctl->membase + pctl->pow_mod_sel_offset);
 
-	/*
-	 * Seed the output latch shadow from the hardware so pins the
-	 * bootloader left in output mode keep their state; see
-	 * sunxi_pinctrl_gpio_set() for why a shadow is needed.  This must
-	 * happen before the pinctrl device registers, as pin hogs can mux
-	 * pins to gpio_out and thereby update the shadow.
-	 */
 	last_pin = pctl->desc->pins[pctl->desc->npins - 1].pin.number;
-	nbanks = DIV_ROUND_UP(last_pin + 1 - pctl->desc->pin_base,
-			      PINS_PER_BANK);
-	pctl->dat_shadow = devm_kcalloc(&pdev->dev, nbanks,
-					sizeof(*pctl->dat_shadow), GFP_KERNEL);
-	if (!pctl->dat_shadow)
-		return -ENOMEM;
-
-	for (i = 0; i < nbanks; i++) {
-		u32 reg, shift, mask;
-
-		sunxi_data_reg(pctl, i * PINS_PER_BANK, &reg, &shift, &mask);
-		pctl->dat_shadow[i] = readl(pctl->membase + reg);
+	if (!(flags & SUNXI_PINCTRL_NCAT3_REG_LAYOUT)) {
+		ret = sunxi_pinctrl_init_dat_shadow(pctl, last_pin);
+		if (ret)
+			return ret;
 	}
 
 	ret = sunxi_pinctrl_build_state(pdev);

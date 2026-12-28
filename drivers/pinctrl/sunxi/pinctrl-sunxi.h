@@ -55,6 +55,8 @@
 
 #define A733_BANK_MEM_SIZE	0x80
 #define A733_BANK_OFFSET	0x80
+#define A733_DATA_SET_OFFSET	0x14
+#define A733_DATA_CLR_OFFSET	0x18
 #define A733_DLEVEL_REGS_OFFSET	0x20
 #define A733_PULL_REGS_OFFSET	0x30
 #define A733_IRQ_REGS_OFFSET	0x40
@@ -154,6 +156,8 @@ struct sunxi_pinctrl_desc {
 	unsigned			pin_base;
 	unsigned			irq_banks;
 	const unsigned int		*irq_bank_map;
+	/* Optional pin counts for banks with externally updated outputs. */
+	const u8			*output_readback_pins;
 	bool				irq_read_needs_mux;
 	bool				disable_strict_mode;
 	enum sunxi_desc_bias_voltage	io_bias_cfg_variant;

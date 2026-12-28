@@ -33,6 +33,7 @@ static struct sunxi_pinctrl_desc a523_r_pinctrl_data = {
 static struct sunxi_pinctrl_desc a733_r_pinctrl_data = {
 	.irq_banks = ARRAY_SIZE(a523_r_irq_bank_map),
 	.irq_bank_map = a523_r_irq_bank_map,
+	.output_readback_pins = a523_r_nr_bank_pins,
 	.io_bias_cfg_variant = BIAS_VOLTAGE_PIO_POW_AUTO,
 	.pin_base = PL_BASE,
 };
