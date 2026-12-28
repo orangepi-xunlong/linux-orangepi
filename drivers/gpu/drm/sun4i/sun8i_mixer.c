@@ -435,6 +435,38 @@ static struct drm_plane **sun50i_layers_init(struct drm_device *drm,
 	return planes;
 }
 
+#define SUN60I_NSI_PORT_PRIO		0x14
+#define SUN60I_NSI_PORT_PRIO_MASK	GENMASK(3, 0)
+
+static void sun60i_de35_set_bandwidth(struct sun8i_mixer *mixer, bool high)
+{
+	unsigned long rate = high ? 696000000 : mixer->cfg->mod_rate;
+	u32 val;
+	int ret;
+
+	/*
+	 * The two A733 mixers share DE0. Only the primary drives TV0.
+	 * At a 594 MHz pixel clock, 600 MHz leaves too little time to
+	 * refill the scanout FIFO. Use the documented DEPLL3X rate.
+	 */
+	if (mixer->engine.id)
+		return;
+
+	ret = clk_set_rate(mixer->mod_clk, rate);
+	if (ret)
+		dev_warn(mixer->planes_dev, "Failed to set DE0 to %lu Hz: %d\n",
+			 rate, ret);
+
+	if (!mixer->nsi)
+		return;
+
+	/* Give the display port priority over concurrent GPU traffic. */
+	val = readl(mixer->nsi + SUN60I_NSI_PORT_PRIO);
+	val &= ~SUN60I_NSI_PORT_PRIO_MASK;
+	val |= high ? SUN60I_NSI_PORT_PRIO_MASK : mixer->nsi_prio;
+	writel(val, mixer->nsi + SUN60I_NSI_PORT_PRIO);
+}
+
 static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
 				 const struct drm_display_mode *mode)
 {
@@ -449,13 +481,15 @@ static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
 	DRM_DEBUG_DRIVER("Updating global size W: %u H: %u\n",
 			 mode->hdisplay, mode->vdisplay);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		sun60i_de35_set_bandwidth(mixer, mode->clock > 500000);
 		regmap_write(mixer->top_regs, SUN60I_DE35_TOP_OUT_SIZE +
 			     engine->id * SUN60I_DE35_DISPLAY_STRIDE, size);
-	else if (mixer->cfg->de_type == SUN8I_MIXER_DE33)
+	} else if (mixer->cfg->de_type == SUN8I_MIXER_DE33) {
 		regmap_write(mixer->top_regs, SUN50I_MIXER_GLOBAL_SIZE, size);
-	else
+	} else {
 		regmap_write(mixer->engine.regs, SUN8I_MIXER_GLOBAL_SIZE, size);
+	}
 
 	regmap_write(engine->regs, SUN8I_MIXER_BLEND_OUTSIZE(bld_base), size);
 
@@ -755,6 +789,12 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
 		size_t heads_size;
 
+		if (platform_get_resource_byname(pdev, IORESOURCE_MEM, "nsi")) {
+			mixer->nsi = devm_platform_ioremap_resource_byname(pdev, "nsi");
+			if (IS_ERR(mixer->nsi))
+				return PTR_ERR(mixer->nsi);
+		}
+
 		mixer->rcq_max_heads = ARRAY_SIZE(sun60i_de35_mixer_rcq_blocks) +
 				       sun50i_planes_rcq_num_blocks();
 		heads_size = mixer->rcq_max_heads * sizeof(*mixer->rcq_heads);
@@ -831,6 +871,10 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
 		clk_set_rate(mixer->mod_clk, mixer->cfg->mod_rate);
 
 	clk_prepare_enable(mixer->mod_clk);
+
+	if (mixer->nsi)
+		mixer->nsi_prio = readl(mixer->nsi + SUN60I_NSI_PORT_PRIO) &
+				  SUN60I_NSI_PORT_PRIO_MASK;
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
 	    mixer->cfg->de_type == SUN8I_MIXER_DE35) {
@@ -926,6 +970,9 @@ static void sun8i_mixer_unbind(struct device *dev, struct device *master,
 	struct sun8i_mixer *mixer = dev_get_drvdata(dev);
 
 	list_del(&mixer->engine.list);
+
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+		sun60i_de35_set_bandwidth(mixer, false);
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
 	    mixer->cfg->de_type == SUN8I_MIXER_DE35)
