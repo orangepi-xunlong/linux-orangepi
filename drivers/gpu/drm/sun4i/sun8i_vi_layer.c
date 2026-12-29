@@ -49,7 +49,7 @@ static bool sun60i_has_afbd(const struct sun8i_layer *layer)
 static bool sun8i_vi_format_mod_supported(struct drm_plane *plane,
 					  u32 format, u64 modifier)
 {
-	if (format == DRM_FORMAT_YUV420_10BIT)
+	if (format == DRM_FORMAT_YUV420_10BIT || format == DRM_FORMAT_YUV420_8BIT)
 		return sun60i_has_afbd(plane_to_sun8i_layer(plane)) &&
 		       modifier == SUN60I_AFBC_MOD;
 	return modifier == DRM_FORMAT_MOD_LINEAR;
@@ -58,16 +58,17 @@ static bool sun8i_vi_format_mod_supported(struct drm_plane *plane,
 static int sun60i_afbd_check(struct sun8i_layer *layer, struct drm_framebuffer *fb)
 {
 	struct drm_gem_dma_object *obj = drm_fb_dma_get_gem_obj(fb, 0);
+	bool eight = fb->format->format == DRM_FORMAT_YUV420_8BIT;
 	u64 blocks, bytes, addr;
 
 	if (!sun60i_has_afbd(layer) || fb->modifier != SUN60I_AFBC_MOD ||
 	    fb->width > 4096 || fb->height > 4096 || !obj ||
-	    fb->format->format != DRM_FORMAT_YUV420_10BIT)
+	    (!eight && fb->format->format != DRM_FORMAT_YUV420_10BIT))
 		return -EINVAL;
 
-	/* 16-byte header and 512-byte sparse slot per 10-bit superblock. */
+	/* The sparse body reserves a slot per 16x16 superblock. */
 	blocks = DIV_ROUND_UP(fb->width, 16) * DIV_ROUND_UP(fb->height, 16);
-	bytes = ALIGN(blocks * 16, 1024) + blocks * 512;
+	bytes = ALIGN(blocks * 16, 1024) + blocks * (eight ? 384 : 512);
 	addr = obj->dma_addr + fb->offsets[0];
 	if (!IS_ALIGNED(addr, 1024) || addr + bytes > BIT_ULL(40) ||
 	    fb->offsets[0] + bytes > obj->base.size)
@@ -84,6 +85,8 @@ static void sun60i_afbd_update(struct sun8i_layer *layer, struct drm_plane_state
 	struct regmap *regs = layer->regs;
 	unsigned int w = drm_rect_width(&state->src) >> 16;
 	unsigned int h = drm_rect_height(&state->src) >> 16;
+	bool eight = fb->format->format == DRM_FORMAT_YUV420_8BIT;
+	u32 max = eight ? 0xff : 0x3ff;
 	u32 size = (w - 1) | ((h - 1) << 16);
 	u32 crop = (state->src.x1 >> 16) | state->src.y1;
 
@@ -95,16 +98,17 @@ static void sun60i_afbd_update(struct sun8i_layer *layer, struct drm_plane_state
 		     DIV_ROUND_UP(fb->width, 16) | (DIV_ROUND_UP(fb->height, 16) << 16));
 	regmap_write(regs, SUN60I_AFBD_SRC_CROP, 0);
 	regmap_write(regs, SUN60I_AFBD_LAYER_CROP, crop);
-	/* YUV420B10, 16x16 layout 1, sub-block sizes 1 and 2. */
-	regmap_write(regs, SUN60I_AFBD_FMT, 0x30 | BIT(8) | BIT(16) | BIT(19));
+	/* Layout 1, 16x16. Chroma sub-block size is 1 for YUV420, 2 for B10. */
+	regmap_write(regs, SUN60I_AFBD_FMT, BIT(8) | BIT(16) |
+		     (eight ? 0x2a | BIT(18) : 0x30 | BIT(19)));
 	regmap_write(regs, SUN60I_AFBD_HEADER_LO, lower_32_bits(addr));
 	regmap_write(regs, SUN60I_AFBD_HEADER_HI, upper_32_bits(addr));
 	regmap_write(regs, SUN60I_AFBD_OVL_SIZE, size);
 	regmap_write(regs, SUN60I_AFBD_OVL_COORD, 0);
 	regmap_write(regs, SUN60I_AFBD_BG_COLOR, 0xff000000);
 	regmap_write(regs, SUN60I_AFBD_FILL_COLOR, 0);
-	regmap_write(regs, SUN60I_AFBD_COLOR0, 0x3ff);
-	regmap_write(regs, SUN60I_AFBD_COLOR1, 0x03ff03ff);
+	regmap_write(regs, SUN60I_AFBD_COLOR0, max);
+	regmap_write(regs, SUN60I_AFBD_COLOR1, max | (max << 16));
 	regmap_write(regs, SUN60I_AFBD_CTL,
 		     ((u32)(state->alpha >> 8) << 24) | BIT(4) | BIT(2) | BIT(0));
 }
@@ -594,6 +598,7 @@ static const u32 sun60i_vi_layer_de35_formats[] = {
 	DRM_FORMAT_NV12,
 	DRM_FORMAT_P010,
 	/* AFBC-only formats must be last, only VCH0 can fetch them. */
+	DRM_FORMAT_YUV420_8BIT,
 	DRM_FORMAT_YUV420_10BIT,
 };
 
@@ -646,7 +651,7 @@ struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 			if (sun60i_has_afbd(layer))
 				modifiers = sun60i_afbd_modifiers;
 			else
-				format_count--;
+				format_count -= 2;
 		} else if (yuv_support) {
 			formats = sun8i_vi_layer_de3_formats;
 			format_count = ARRAY_SIZE(sun8i_vi_layer_de3_formats);
