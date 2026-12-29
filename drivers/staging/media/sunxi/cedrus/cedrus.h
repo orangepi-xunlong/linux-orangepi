@@ -26,6 +26,12 @@
 #include <linux/platform_device.h>
 #include <linux/workqueue.h>
 
+static inline bool cedrus_is_afbc(u32 fourcc)
+{
+	return fourcc == V4L2_PIX_FMT_AFBC_YUV420_16x16_SPLIT ||
+	       fourcc == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT;
+}
+
 #define CEDRUS_NAME			"cedrus"
 
 #define CEDRUS_CAPABILITY_UNTILED	BIT(0)
@@ -38,6 +44,7 @@
 #define CEDRUS_CAPABILITY_P010		BIT(7)
 #define CEDRUS_CAPABILITY_H264_AFBC	BIT(8)
 #define CEDRUS_CAPABILITY_VP9_AFBC	BIT(9)
+#define CEDRUS_CAPABILITY_AFBC_OUTPUT	BIT(10)
 
 enum cedrus_irq_status {
 	CEDRUS_IRQ_NONE,

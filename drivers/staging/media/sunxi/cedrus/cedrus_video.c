@@ -76,9 +76,14 @@ static struct cedrus_format cedrus_formats[] = {
 		.capabilities	= CEDRUS_CAPABILITY_P010,
 	},
 	{
+		.pixelformat	= V4L2_PIX_FMT_AFBC_YUV420_16x16_SPLIT,
+		.directions	= CEDRUS_DECODE_DST,
+		.capabilities	= CEDRUS_CAPABILITY_AFBC_OUTPUT,
+	},
+	{
 		.pixelformat	= V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT,
 		.directions	= CEDRUS_DECODE_DST,
-		.capabilities	= CEDRUS_CAPABILITY_P010,
+		.capabilities	= CEDRUS_CAPABILITY_AFBC_OUTPUT,
 	},
 	{
 		.pixelformat	= V4L2_PIX_FMT_NV21,
@@ -99,16 +104,22 @@ static struct cedrus_format cedrus_formats[] = {
 
 static bool cedrus_capture_format_supported(struct cedrus_ctx *ctx, u32 fmt)
 {
-	if (fmt == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT) {
-		/* Only advertise the verified A733 UHD block layout. */
+	if (cedrus_is_afbc(fmt)) {
+		bool ten = fmt == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT;
+
 		if (ctx->src_fmt.width != 3840 || ctx->src_fmt.height != 2160)
 			return false;
 
-		if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
-			return ctx->bit_depth == 10;
-
-		return ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
-		       ctx->vp9_depth != 8;
+		switch (ctx->src_fmt.pixelformat) {
+		case V4L2_PIX_FMT_HEVC_SLICE:
+			return ctx->bit_depth == (ten ? 10 : 8);
+		case V4L2_PIX_FMT_VP9_FRAME:
+			return !ctx->vp9_depth || ctx->vp9_depth == (ten ? 10 : 8);
+		case V4L2_PIX_FMT_H264_SLICE:
+			return !ten && cedrus_is_capable(ctx, CEDRUS_CAPABILITY_H264_AFBC);
+		default:
+			return false;
+		}
 	}
 
 	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME)
@@ -193,6 +204,11 @@ void cedrus_prepare_format(struct v4l2_pix_format *pix_fmt)
 		/* Chroma plane size. */
 		sizeimage += bytesperline * ALIGN(height, 64) / 2;
 
+		break;
+
+	case V4L2_PIX_FMT_AFBC_YUV420_16x16_SPLIT:
+		bytesperline = ALIGN(width, 16) * 3 / 2;
+		sizeimage = cedrus_afbc8_size(pix_fmt);
 		break;
 
 	case V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT:
@@ -326,7 +342,7 @@ static int cedrus_try_fmt_vid_cap_p(struct cedrus_ctx *ctx,
 	cedrus_prepare_format(pix_fmt);
 
 	/* HEVC stores four padding lines before the first visible row. */
-	if (pix_fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+	if (cedrus_is_afbc(pix_fmt->pixelformat) &&
 	    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
 		pix_fmt->height = ALIGN(ctx->src_fmt.height + 4, 16);
 
@@ -368,7 +384,7 @@ static int cedrus_g_selection(struct file *file, void *priv, struct v4l2_selecti
 		}
 		fallthrough;
 	case V4L2_SEL_TGT_COMPOSE_DEFAULT:
-		if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+		if (cedrus_is_afbc(ctx->dst_fmt.pixelformat) &&
 		    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
 			s->r.top = 4;
 		s->r.width = ctx->src_fmt.width;
@@ -683,7 +699,7 @@ static int cedrus_buf_prepare(struct vb2_buffer *vb)
 		struct cedrus_buffer *pic = vb2_to_cedrus_buffer(vb);
 		unsigned int payload = pix_fmt->sizeimage;
 
-		if (pix_fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
+		if (cedrus_is_afbc(pix_fmt->pixelformat) &&
 		    !IS_ALIGNED(vb2_dma_contig_plane_dma_addr(vb, 0), SZ_1K))
 			return -EINVAL;
 

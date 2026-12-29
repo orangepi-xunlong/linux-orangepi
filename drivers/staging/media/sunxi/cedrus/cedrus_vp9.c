@@ -770,8 +770,9 @@ static int cedrus_vp9_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 				 V4L2_VP9_FRAME_FLAG_INTRA_ONLY);
 	bool seg_on = f->seg.flags & V4L2_VP9_SEGMENTATION_FLAG_ENABLED;
 	bool p010 = ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_P010;
-	bool afbc = ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT;
-	bool ten_bit = p010 || afbc || ctx->vp9_depth == 10;
+	bool afbc = cedrus_is_afbc(ctx->dst_fmt.pixelformat);
+	bool ten_bit = p010 || (!afbc && ctx->vp9_depth == 10) ||
+		       ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT;
 	bool lossless, prev_mvs;
 	dma_addr_t src_addr;
 	unsigned int hdr_bytes, payload, fctx_idx, r, c, i;

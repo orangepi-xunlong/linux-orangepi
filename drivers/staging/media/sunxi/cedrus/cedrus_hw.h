@@ -26,6 +26,7 @@ void cedrus_dst_format_set(struct cedrus_dev *dev,
 size_t cedrus_recon_size(const struct v4l2_pix_format *fmt);
 dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 			     unsigned int plane);
+size_t cedrus_afbc8_size(const struct v4l2_pix_format *fmt);
 int cedrus_alloc_afbc8(struct cedrus_ctx *ctx, struct cedrus_buffer *buf,
 		       size_t extra);
 void cedrus_nv12_output(struct cedrus_ctx *ctx, struct vb2_buffer *dst,

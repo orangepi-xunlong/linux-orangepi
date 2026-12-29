@@ -77,7 +77,10 @@ static void cedrus_fill_ref_pic(struct cedrus_ctx *ctx,
 	pic->bottom_field_order_cnt = cpu_to_le32(bottom_field_order_cnt);
 	pic->frame_info = cpu_to_le32(buf->codec.h264.pic_type << 8);
 
-	if (ctx->codec.h264.afbc) {
+	if (cedrus_is_afbc(ctx->dst_fmt.pixelformat)) {
+		pic->luma_ptr = cpu_to_le32(cedrus_recon_addr(ctx, vbuf, 0));
+		pic->chroma_ptr = cpu_to_le32(cedrus_recon_addr(ctx, vbuf, 1));
+	} else if (ctx->codec.h264.afbc) {
 		pic->luma_ptr = cpu_to_le32(buf->recon_dma);
 		pic->chroma_ptr = cpu_to_le32(buf->recon_dma +
 					      ctx->dst_fmt.bytesperline * ctx->dst_fmt.height);
@@ -566,13 +569,17 @@ static int cedrus_h264_prepare_recon(struct cedrus_ctx *ctx, struct cedrus_run *
 		ctx->codec.h264.layout_set = true;
 	}
 
-	if (!ctx->codec.h264.afbc)
+	if (!ctx->codec.h264.afbc && !cedrus_is_afbc(fmt->pixelformat))
 		return 0;
 
 	if (!(sps->flags & V4L2_H264_SPS_FLAG_FRAME_MBS_ONLY) ||
 	    (sps->pic_width_in_mbs_minus1 + 1) * 16 != fmt->width ||
 	    (sps->pic_height_in_map_units_minus1 + 1) * 16 != fmt->height)
 		return -EINVAL;
+
+	if (cedrus_is_afbc(fmt->pixelformat))
+		return sps->chroma_format_idc == 1 && !sps->bit_depth_luma_minus8 &&
+		       !sps->bit_depth_chroma_minus8 ? 0 : -EINVAL;
 
 	if (buf->recon)
 		return cedrus_alloc_afbc8(ctx, buf, SZ_64K);
@@ -625,7 +632,9 @@ static int cedrus_h264_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 		return ret;
 
 	cedrus_set_params(ctx, run);
-	if (ctx->codec.h264.afbc)
+	if (cedrus_is_afbc(ctx->dst_fmt.pixelformat))
+		cedrus_afbc_output(ctx);
+	else if (ctx->codec.h264.afbc)
 		cedrus_h264_nv12_output(ctx, &run->dst->vb2_buf);
 
 	return 0;

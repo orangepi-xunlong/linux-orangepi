@@ -435,10 +435,14 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 	u8 padding;
 	int count;
 	u32 reg;
+	u32 fmt = ctx->dst_fmt.pixelformat;
+	u8 depth = fmt == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT ? 2 : 0;
 
 	sps = run->h265.sps;
-	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT &&
-	    (sps->bit_depth_luma_minus8 != 2 || sps->bit_depth_chroma_minus8 != 2 ||
+	if (cedrus_is_afbc(fmt) &&
+	    (sps->bit_depth_luma_minus8 != depth ||
+	     sps->bit_depth_chroma_minus8 != sps->bit_depth_luma_minus8 ||
+	     sps->chroma_format_idc != 1 ||
 	     sps->pic_width_in_luma_samples != ctx->src_fmt.width ||
 	     sps->pic_height_in_luma_samples != ctx->src_fmt.height))
 		return -EINVAL;
@@ -833,7 +837,7 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
 				   sps->pic_width_in_luma_samples,
 				   sps->pic_height_in_luma_samples,
 				   ctx->codec.h265.scaler_dma);
-	} else if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT) {
+	} else if (cedrus_is_afbc(ctx->dst_fmt.pixelformat)) {
 		cedrus_afbc_output(ctx);
 	} else if (ctx->bit_depth > 8) {
 		unsigned int stride = ALIGN(ctx->dst_fmt.width / 4, 32);
@@ -952,7 +956,7 @@ static unsigned int cedrus_h265_extra_cap_size(struct cedrus_ctx *ctx,
 					       struct v4l2_pix_format *pix_fmt)
 {
 	if (pix_fmt->pixelformat == V4L2_PIX_FMT_P010 ||
-	    pix_fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT)
+	    cedrus_is_afbc(pix_fmt->pixelformat))
 		return 0;
 
 	if (ctx->bit_depth > 8)

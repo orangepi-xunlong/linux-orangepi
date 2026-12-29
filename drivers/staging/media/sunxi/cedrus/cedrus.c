@@ -722,7 +722,8 @@ static const struct cedrus_variant sun60i_a733_cedrus_variant = {
 			  CEDRUS_CAPABILITY_VP9_DEC |
 			  CEDRUS_CAPABILITY_P010 |
 			  CEDRUS_CAPABILITY_H264_AFBC |
-			  CEDRUS_CAPABILITY_VP9_AFBC,
+			  CEDRUS_CAPABILITY_VP9_AFBC |
+			  CEDRUS_CAPABILITY_AFBC_OUTPUT,
 	.mod_rate	= 624000000,
 	.syscon_sram_mux = true,
 };

@@ -54,7 +54,7 @@ int cedrus_prepare_engine(struct cedrus_ctx *ctx)
 static bool cedrus_use_afbc(const struct v4l2_pix_format *fmt)
 {
 	/* Linear P010 still uses a private compressed reference surface. */
-	return fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT ||
+	return cedrus_is_afbc(fmt->pixelformat) ||
 	       (fmt->pixelformat == V4L2_PIX_FMT_P010 && fmt->width >= 3840);
 }
 
@@ -121,6 +121,7 @@ void cedrus_dst_format_set(struct cedrus_dev *dev,
 	u32 reg;
 
 	switch (fmt->pixelformat) {
+	case V4L2_PIX_FMT_AFBC_YUV420_16x16_SPLIT:
 	case V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT:
 		/* The native stride is programmed by cedrus_afbc_output(). */
 		return;
@@ -263,7 +264,7 @@ dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 	if (!buf)
 		return 0;
 
-	if (fmt->pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT)
+	if (cedrus_is_afbc(fmt->pixelformat))
 		return cedrus_dst_buf_addr(ctx, buf, 0) +
 		       ALIGN(fmt->width, 64) * ctx->src_fmt.height * plane;
 
@@ -279,21 +280,25 @@ dma_addr_t cedrus_recon_addr(struct cedrus_ctx *ctx, struct vb2_buffer *buf,
 	return pic->recon_dma + ALIGN(fmt->width, 64) * fmt->height * plane;
 }
 
-int cedrus_alloc_afbc8(struct cedrus_ctx *ctx, struct cedrus_buffer *buf,
-		       size_t extra)
+size_t cedrus_afbc8_size(const struct v4l2_pix_format *fmt)
 {
-	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
 	unsigned int blocks;
-	size_t size;
 
 	/*
 	 * Sparse 16x16 8-bit 4:2:0. The VE adds four lines to the header
 	 * grid and uses a 384-byte slot per block. Leave 1 KiB for body
-	 * alignment. H.264 appends a line buffer, VP9 has one per stream.
-	 * cedrus_buf_cleanup() frees this when the CAPTURE slot is released.
+	 * alignment. The private NV12 path may append a scaler line buffer.
 	 */
 	blocks = DIV_ROUND_UP(fmt->width, 16) * DIV_ROUND_UP(fmt->height + 4, 16);
-	size = ALIGN(blocks * (16 + 384) + 32 + SZ_1K, SZ_1K) + extra;
+	return ALIGN(blocks * (16 + 384) + 32 + SZ_1K, SZ_1K);
+}
+
+int cedrus_alloc_afbc8(struct cedrus_ctx *ctx, struct cedrus_buffer *buf,
+		       size_t extra)
+{
+	const struct v4l2_pix_format *fmt = &ctx->dst_fmt;
+	size_t size = cedrus_afbc8_size(fmt) + extra;
+
 	if (buf->recon)
 		return buf->recon_size >= size ? 0 : -EINVAL;
 
@@ -353,7 +358,14 @@ void cedrus_afbc_output(struct cedrus_ctx *ctx)
 	recon.pixelformat = V4L2_PIX_FMT_NV12;
 	recon.bytesperline = ALIGN(recon.width, 64);
 	cedrus_dst_format_set(dev, &recon);
+	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_H264_SLICE)
+		return;
+
 	cedrus_write(dev, VE_DEC_H265_SDRT_CTRL, 0);
+	if (ctx->dst_fmt.pixelformat == V4L2_PIX_FMT_AFBC_YUV420_16x16_SPLIT) {
+		cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, 0);
+		return;
+	}
 	cedrus_write(dev, VE_DEC_H265_OFFSET_ADDR_FIRST_OUT, cedrus_afbc_size(&recon));
 	cedrus_write(dev, VE_DEC_H265_10BIT_CONFIGURE, cedrus_2bit_stride(recon.width));
 }

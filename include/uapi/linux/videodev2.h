@@ -698,7 +698,8 @@ struct v4l2_pix_format {
 #define V4L2_PIX_FMT_NV12M_8L128      v4l2_fourcc('N', 'A', '1', '2') /* Y/CbCr 4:2:0 8x128 tiles */
 #define V4L2_PIX_FMT_NV12M_10BE_8L128 v4l2_fourcc_be('N', 'T', '1', '2') /* Y/CbCr 4:2:0 10-bit 8x128 tiles */
 
-/* AFBC YUV420, 10-bit, sparse 16x16 superblocks with split payloads */
+/* AFBC YUV420, sparse 16x16 superblocks with split payloads */
+#define V4L2_PIX_FMT_AFBC_YUV420_16x16_SPLIT v4l2_fourcc('A', '1', '6', '8')
 #define V4L2_PIX_FMT_AFBC_YUV420_16x16_10_SPLIT v4l2_fourcc('A', '1', '6', 'a')
 
 /* Bayer formats - see http://www.siliconimaging.com/RGB%20Bayer.htm */
