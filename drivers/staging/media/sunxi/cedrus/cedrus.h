@@ -45,6 +45,7 @@ static inline bool cedrus_is_afbc(u32 fourcc)
 #define CEDRUS_CAPABILITY_H264_AFBC	BIT(8)
 #define CEDRUS_CAPABILITY_VP9_AFBC	BIT(9)
 #define CEDRUS_CAPABILITY_AFBC_OUTPUT	BIT(10)
+#define CEDRUS_CAPABILITY_NV12_STRIDE_64	BIT(11)
 
 enum cedrus_irq_status {
 	CEDRUS_IRQ_NONE,

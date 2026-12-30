@@ -346,9 +346,14 @@ static int cedrus_try_fmt_vid_cap_p(struct cedrus_ctx *ctx,
 	    ctx->src_fmt.pixelformat == V4L2_PIX_FMT_HEVC_SLICE)
 		pix_fmt->height = ALIGN(ctx->src_fmt.height + 4, 16);
 
-	/* VP9 requires the chroma DMA address to be aligned to 1 KiB. */
-	if (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME &&
-	    pix_fmt->pixelformat == V4L2_PIX_FMT_NV12) {
+	/*
+	 * VP9 needs a 1 KiB aligned chroma address. A733 also corrupts
+	 * H.264 chroma prediction at odd macroblock strides. Keep one
+	 * NV12 layout for DMA-BUFs allocated before the codec is known.
+	 */
+	if (pix_fmt->pixelformat == V4L2_PIX_FMT_NV12 &&
+	    (ctx->src_fmt.pixelformat == V4L2_PIX_FMT_VP9_FRAME ||
+	     cedrus_is_capable(ctx, CEDRUS_CAPABILITY_NV12_STRIDE_64))) {
 		pix_fmt->bytesperline = ALIGN(pix_fmt->width, 64);
 		pix_fmt->sizeimage = pix_fmt->bytesperline * pix_fmt->height * 3 / 2;
 	}
