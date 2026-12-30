@@ -265,6 +265,8 @@ struct sun8i_layer {
 	int				index;
 	int				channel;
 	int				overlay;
+	bool				clipped;
+	struct drm_rect			cutout;
 	struct regmap			*regs;
 	const struct sun8i_layer_cfg	*cfg;
 };

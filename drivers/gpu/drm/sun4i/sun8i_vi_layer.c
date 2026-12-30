@@ -113,12 +113,26 @@ static void sun60i_afbd_update(struct sun8i_layer *layer, struct drm_plane_state
 		     ((u32)(state->alpha >> 8) << 24) | BIT(4) | BIT(2) | BIT(0));
 }
 
+static void sun60i_vi_clear_cutout(struct sun8i_layer *layer)
+{
+	u32 base = sun8i_channel_base(layer);
+	unsigned int i;
+
+	if (!layer->clipped)
+		return;
+	for (i = 1; i < 4; i++)
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_ATTR(base, i), 0);
+	regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_COORD(base, 0), 0);
+	layer->clipped = false;
+}
+
 static void sun8i_vi_layer_atomic_disable(struct drm_plane *plane,
 					  struct drm_atomic_commit *state)
 {
 	struct sun8i_layer *layer = plane_to_sun8i_layer(plane);
 	u32 ch_base = sun8i_channel_base(layer);
 
+	sun60i_vi_clear_cutout(layer);
 	if (sun60i_has_afbd(layer))
 		regmap_write(layer->regs, SUN60I_AFBD_CTL, 0);
 	regmap_write(layer->regs,
@@ -313,9 +327,8 @@ static void sun8i_vi_layer_update_coord(struct sun8i_layer *layer,
 }
 
 static void sun8i_vi_layer_update_buffer(struct sun8i_layer *layer,
-					 struct drm_plane *plane)
+					 struct drm_plane_state *state)
 {
-	struct drm_plane_state *state = plane->state;
 	struct drm_framebuffer *fb = state->fb;
 	const struct drm_format_info *format = fb->format;
 	dma_addr_t dma_addr;
@@ -350,6 +363,86 @@ static void sun8i_vi_layer_update_buffer(struct sun8i_layer *layer,
 					   (upper_32_bits(dma_addr) & 0xff) <<
 					   (8 * layer->overlay));
 	}
+}
+
+/* The four VI slots share a scaler and a blender input. Keep the
+ * channel size unchanged and fetch only the visible desktop strips.
+ * Do this in the mixer commit: a video-only flip can move the hole
+ * without updating the RGB plane. All changes land in the same RCQ.
+ */
+void sun60i_vi_clip_desktop(struct drm_plane_state *s, const struct drm_rect *video)
+{
+	struct sun8i_layer *layer = plane_to_sun8i_layer(s->plane);
+	struct drm_framebuffer *fb = s->fb;
+	struct drm_rect r, part[4];
+	u32 base = sun8i_channel_base(layer);
+	u32 pitch = fb->pitches[0], attr, high = 0;
+	int w = drm_rect_width(&s->dst), h = drm_rect_height(&s->dst);
+	unsigned int i, slot = 0;
+	dma_addr_t start;
+
+	if (!video || layer->overlay || fb->modifier != DRM_FORMAT_MOD_LINEAR ||
+	    fb->format->is_yuv || fb->format->cpp[0] != 4 ||
+	    s->rotation != DRM_MODE_ROTATE_0 ||
+	    (s->src.x1 | s->src.y1) & 0xffff ||
+	    drm_rect_width(&s->src) != w << 16 ||
+	    drm_rect_height(&s->src) != h << 16)
+		goto restore;
+
+	r = *video;
+	if (!drm_rect_intersect(&r, &s->dst))
+		goto restore;
+	drm_rect_translate(&r, -s->dst.x1, -s->dst.y1);
+	/* Keep the same burst alignment for the right-hand strip. */
+	r.x1 = ALIGN(r.x1, 16);
+	r.x2 = round_down(r.x2, 16);
+	if (!drm_rect_visible(&r) ||
+	    (!r.x1 && !r.y1 && r.x2 == w && r.y2 == h))
+		goto restore;
+
+	if (layer->clipped && drm_rect_equals(&r, &layer->cutout))
+		return;
+
+	part[0] = (struct drm_rect) { 0, 0, w, r.y1 };
+	part[1] = (struct drm_rect) { 0, r.y1, r.x1, r.y2 };
+	part[2] = (struct drm_rect) { r.x2, r.y1, w, r.y2 };
+	part[3] = (struct drm_rect) { 0, r.y2, w, h };
+	start = drm_fb_dma_get_gem_addr(fb, s, 0);
+	if (regmap_read(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_ATTR(base, 0), &attr))
+		goto restore;
+	for (i = 0; i < ARRAY_SIZE(part); i++) {
+		const struct drm_rect *p = &part[i];
+		dma_addr_t addr;
+
+		if (!drm_rect_visible(p))
+			continue;
+		addr = start + (dma_addr_t)p->y1 * pitch + p->x1 * 4;
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_COORD(base, slot),
+			     SUN8I_MIXER_COORD(p->x1, p->y1));
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_SIZE(base, slot),
+			     SUN8I_MIXER_SIZE(drm_rect_width(p), drm_rect_height(p)));
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_PITCH(base, slot, 0),
+			     pitch);
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_TOP_LADDR(base, slot, 0),
+			     lower_32_bits(addr));
+		high |= (upper_32_bits(addr) & 0xff) << (8 * slot);
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_ATTR(base, slot), attr);
+		slot++;
+	}
+	regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_TOP_HADDR(base, 0), high);
+	for (; slot < ARRAY_SIZE(part); slot++)
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_ATTR(base, slot), 0);
+	layer->cutout = r;
+	layer->clipped = true;
+	return;
+
+restore:
+	if (!layer->clipped)
+		return;
+	sun60i_vi_clear_cutout(layer);
+	regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_SIZE(base, 0),
+		     SUN8I_MIXER_SIZE(w, h));
+	sun8i_vi_layer_update_buffer(layer, s);
 }
 
 static int sun8i_vi_layer_atomic_check(struct drm_plane *plane,
@@ -430,6 +523,7 @@ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
 		return;
 	}
 
+	sun60i_vi_clear_cutout(layer);
 	if (new_state->fb->modifier == SUN60I_AFBC_MOD) {
 		sun8i_vi_layer_update_coord(layer, plane);
 		sun8i_csc_config(layer, new_state);
@@ -442,7 +536,7 @@ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
 	sun8i_vi_layer_update_attributes(layer, plane);
 	sun8i_vi_layer_update_coord(layer, plane);
 	sun8i_csc_config(layer, new_state);
-	sun8i_vi_layer_update_buffer(layer, plane);
+	sun8i_vi_layer_update_buffer(layer, new_state);
 }
 
 static const struct drm_plane_helper_funcs sun8i_vi_layer_helper_funcs = {

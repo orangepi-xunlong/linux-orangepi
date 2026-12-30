@@ -56,6 +56,8 @@
 struct sun8i_mixer;
 struct sun8i_layer;
 
+void sun60i_vi_clip_desktop(struct drm_plane_state *s, const struct drm_rect *video);
+
 struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 					    enum drm_plane_type type,
 					    struct regmap *regs,

@@ -304,12 +304,18 @@ bool sun8i_layer_is_premultiplied(const struct sun8i_layer *layer,
 	       state->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
 }
 
+static bool clip_desktop = true;
+module_param(clip_desktop, bool, 0644);
+MODULE_PARM_DESC(clip_desktop, "Skip DE35 desktop fetches hidden by opaque NV12 video");
+
 static void sun8i_mixer_commit(struct sunxi_engine *engine,
 			       struct drm_crtc *crtc,
 			       struct drm_atomic_commit *state)
 {
 	struct sun8i_mixer *mixer = engine_to_sun8i_mixer(engine);
 	u32 bld_base = sun8i_blender_base(mixer);
+	struct drm_plane_state *desktop = NULL;
+	const struct drm_rect *video = NULL;
 	struct drm_plane_state *plane_state;
 	struct drm_plane *plane;
 	u32 route = 0, pipe_en = 0, premul = 0;
@@ -342,6 +348,17 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 		if (!enable)
 			continue;
 
+		if (mixer->cfg->de_type == SUN8I_MIXER_DE35 &&
+		    plane_state->crtc == crtc && layer->channel < UI_PLANE_OFFSET) {
+			if (!zpos && !plane_state->fb->format->is_yuv)
+				desktop = plane_state;
+			else if (layer->clipped)
+				sun60i_vi_clip_desktop(plane_state, NULL);
+			if (zpos && plane_state->fb->format->format == DRM_FORMAT_NV12 &&
+			    plane_state->alpha == DRM_BLEND_ALPHA_OPAQUE)
+				video = &plane_state->dst;
+		}
+
 		/* Route layer to pipe based on zpos */
 		route |= layer->index << SUN8I_MIXER_BLEND_ROUTE_PIPE_SHIFT(zpos);
 		pipe_en |= SUN8I_MIXER_BLEND_PIPE_CTL_EN(zpos);
@@ -355,6 +372,9 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 			     SUN8I_MIXER_BLEND_ATTR_INSIZE(bld_base, zpos),
 			     SUN8I_MIXER_SIZE(w, h));
 	}
+
+	if (desktop)
+		sun60i_vi_clip_desktop(desktop, READ_ONCE(clip_desktop) ? video : NULL);
 
 	/* Match the current overlay inputs, including removal and reordering. */
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
