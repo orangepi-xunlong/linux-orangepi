@@ -9,6 +9,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/module.h>
 #include <linux/property.h>
@@ -59,6 +60,7 @@ enum dp_state {
 };
 
 struct dp_altmode {
+	struct list_head node;
 	struct typec_displayport_data data;
 	struct typec_displayport_data data_prime;
 
@@ -80,6 +82,32 @@ struct dp_altmode {
 	struct fwnode_handle *connector_fwnode;
 	struct typec_altmode *plug_prime;
 };
+
+static LIST_HEAD(dp_altmodes);
+static DEFINE_MUTEX(dp_altmodes_lock);
+
+/**
+ * typec_dp_get_hpd - Look up the HPD level for a DisplayPort connector
+ * @connector: Firmware node used for out-of-band hotplug notifications
+ *
+ * A display driver registering after mode entry can miss the initial HPD
+ * notification. Do not take dp->lock here, as notifications from under
+ * that lock may call into the display driver.
+ *
+ * Return: 1 for high, 0 for low, or -ENODEV if no partner is registered.
+ */
+int typec_dp_get_hpd(struct fwnode_handle *connector)
+{
+	struct dp_altmode *dp;
+
+	guard(mutex)(&dp_altmodes_lock);
+	list_for_each_entry(dp, &dp_altmodes, node)
+		if (dp->connector_fwnode == connector)
+			return READ_ONCE(dp->hpd);
+
+	return -ENODEV;
+}
+EXPORT_SYMBOL_GPL(typec_dp_get_hpd);
 
 static int dp_altmode_notify(struct dp_altmode *dp)
 {
@@ -180,17 +208,17 @@ static int dp_altmode_status_update(struct dp_altmode *dp)
 			dp->state = dp->plug_prime ? DP_STATE_CONFIGURE_PRIME :
 						     DP_STATE_CONFIGURE;
 			if (dp->hpd != hpd) {
-				dp->hpd = hpd;
+				WRITE_ONCE(dp->hpd, hpd);
 				dp->pending_hpd = true;
 			}
 			if (dp->hpd && dp->pending_hpd && irq_hpd)
 				dp->pending_irq_hpd = true;
 		}
 	} else {
+		WRITE_ONCE(dp->hpd, hpd);
 		drm_connector_oob_hotplug_event(dp->connector_fwnode,
 						hpd ? connector_status_connected :
 						      connector_status_disconnected);
-		dp->hpd = hpd;
 		sysfs_notify(&dp->alt->dev.kobj, "displayport", "hpd");
 		if (hpd && irq_hpd) {
 			dp->irq_hpd_count++;
@@ -396,9 +424,9 @@ static int dp_altmode_vdm(struct typec_altmode *alt,
 			dp->data.status = 0;
 			dp->data.conf = 0;
 			if (dp->hpd) {
+				WRITE_ONCE(dp->hpd, false);
 				drm_connector_oob_hotplug_event(dp->connector_fwnode,
 								connector_status_disconnected);
-				dp->hpd = false;
 				sysfs_notify(&dp->alt->dev.kobj, "displayport", "hpd");
 			}
 			if (dp->plug_prime)
@@ -728,7 +756,7 @@ static ssize_t hpd_show(struct device *dev, struct device_attribute *attr, char 
 {
 	struct dp_altmode *dp = dev_get_drvdata(dev);
 
-	return sysfs_emit(buf, "%d\n", dp->hpd);
+	return sysfs_emit(buf, "%d\n", READ_ONCE(dp->hpd));
 }
 static DEVICE_ATTR_RO(hpd);
 
@@ -819,6 +847,11 @@ int dp_altmode_probe(struct typec_altmode *alt)
 	if (IS_ERR(dp->connector_fwnode))
 		dp->connector_fwnode = NULL;
 
+	if (dp->connector_fwnode) {
+		guard(mutex)(&dp_altmodes_lock);
+		list_add_tail(&dp->node, &dp_altmodes);
+	}
+
 	typec_altmode_set_drvdata(alt, dp);
 	if (plug)
 		typec_altmode_set_drvdata(plug, dp);
@@ -844,6 +877,9 @@ void dp_altmode_remove(struct typec_altmode *alt)
 	typec_altmode_put_plug(dp->plug_prime);
 
 	if (dp->connector_fwnode) {
+		scoped_guard(mutex, &dp_altmodes_lock)
+			list_del(&dp->node);
+
 		drm_connector_oob_hotplug_event(dp->connector_fwnode,
 						connector_status_disconnected);
 

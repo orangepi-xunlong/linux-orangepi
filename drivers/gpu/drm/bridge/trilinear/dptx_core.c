@@ -14,6 +14,7 @@
 #include <linux/of_irq.h>
 #include <linux/phy/phy.h>
 #include <linux/sched.h>
+#include <linux/usb/typec_dp.h>
 #include <linux/workqueue.h>
 
 #include <drm/drm_bridge.h>
@@ -38,8 +39,10 @@ static bool dptx_regs_accessible(struct dptx_dev *dp)
 
 static bool dptx_get_hpd_state(struct dptx_dev *dp)
 {
-	return dp->hw->ops->hpd_state(dp->hw) ||
-	       dp->force_hpd == connector_status_connected;
+	if (dp->oob_hpd && dp->force_hpd != connector_status_unknown)
+		return dp->force_hpd == connector_status_connected;
+
+	return dp->hw->ops->hpd_state(dp->hw);
 }
 
 static bool dptx_phy_supports_link(struct dptx_dev *dp, int link_rate, int lanes)
@@ -518,22 +521,6 @@ static int dptx_handle_connect(struct dptx_dev *dp)
 	return 0;
 }
 
-static int dptx_handle_disconnect(struct dptx_dev *dp)
-{
-	dp->state &= ~DPTX_STATE_CONNECTED;
-
-	/*
-	 * The typec state can lag behind the PHY. Keep the forced state
-	 * unless the PHY is in DP mode, where an AUX probe can correct a
-	 * stale report.
-	 */
-	if (!dp->oob_hpd ||
-	    phy_get_mode(dp->phy) == PHY_MODE_DP)
-		dp->force_hpd = connector_status_unknown;
-
-	return 0;
-}
-
 static enum drm_connector_status dptx_ret_to_status(int ret)
 {
 	if (ret == -EBUSY)
@@ -548,8 +535,19 @@ static bool dptx_check_oob_sink(struct dptx_dev *dp)
 {
 	if (!dp->oob_hpd ||
 	    dp->force_hpd != connector_status_unknown ||
-	    phy_get_mode(dp->phy) != PHY_MODE_DP ||
-	    !dp->hw->ops->sink_present(dp->hw))
+	    phy_get_mode(dp->phy) != PHY_MODE_DP)
+		return false;
+
+	/*
+	 * A USB-C dock may answer both DPCD and EDID with its output empty.
+	 * Recover the Alt Mode HPD level if the connector missed the initial
+	 * notification, including a display connected before boot.
+	 */
+	if (dp->next_bridge &&
+	    typec_dp_get_hpd(of_fwnode_handle(dp->next_bridge->of_node)) == 0)
+		return false;
+
+	if (!dp->hw->ops->sink_present(dp->hw))
 		return false;
 
 	dp->force_hpd = connector_status_connected;
@@ -570,11 +568,10 @@ static int dptx_detect_locked(struct dptx_dev *dp)
 		return -ENODEV;
 	}
 
-	if (!dptx_get_hpd_state(dp)) {
-		if (!dptx_check_oob_sink(dp)) {
-			dptx_handle_disconnect(dp);
-			return -ENODEV;
-		}
+	if (!dptx_get_hpd_state(dp) && !dptx_check_oob_sink(dp)) {
+		/* Keep an explicit HPD low even while the mux stays in DP. */
+		dp->state &= ~DPTX_STATE_CONNECTED;
+		return -ENODEV;
 	}
 
 	return dptx_handle_connect(dp);

@@ -50,6 +50,15 @@ struct typec_displayport_data {
 	u32 conf;
 };
 
+#if IS_REACHABLE(CONFIG_TYPEC_DP_ALTMODE)
+int typec_dp_get_hpd(struct fwnode_handle *connector);
+#else
+static inline int typec_dp_get_hpd(struct fwnode_handle *connector)
+{
+	return -ENODEV;
+}
+#endif
+
 enum {
 	DP_PIN_ASSIGN_A, /* Not supported after v1.0b */
 	DP_PIN_ASSIGN_B, /* Not supported after v1.0b */
