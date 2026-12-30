@@ -20,6 +20,7 @@
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_blend.h>
 #include <drm/drm_crtc.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem_dma_helper.h>
@@ -294,6 +295,15 @@ static void sun8i_mixer_quiesce(struct sunxi_engine *engine,
 		drm_crtc_wait_one_vblank(old_state->crtc);
 }
 
+bool sun8i_layer_is_premultiplied(const struct sun8i_layer *layer,
+				  const struct drm_plane_state *state)
+{
+	/* Pipe zero supplies the background and has no input alpha. */
+	return layer->cfg->de_type == SUN8I_MIXER_DE35 &&
+	       state->normalized_zpos && state->fb->format->has_alpha &&
+	       state->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
+}
+
 static void sun8i_mixer_commit(struct sunxi_engine *engine,
 			       struct drm_crtc *crtc,
 			       struct drm_atomic_commit *state)
@@ -302,7 +312,7 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 	u32 bld_base = sun8i_blender_base(mixer);
 	struct drm_plane_state *plane_state;
 	struct drm_plane *plane;
-	u32 route = 0, pipe_en = 0;
+	u32 route = 0, pipe_en = 0, premul = 0;
 
 	DRM_DEBUG_DRIVER("Committing changes\n");
 
@@ -335,6 +345,8 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 		/* Route layer to pipe based on zpos */
 		route |= layer->index << SUN8I_MIXER_BLEND_ROUTE_PIPE_SHIFT(zpos);
 		pipe_en |= SUN8I_MIXER_BLEND_PIPE_CTL_EN(zpos);
+		if (sun8i_layer_is_premultiplied(layer, plane_state))
+			premul |= BIT(zpos);
 
 		regmap_write(engine->regs,
 			     SUN8I_MIXER_BLEND_ATTR_COORD(bld_base, zpos),
@@ -343,6 +355,11 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 			     SUN8I_MIXER_BLEND_ATTR_INSIZE(bld_base, zpos),
 			     SUN8I_MIXER_SIZE(w, h));
 	}
+
+	/* Match the current overlay inputs, including removal and reordering. */
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+		regmap_write(engine->regs, SUN8I_MIXER_BLEND_PREMULTIPLY(bld_base),
+			     premul);
 
 	regmap_write(engine->regs, SUN8I_MIXER_BLEND_ROUTE(bld_base), route);
 	regmap_write(engine->regs, SUN8I_MIXER_BLEND_PIPE_CTL(bld_base),

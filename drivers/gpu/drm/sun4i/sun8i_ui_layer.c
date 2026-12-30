@@ -53,6 +53,8 @@ static void sun8i_ui_layer_update_attributes(struct sun8i_layer *layer,
 		SUN8I_MIXER_CHAN_UI_LAYER_ATTR_ALPHA_MODE_COMBINED;
 	val |= hw_fmt << SUN8I_MIXER_CHAN_UI_LAYER_ATTR_FBFMT_OFFSET;
 	val |= SUN8I_MIXER_CHAN_UI_LAYER_ATTR_EN;
+	if (sun8i_layer_is_premultiplied(layer, state))
+		val |= SUN60I_DE35_LAYER_ATTR_PREMULTIPLIED;
 
 	regmap_write(layer->regs,
 		     SUN8I_MIXER_CHAN_UI_LAYER_ATTR(ch_base, layer->overlay), val);

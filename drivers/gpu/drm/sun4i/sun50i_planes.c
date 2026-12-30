@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0+
 /* Copyright (c) 2026 Jernej Skrabec <jernej.skrabec@gmail.com> */
 
+#include <drm/drm_blend.h>
 #include <drm/drm_device.h>
 
 #include <linux/device.h>
@@ -183,6 +184,16 @@ sun50i_planes_setup(struct device *dev, struct drm_device *drm,
 		if (IS_ERR(layer))
 			return ERR_PTR(dev_err_probe(drm->dev, PTR_ERR(layer),
 						     "Couldn't initialize DRM plane\n"));
+
+		if (quirks->is_de35) {
+			int ret;
+
+			ret = drm_plane_create_blend_mode_property(&layer->plane,
+								   BIT(DRM_MODE_BLEND_PREMULTI) |
+								   BIT(DRM_MODE_BLEND_COVERAGE));
+			if (ret)
+				return ERR_PTR(ret);
+		}
 
 		*channel_mask |= BIT(phy_ch);
 		drm_planes[i] = &layer->plane;

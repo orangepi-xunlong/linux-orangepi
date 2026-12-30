@@ -148,6 +148,9 @@
 #define SUN50I_MIXER_CDC0_EN			0xd0000
 #define SUN50I_MIXER_CDC1_EN			0xd8000
 
+/* Both UI and VI overlay controls use bits 17:16 for premultiplication. */
+#define SUN60I_DE35_LAYER_ATTR_PREMULTIPLIED	(2 << 16)
+
 /* DE3.5 TOP registers (relative to 0x05008000) */
 #define SUN60I_DE35_DISPLAY_STRIDE		0x40
 #define SUN60I_DE35_TOP_RESET			0x000
@@ -265,6 +268,9 @@ struct sun8i_layer {
 	struct regmap			*regs;
 	const struct sun8i_layer_cfg	*cfg;
 };
+
+bool sun8i_layer_is_premultiplied(const struct sun8i_layer *layer,
+				  const struct drm_plane_state *state);
 
 static inline struct sun8i_layer *
 plane_to_sun8i_layer(struct drm_plane *plane)
