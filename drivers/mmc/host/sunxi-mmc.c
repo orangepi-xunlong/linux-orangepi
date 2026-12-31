@@ -171,8 +171,9 @@
 #define SDXC_DMA_REQUEST		BIT(31)
 #define SDXC_FIFO_SIZE			16
 
-/* A733 SMHC0/1 have 256 FIFO words. Reserve one eight-word DMA burst. */
+/* A733 has 256 FIFO words. Reserve one DMA burst per controller. */
 #define SDXC_A733_TX_TL			(256 - 8)
+#define SDXC_A733_EMMC_TX_TL		(256 - 16)
 #define SDXC_THLD_SIZE			GENMASK(28, 16)
 #define SDXC_THLD_WRITE_EN		BIT(2)
 #define SDXC_THLD_READ_EN		BIT(0)
@@ -373,13 +374,17 @@ static int sunxi_mmc_init_host(struct sunxi_mmc_host *host)
 		return -EIO;
 
 	/*
-	 * Burst 8 transfers, RX trigger level: 7, TX trigger level: 8
-	 * (248 on A733 SD/SDIO to refill as soon as a burst fits).
-	 *
-	 * TODO: sun9i has a larger FIFO and supports higher trigger values
+	 * A733 uses 16-word bursts for eMMC and 8 for SD/SDIO. Request
+	 * DMA once a burst is available for RX or there is room for TX.
 	 */
-	mmc_writel(host, REG_FTRGL, 0x20070000 |
-		   (host->a733_sd ? SDXC_A733_TX_TL : 8));
+	if (host->a733_emmc)
+		rval = 0x300f0000 | SDXC_A733_EMMC_TX_TL;
+	else if (host->a733_sd)
+		rval = 0x20070000 | SDXC_A733_TX_TL;
+	else
+		rval = 0x20070008;
+	mmc_writel(host, REG_FTRGL, rval);
+
 	/* Maximum timeout value */
 	mmc_writel(host, REG_TMOUT, 0xffffffff);
 	/* Unmask SDIO interrupt if needed */
@@ -1259,6 +1264,7 @@ fail:
 static void sunxi_mmc_a733_set_threshold(struct sunxi_mmc_host *host,
 					 const struct mmc_data *data)
 {
+	u32 tx_tl = host->a733_emmc ? SDXC_A733_EMMC_TX_TL : SDXC_A733_TX_TL;
 	u32 val = mmc_readl(host, REG_THLD);
 
 	/*
@@ -1266,7 +1272,7 @@ static void sunxi_mmc_a733_set_threshold(struct sunxi_mmc_host *host,
 	 * starting a block. RX and TX share the size field, in bytes.
 	 */
 	val &= ~(SDXC_THLD_SIZE | SDXC_THLD_READ_EN | SDXC_THLD_WRITE_EN);
-	if (data->blksz <= SDXC_A733_TX_TL * sizeof(u32)) {
+	if (data->blksz <= tx_tl * sizeof(u32)) {
 		if (data->flags & MMC_DATA_WRITE)
 			val |= SDXC_THLD_WRITE_EN;
 		else if (sunxi_mmc_delay_mode(host))
@@ -1367,7 +1373,7 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	if (data) {
 		mmc_writel(host, REG_BLKSZ, data->blksz);
 		mmc_writel(host, REG_BCNTR, data->blksz * data->blocks);
-		if (host->a733_sd)
+		if (host->a733_sd || host->a733_emmc)
 			sunxi_mmc_a733_set_threshold(host, data);
 		sunxi_mmc_start_dma(host, data, nents);
 	}
