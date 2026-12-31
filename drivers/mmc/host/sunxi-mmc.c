@@ -171,7 +171,7 @@
 #define SDXC_DMA_REQUEST		BIT(31)
 #define SDXC_FIFO_SIZE			16
 
-/* A733 SMHC0 has 256 FIFO words. Reserve one eight-word DMA burst. */
+/* A733 SMHC0/1 have 256 FIFO words. Reserve one eight-word DMA burst. */
 #define SDXC_A733_TX_TL			(256 - 8)
 #define SDXC_THLD_SIZE			GENMASK(28, 16)
 #define SDXC_THLD_WRITE_EN		BIT(2)
@@ -374,12 +374,12 @@ static int sunxi_mmc_init_host(struct sunxi_mmc_host *host)
 
 	/*
 	 * Burst 8 transfers, RX trigger level: 7, TX trigger level: 8
-	 * (248 on A733 SD to refill as soon as a burst fits).
+	 * (248 on A733 SD/SDIO to refill as soon as a burst fits).
 	 *
 	 * TODO: sun9i has a larger FIFO and supports higher trigger values
 	 */
 	mmc_writel(host, REG_FTRGL, 0x20070000 |
-		   (sunxi_mmc_a733_sd_slot(host) ? SDXC_A733_TX_TL : 8));
+		   (host->a733_sd ? SDXC_A733_TX_TL : 8));
 	/* Maximum timeout value */
 	mmc_writel(host, REG_TMOUT, 0xffffffff);
 	/* Unmask SDIO interrupt if needed */
@@ -1367,7 +1367,7 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	if (data) {
 		mmc_writel(host, REG_BLKSZ, data->blksz);
 		mmc_writel(host, REG_BCNTR, data->blksz * data->blocks);
-		if (sunxi_mmc_a733_sd_slot(host))
+		if (host->a733_sd)
 			sunxi_mmc_a733_set_threshold(host, data);
 		sunxi_mmc_start_dma(host, data, nents);
 	}
