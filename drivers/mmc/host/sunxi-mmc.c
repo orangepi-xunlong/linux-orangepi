@@ -324,6 +324,17 @@ struct sunxi_mmc_host {
 	u8		strobe_tap;
 };
 
+/*
+ * On A733 a failed manual STOP can leave the subsequent status command
+ * without a completion IRQ. The SDIO host shares the UHS tuning code, but
+ * must not be reset underneath its function driver.
+ */
+static bool sunxi_mmc_has_cmd_recovery(const struct sunxi_mmc_host *host)
+{
+	return host->a733_emmc ||
+	       (host->a733_sd && (host->mmc->caps2 & MMC_CAP2_NO_SDIO));
+}
+
 static int sunxi_mmc_reset_host(struct sunxi_mmc_host *host)
 {
 	unsigned long expire = jiffies + msecs_to_jiffies(250);
@@ -559,7 +570,7 @@ static irqreturn_t sunxi_mmc_finalize_request(struct sunxi_mmc_host *host)
 	struct mmc_data *data = mrq->data;
 	u32 rval;
 
-	if (host->a733_emmc && !data)
+	if (sunxi_mmc_has_cmd_recovery(host) && !data)
 		cancel_delayed_work(&host->cmd_timeout);
 
 	mmc_writel(host, REG_IMASK, host->sdio_imask);
@@ -713,7 +724,7 @@ static irqreturn_t sunxi_mmc_handle_manual_stop(int irq, void *dev_id)
 	 * Additionally we have wait states within this function
 	 * so having it in a lock is a very bad idea.
 	 */
-	if (sunxi_mmc_send_manual_stop(host, mrq) && host->a733_emmc)
+	if (sunxi_mmc_send_manual_stop(host, mrq) && sunxi_mmc_has_cmd_recovery(host))
 		sunxi_mmc_recover_controller(host);
 
 	spin_lock_irqsave(&host->lock, iflags);
@@ -1075,9 +1086,9 @@ static void sunxi_mmc_recover_controller(struct sunxi_mmc_host *host)
 	}
 	host->ferror = ret;
 	if (ret)
-		dev_err(host->dev, "failed to recover eMMC controller: %d\n", ret);
+		dev_err(host->dev, "failed to recover controller: %d\n", ret);
 	else
-		dev_info_ratelimited(host->dev, "eMMC controller recovered at %u Hz\n",
+		dev_info_ratelimited(host->dev, "controller recovered at %u Hz\n",
 				     host->mmc->actual_clock);
 }
 
@@ -1326,7 +1337,7 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 
 	host->mrq = mrq;
 	host->wait_dma = wait_dma;
-	if (host->a733_emmc && !data) {
+	if (sunxi_mmc_has_cmd_recovery(host) && !data) {
 		unsigned long timeout = HZ + msecs_to_jiffies(cmd->busy_timeout);
 
 		host->cmd_deadline = jiffies + timeout;
@@ -1896,7 +1907,8 @@ static int sunxi_mmc_probe(struct platform_device *pdev)
 	mmc->caps2 &= ~(MMC_CAP2_HS400_1_2V | MMC_CAP2_HS400_ES);
 	if (!host->a733_emmc)
 		mmc->caps2 &= ~MMC_CAP2_HS400_1_8V;
-	else
+
+	if (sunxi_mmc_has_cmd_recovery(host))
 		INIT_DELAYED_WORK(&host->cmd_timeout, sunxi_mmc_command_timeout);
 
 	ret = sunxi_mmc_init_host(host);
@@ -1934,7 +1946,7 @@ static void sunxi_mmc_remove(struct platform_device *pdev)
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
 
 	mmc_remove_host(mmc);
-	if (host->a733_emmc)
+	if (sunxi_mmc_has_cmd_recovery(host))
 		cancel_delayed_work_sync(&host->cmd_timeout);
 	pm_runtime_disable(&pdev->dev);
 	if (!pm_runtime_status_suspended(&pdev->dev)) {
