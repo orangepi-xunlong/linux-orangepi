@@ -332,8 +332,7 @@ bool sun8i_layer_is_premultiplied(const struct sun8i_layer *layer,
 	       state->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
 }
 
-/* HPR changes arbitration for other bus masters. Keep it opt-in. */
-static bool split_video_hpr;
+static bool split_video_hpr = true;
 module_param(split_video_hpr, bool, 0644);
 MODULE_PARM_DESC(split_video_hpr, "Prioritize DE35 reads for split downscaled NV12 video");
 
