@@ -9,6 +9,7 @@
  * (C) Copyright 2017 Sootech SA
  */
 
+#include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/clk/sunxi-ng.h>
 #include <linux/delay.h>
@@ -73,6 +74,7 @@
 /* New registers introduced in A64 */
 #define SDXC_REG_A12A		0x058 /* SMC Auto Command 12 Register */
 #define SDXC_REG_SD_NTSR	0x05C /* SMC New Timing Set Register */
+#define SDXC_REG_THLD		0x100 /* Card transfer threshold */
 #define SDXC_REG_EMMC_DDR_SBIT_DET 0x10C /* eMMC DDR start bit detection */
 #define SDXC_REG_DRV_DL		0x140 /* Drive Delay Control Register */
 #define SDXC_REG_SAMP_DL_REG	0x144 /* SMC sample delay control */
@@ -168,6 +170,12 @@
 #define SDXC_DATA_FSM_BUSY		BIT(10)
 #define SDXC_DMA_REQUEST		BIT(31)
 #define SDXC_FIFO_SIZE			16
+
+/* A733 SMHC0 has 256 FIFO words. Reserve one eight-word DMA burst. */
+#define SDXC_A733_TX_TL			(256 - 8)
+#define SDXC_THLD_SIZE			GENMASK(28, 16)
+#define SDXC_THLD_WRITE_EN		BIT(2)
+#define SDXC_THLD_READ_EN		BIT(0)
 
 /* Function select */
 #define SDXC_CEATA_ON			(0xceaa << 16)
@@ -324,6 +332,11 @@ struct sunxi_mmc_host {
 	u8		strobe_tap;
 };
 
+static bool sunxi_mmc_a733_sd_slot(const struct sunxi_mmc_host *host)
+{
+	return host->a733_sd && (host->mmc->caps2 & MMC_CAP2_NO_SDIO);
+}
+
 /*
  * On A733 a failed manual STOP can leave the subsequent status command
  * without a completion IRQ. The SDIO host shares the UHS tuning code, but
@@ -331,8 +344,7 @@ struct sunxi_mmc_host {
  */
 static bool sunxi_mmc_has_cmd_recovery(const struct sunxi_mmc_host *host)
 {
-	return host->a733_emmc ||
-	       (host->a733_sd && (host->mmc->caps2 & MMC_CAP2_NO_SDIO));
+	return host->a733_emmc || sunxi_mmc_a733_sd_slot(host);
 }
 
 static int sunxi_mmc_reset_host(struct sunxi_mmc_host *host)
@@ -362,10 +374,12 @@ static int sunxi_mmc_init_host(struct sunxi_mmc_host *host)
 
 	/*
 	 * Burst 8 transfers, RX trigger level: 7, TX trigger level: 8
+	 * (248 on A733 SD to refill as soon as a burst fits).
 	 *
 	 * TODO: sun9i has a larger FIFO and supports higher trigger values
 	 */
-	mmc_writel(host, REG_FTRGL, 0x20070008);
+	mmc_writel(host, REG_FTRGL, 0x20070000 |
+		   (sunxi_mmc_a733_sd_slot(host) ? SDXC_A733_TX_TL : 8));
 	/* Maximum timeout value */
 	mmc_writel(host, REG_TMOUT, 0xffffffff);
 	/* Unmask SDIO interrupt if needed */
@@ -1242,6 +1256,27 @@ fail:
 	return ret;
 }
 
+static void sunxi_mmc_a733_set_threshold(struct sunxi_mmc_host *host,
+					 const struct mmc_data *data)
+{
+	u32 val = mmc_readl(host, REG_THLD);
+
+	/*
+	 * Wait for a whole block of free RX space or queued TX data before
+	 * starting a block. RX and TX share the size field, in bytes.
+	 */
+	val &= ~(SDXC_THLD_SIZE | SDXC_THLD_READ_EN | SDXC_THLD_WRITE_EN);
+	if (data->blksz <= SDXC_A733_TX_TL * sizeof(u32)) {
+		if (data->flags & MMC_DATA_WRITE)
+			val |= SDXC_THLD_WRITE_EN;
+		else if (sunxi_mmc_delay_mode(host))
+			val |= SDXC_THLD_READ_EN;
+		if (val & (SDXC_THLD_READ_EN | SDXC_THLD_WRITE_EN))
+			val |= FIELD_PREP(SDXC_THLD_SIZE, data->blksz);
+	}
+	mmc_writel(host, REG_THLD, val);
+}
+
 static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 {
 	struct sunxi_mmc_host *host = mmc_priv(mmc);
@@ -1332,6 +1367,8 @@ static void sunxi_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
 	if (data) {
 		mmc_writel(host, REG_BLKSZ, data->blksz);
 		mmc_writel(host, REG_BCNTR, data->blksz * data->blocks);
+		if (sunxi_mmc_a733_sd_slot(host))
+			sunxi_mmc_a733_set_threshold(host, data);
 		sunxi_mmc_start_dma(host, data, nents);
 	}
 
