@@ -246,6 +246,7 @@ struct sun8i_mixer {
 	struct regmap			*top_regs;
 	void __iomem			*nsi;
 	u32				nsi_prio;
+	bool				nsi_hpr_owned;
 	struct device			*planes_dev;
 
 	struct sun60i_de35_rcq		*rcq;

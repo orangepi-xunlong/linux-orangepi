@@ -267,6 +267,32 @@ static int sun8i_mixer_commit_rcq(struct sun8i_mixer *mixer)
 				      mixer->rcq_max_heads);
 }
 
+#define SUN60I_NSI_PORT_PRIO		0x14
+#define SUN60I_NSI_PORT_PRIO_MASK	GENMASK(3, 0)
+#define SUN60I_NSI_PORT_QOS		0x0c
+#define SUN60I_NSI_PORT_QOS_HPR		BIT(16)
+#define SUN60I_DE35_HIGH_CLOCK_KHZ	500000
+
+/* Preserve the firmware setting if the port already uses high-priority reads. */
+static void sun60i_de35_set_hpr(struct sun8i_mixer *mixer, bool enable)
+{
+	u32 val;
+
+	if (!mixer->nsi || enable == mixer->nsi_hpr_owned)
+		return;
+
+	val = readl(mixer->nsi + SUN60I_NSI_PORT_QOS);
+	if (enable) {
+		if (val & SUN60I_NSI_PORT_QOS_HPR)
+			return;
+		val |= SUN60I_NSI_PORT_QOS_HPR;
+	} else {
+		val &= ~SUN60I_NSI_PORT_QOS_HPR;
+	}
+	writel(val, mixer->nsi + SUN60I_NSI_PORT_QOS);
+	mixer->nsi_hpr_owned = enable;
+}
+
 static void sun8i_mixer_quiesce(struct sunxi_engine *engine,
 			       struct drm_crtc_state *old_state)
 {
@@ -278,7 +304,7 @@ static void sun8i_mixer_quiesce(struct sunxi_engine *engine,
 
 	if (sun60i_de35_rcq_wait_idle(mixer->top_regs, engine->id)) {
 		drm_warn(old_state->crtc->dev, "DE3.5 RCQ busy before CRTC disable\n");
-		return;
+		goto out;
 	}
 
 	/*
@@ -293,6 +319,8 @@ static void sun8i_mixer_quiesce(struct sunxi_engine *engine,
 		drm_warn(old_state->crtc->dev, "DE3.5 RCQ did not blank before CRTC disable\n");
 	else
 		drm_crtc_wait_one_vblank(old_state->crtc);
+out:
+	sun60i_de35_set_hpr(mixer, false);
 }
 
 bool sun8i_layer_is_premultiplied(const struct sun8i_layer *layer,
@@ -303,6 +331,11 @@ bool sun8i_layer_is_premultiplied(const struct sun8i_layer *layer,
 	       state->normalized_zpos && state->fb->format->has_alpha &&
 	       state->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
 }
+
+/* HPR changes arbitration for other bus masters. Keep it opt-in. */
+static bool split_video_hpr;
+module_param(split_video_hpr, bool, 0644);
+MODULE_PARM_DESC(split_video_hpr, "Prioritize DE35 reads for split downscaled NV12 video");
 
 static bool clip_desktop = true;
 module_param(clip_desktop, bool, 0644);
@@ -318,6 +351,7 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 	const struct drm_rect *video = NULL;
 	struct drm_plane_state *plane_state;
 	struct drm_plane *plane;
+	unsigned int downscaled = 0;
 	u32 route = 0, pipe_en = 0, premul = 0;
 
 	DRM_DEBUG_DRIVER("Committing changes\n");
@@ -355,8 +389,11 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 			else if (layer->clipped)
 				sun60i_vi_clip_desktop(plane_state, NULL);
 			if (zpos && plane_state->fb->format->format == DRM_FORMAT_NV12 &&
-			    plane_state->alpha == DRM_BLEND_ALPHA_OPAQUE)
+			    plane_state->alpha == DRM_BLEND_ALPHA_OPAQUE) {
 				video = &plane_state->dst;
+				if ((drm_rect_height(&plane_state->src) >> 16) > h)
+					downscaled++;
+			}
 		}
 
 		/* Route layer to pipe based on zpos */
@@ -386,8 +423,21 @@ static void sun8i_mixer_commit(struct sunxi_engine *engine,
 		     pipe_en | SUN8I_MIXER_BLEND_PIPE_CTL_FC_EN(0));
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		/*
+		 * Both halves of a downscaled video fetch multiple source lines
+		 * in one scanline alongside the desktop. UI redraws can starve
+		 * TV0 even at maximum NSI priority. Reserve high-priority reads
+		 * for this overlap only, leaving full-screen scanout alone.
+		 */
+		bool hpr = READ_ONCE(split_video_hpr) && desktop && downscaled >= 2 &&
+			   crtc->state->adjusted_mode.clock > SUN60I_DE35_HIGH_CLOCK_KHZ;
+
+		if (hpr)
+			sun60i_de35_set_hpr(mixer, true);
 		if (sun8i_mixer_commit_rcq(mixer))
 			dev_warn_ratelimited(crtc->dev->dev, "DE3.5 RCQ update timed out\n");
+		if (!hpr)
+			sun60i_de35_set_hpr(mixer, false);
 	} else if (mixer->cfg->de_type != SUN8I_MIXER_DE33) {
 		regmap_write(engine->regs, SUN8I_MIXER_GLOBAL_DBUFF,
 			     SUN8I_MIXER_GLOBAL_DBUFF_ENABLE);
@@ -472,9 +522,6 @@ static struct drm_plane **sun50i_layers_init(struct drm_device *drm,
 	return planes;
 }
 
-#define SUN60I_NSI_PORT_PRIO		0x14
-#define SUN60I_NSI_PORT_PRIO_MASK	GENMASK(3, 0)
-
 static void sun60i_de35_set_bandwidth(struct sun8i_mixer *mixer, bool high)
 {
 	unsigned long rate = high ? 696000000 : mixer->cfg->mod_rate;
@@ -519,7 +566,7 @@ static void sun8i_mixer_mode_set(struct sunxi_engine *engine,
 			 mode->hdisplay, mode->vdisplay);
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
-		sun60i_de35_set_bandwidth(mixer, mode->clock > 500000);
+		sun60i_de35_set_bandwidth(mixer, mode->clock > SUN60I_DE35_HIGH_CLOCK_KHZ);
 		regmap_write(mixer->top_regs, SUN60I_DE35_TOP_OUT_SIZE +
 			     engine->id * SUN60I_DE35_DISPLAY_STRIDE, size);
 	} else if (mixer->cfg->de_type == SUN8I_MIXER_DE33) {
@@ -1008,8 +1055,10 @@ static void sun8i_mixer_unbind(struct device *dev, struct device *master,
 
 	list_del(&mixer->engine.list);
 
-	if (mixer->cfg->de_type == SUN8I_MIXER_DE35)
+	if (mixer->cfg->de_type == SUN8I_MIXER_DE35) {
+		sun60i_de35_set_hpr(mixer, false);
 		sun60i_de35_set_bandwidth(mixer, false);
+	}
 
 	if (mixer->cfg->de_type == SUN8I_MIXER_DE33 ||
 	    mixer->cfg->de_type == SUN8I_MIXER_DE35)
