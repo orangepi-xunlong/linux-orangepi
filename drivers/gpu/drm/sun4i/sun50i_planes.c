@@ -15,6 +15,7 @@
 
 #include "sun50i_planes.h"
 #include "sun60i_de35_rcq.h"
+#include "sun60i_de35_tfbd.h"
 #include "sun8i_ui_layer.h"
 #include "sun8i_vi_layer.h"
 
@@ -104,11 +105,14 @@ static const struct sun60i_de35_rcq_block_desc sun60i_a733_plane_blocks[] = {
 	{ 0x104000, 0x14 }, { 0x104040, 0x08 },
 	{ 0x104080, 0x1c }, { 0x1040c0, 0x1c },
 	{ 0x104200, 0x80 }, { 0x104400, 0x80 }, { 0x104600, 0x80 },
+
+	/* Keep this last so even the initial RCQ omits it when disabled. */
+	{ SUN60I_TFBD_BASE, sizeof(struct sun60i_tfbd_regs) },
 };
 
 unsigned int sun50i_planes_rcq_num_blocks(void)
 {
-	return ARRAY_SIZE(sun60i_a733_plane_blocks);
+	return ARRAY_SIZE(sun60i_a733_plane_blocks) - !sun60i_vi_tfbd_enabled();
 }
 
 static const struct of_device_id sun50i_planes_of_table[] = {
@@ -303,7 +307,7 @@ static int sun50i_planes_probe(struct platform_device *pdev)
 
 		planes->regs = sun60i_de35_rcq_regmap_init(dev, regs, 0x100000,
 							   sun60i_a733_plane_blocks,
-							   ARRAY_SIZE(sun60i_a733_plane_blocks),
+							   sun50i_planes_rcq_num_blocks(),
 							   &sun50i_planes_regmap_config,
 							   &planes->rcq);
 	} else {

@@ -16,6 +16,7 @@
 #include <drm/drm_probe_helper.h>
 
 #include "sun4i_crtc.h"
+#include "sun60i_de35_tfbd.h"
 #include "sun8i_csc.h"
 #include "sun8i_mixer.h"
 #include "sun8i_vi_layer.h"
@@ -41,6 +42,21 @@
 #define SUN60I_AFBC_MOD	DRM_FORMAT_MOD_ARM_AFBC(AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 | \
 						AFBC_FORMAT_MOD_SPARSE | AFBC_FORMAT_MOD_SPLIT)
 
+/*
+ * Local opt-in until a modifier is assigned upstream. A single 32-bit
+ * lossless 16x4 image with the payload at ALIGN(width * height / 8, 4096).
+ * Do not use the vendor layout with its different header alignment.
+ */
+#define SUN60I_TFBC_MOD 0x9254464243001004ULL
+static bool tfbd;
+module_param(tfbd, bool, 0444);
+MODULE_PARM_DESC(tfbd, "Allow experimental DE352 VCH0 direct TFBC scanout");
+
+bool sun60i_vi_tfbd_enabled(void)
+{
+	return tfbd;
+}
+
 static bool sun60i_has_afbd(const struct sun8i_layer *layer)
 {
 	return layer->cfg->de_type == SUN8I_MIXER_DE35 && !layer->channel;
@@ -49,6 +65,10 @@ static bool sun60i_has_afbd(const struct sun8i_layer *layer)
 static bool sun8i_vi_format_mod_supported(struct drm_plane *plane,
 					  u32 format, u64 modifier)
 {
+	if (modifier == SUN60I_TFBC_MOD)
+		return tfbd && sun60i_has_afbd(plane_to_sun8i_layer(plane)) &&
+		       (format == DRM_FORMAT_ABGR8888 ||
+			format == DRM_FORMAT_ABGR2101010);
 	if (format == DRM_FORMAT_YUV420_10BIT || format == DRM_FORMAT_YUV420_8BIT)
 		return sun60i_has_afbd(plane_to_sun8i_layer(plane)) &&
 		       modifier == SUN60I_AFBC_MOD;
@@ -113,6 +133,32 @@ static void sun60i_afbd_update(struct sun8i_layer *layer, struct drm_plane_state
 		     ((u32)(state->alpha >> 8) << 24) | BIT(4) | BIT(2) | BIT(0));
 }
 
+static int sun60i_tfbd_config(struct drm_plane_state *s,
+			       struct sun60i_tfbd_regs *regs)
+{
+	struct drm_framebuffer *fb = s->fb;
+	struct drm_gem_dma_object *obj = drm_fb_dma_get_gem_obj(fb, 0);
+	u32 w = fb->width, h = fb->height, header, offset;
+
+	if (!obj || !sun8i_vi_format_mod_supported(s->plane, fb->format->format,
+						 fb->modifier) ||
+	    !w || !h || w > 4096 || h > 4096 || fb->offsets[0] ||
+	    fb->pitches[0] != w * 4 || !IS_ALIGNED(obj->dma_addr, 4096) ||
+	    s->src.x1 || s->src.y1 || s->src.x2 != w << 16 ||
+	    s->src.y2 != h << 16 || drm_rect_width(&s->dst) != w ||
+	    drm_rect_height(&s->dst) != h || s->alpha != DRM_BLEND_ALPHA_OPAQUE ||
+	    s->rotation != DRM_MODE_ROTATE_0)
+		return -EINVAL;
+
+	header = ALIGN(w * h / 8, 256);
+	offset = ALIGN(header, 4096) - header;
+	if (obj->base.size <= offset)
+		return -EINVAL;
+
+	return sun60i_tfbd_prepare(regs, fb->format->format, w, h, w, h,
+				   obj->dma_addr + offset, obj->base.size - offset);
+}
+
 static void sun60i_vi_clear_cutout(struct sun8i_layer *layer)
 {
 	u32 base = sun8i_channel_base(layer);
@@ -133,6 +179,8 @@ static void sun8i_vi_layer_atomic_disable(struct drm_plane *plane,
 	u32 ch_base = sun8i_channel_base(layer);
 
 	sun60i_vi_clear_cutout(layer);
+	if (tfbd && sun60i_has_afbd(layer))
+		regmap_write(layer->regs, SUN60I_TFBD_BASE, 0);
 	if (sun60i_has_afbd(layer))
 		regmap_write(layer->regs, SUN60I_AFBD_CTL, 0);
 	regmap_write(layer->regs,
@@ -493,6 +541,11 @@ static int sun8i_vi_layer_atomic_check(struct drm_plane *plane,
 		if (!crtc_state->mode.clock)
 			return -EINVAL;
 
+		if (new_plane_state->fb->modifier == SUN60I_TFBC_MOD) {
+			struct sun60i_tfbd_regs regs;
+
+			return sun60i_tfbd_config(new_plane_state, &regs);
+		}
 		return sun60i_de35_scaler_check(layer, new_plane_state);
 	}
 
@@ -524,6 +577,22 @@ static void sun8i_vi_layer_atomic_update(struct drm_plane *plane,
 	}
 
 	sun60i_vi_clear_cutout(layer);
+	if (new_state->fb->modifier == SUN60I_TFBC_MOD) {
+		struct sun60i_tfbd_regs regs;
+		u32 base = sun8i_channel_base(layer);
+
+		if (WARN_ON_ONCE(sun60i_tfbd_config(new_state, &regs)))
+			return;
+		sun8i_vi_layer_update_coord(layer, plane);
+		sun8i_csc_config(layer, new_state);
+		regmap_write(layer->regs, SUN60I_AFBD_CTL, 0);
+		regmap_write(layer->regs, SUN8I_MIXER_CHAN_VI_LAYER_ATTR(base, 0), 0);
+		regmap_bulk_write(layer->regs, SUN60I_TFBD_BASE, &regs,
+				  sizeof(regs) / sizeof(u32));
+		return;
+	}
+	if (tfbd && sun60i_has_afbd(layer))
+		regmap_write(layer->regs, SUN60I_TFBD_BASE, 0);
 	if (new_state->fb->modifier == SUN60I_AFBC_MOD) {
 		sun8i_vi_layer_update_coord(layer, plane);
 		sun8i_csc_config(layer, new_state);
@@ -698,7 +767,8 @@ static const u32 sun60i_vi_layer_de35_formats[] = {
 	DRM_FORMAT_YUV420_10BIT,
 };
 
-static const uint64_t sun60i_afbd_modifiers[] = {
+static const uint64_t sun60i_vch0_modifiers[] = {
+	SUN60I_TFBC_MOD,
 	DRM_FORMAT_MOD_LINEAR,
 	SUN60I_AFBC_MOD,
 	DRM_FORMAT_MOD_INVALID,
@@ -745,7 +815,7 @@ struct sun8i_layer *sun8i_vi_layer_init_one(struct drm_device *drm,
 			formats = sun60i_vi_layer_de35_formats;
 			format_count = ARRAY_SIZE(sun60i_vi_layer_de35_formats);
 			if (sun60i_has_afbd(layer))
-				modifiers = sun60i_afbd_modifiers;
+				modifiers = &sun60i_vch0_modifiers[!tfbd];
 			else
 				format_count -= 2;
 		} else if (yuv_support) {
